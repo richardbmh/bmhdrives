@@ -58,6 +58,8 @@ class HealthSensor(DriveEntity, SensorEntity):
             "reasons": d.get("reasons") or [], "host": d.get("host_name"), "bay": d.get("bay"), "device": d.get("device"), "model": d.get("model"),
             "serial": d.get("serial"), "location": d.get("location"), "warranty_until": d.get("warranty_until"),
             "smart_passed": d.get("smart_passed"), "asleep": d.get("asleep"),
+            "trends": [f"{t.get('title')}: {t.get('text')}" for t in d.get("trends") or []],
+            "trending_worse": any(t.get("level") == "warning" for t in d.get("trends") or []),
         }
 
 

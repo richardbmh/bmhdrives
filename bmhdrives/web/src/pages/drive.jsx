@@ -102,7 +102,7 @@ function Overview({ d, host, detail }) {
     <>
       {d.test_running && <RunningTest d={d} />}
       {d.missing && <div class="reason unhealthy reasons"><Icon name="alert" /><span>Missing from {host?.name || 'its host'}’s last report: removed, failed or renamed. Last seen {ago(d.last_seen)}.</span></div>}
-      {d.asleep && <div class="reason info reasons"><Icon name="clock" /><span>Asleep at the last reading, so left alone. Readings shown are from {ago(d.last_seen)}.</span></div>}
+      {d.asleep && <div class="reason info reasons"><Icon name="clock" /><span>Asleep, so left alone: it’s read the next time it spins. Readings shown are from {ago(d.last_read || d.last_seen)}.</span></div>}
       {d.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>Last reading failed: {d.error}</span></div>}
       <div class={`reasons${bad.length ? ` grade-${d.grade}` : ''}`}>
         {bad.length > 0 && <h2 class="reasons-title">{d.grade === 'unhealthy' ? 'Why It’s Unhealthy' : d.grade === 'replace_soon' ? 'Why It’s Replace Soon' : 'Worth Knowing'}</h2>}
@@ -110,6 +110,7 @@ function Overview({ d, host, detail }) {
           : d.grade && <div class="reason healthy"><Icon name="check" /><span>No problems found. {d.grade_since ? `Healthy since ${dateStr(d.grade_since)}.` : ''}</span></div>}
         {info.map((r, i) => <div class="reason info" key={`i${i}`}><Icon name="alert" /><span>{r.text}</span></div>)}
       </div>
+      <Trends d={d} />
       <div class="facts">
         {tiles.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
       </div>
@@ -127,6 +128,22 @@ function Overview({ d, host, detail }) {
         <LineChart series={series.length ? series : [{ name: 'None', color: SERIES[0], points: [] }]} step area={false} yMin={0} yMax={Math.max(1, ...series.flatMap((x) => x.points.map((p) => p[1])))} from={Date.now() - days * 86400000} to={Date.now()} empty="No history yet for this period" />
       </div>
     </>
+  );
+}
+
+// Where the drive is heading: projections from its own history (server/src/trends.js).
+function Trends({ d }) {
+  const list = d.trends || [];
+  const early = d.first_seen && Date.now() - d.first_seen < 14 * 86400000;
+  return (
+    <div class="reasons trends">
+      <h2 class="reasons-title">Trends</h2>
+      {list.length ? list.map((t) => (
+        <div class={`reason ${t.level === 'warning' ? 'replace_soon' : 'info'}`} key={t.key}>
+          <Icon name="activity" /><span><strong>{t.title}.</strong> {t.text}</span>
+        </div>
+      )) : <div class="reason healthy"><Icon name="check" /><span>{early ? 'Too early to tell: trends need a few weeks of readings.' : 'Steady: nothing is heading toward a problem.'}</span></div>}
+    </div>
   );
 }
 

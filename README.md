@@ -28,6 +28,7 @@ It runs as a Home Assistant app, as a Docker container, or with Node.js. Small a
 - [Drive care and recommended settings](#drive-care-and-recommended-settings)
 - [Self-tests and schedules](#self-tests-and-schedules)
 - [Grades](#grades)
+- [Trends](#trends)
 - [Bays](#bays)
 - [Warranty and drive details](#warranty-and-drive-details)
 - [Notifications](#notifications)
@@ -45,6 +46,7 @@ It runs as a Home Assistant app, as a Docker container, or with Node.js. Small a
 
 BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutiny) (see [Credits](#credits)) and adds:
 
+- **Trends that look ahead.** From each drive's own history, BmhDrives works out how fast an SSD is using up its rated life, whether damaged sectors keep growing, and whether a drive runs warmer than it did. At that pace, it says when the drive will cross into Replace Soon or Unhealthy: *Unhealthy in about 5 weeks at this pace*. A new warning trend sends a notification.
 - **A Replace Soon grade.** It flags drives that aren't failing yet but are getting close:
   - sectors being reallocated right now
   - SSDs near the end of their rated life
@@ -55,7 +57,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 - **Reasons, not numbers.** Every grade lists why, for example *Reallocated Sectors Count: 8 more replaced sectors in 30 days (8 total)*, and what to do next.
 - **Self-tests from anywhere.** Start or stop a short or long self-test from BmhDrives or Home Assistant. Watch its progress and see its result in the drive's history. Schedule self-tests daily, weekly, or every 1 to 12 months, for all drives, chosen hosts, kinds of drive or single drives.
 - **Easy on your drives.**
-  - Sleeping drives are left asleep.
+  - By default, a hard drive is read only while it's already spinning. BmhDrives never wakes one up just to read it.
   - A scheduled self-test can wait until a hard drive spins up on its own.
   - The About page checks your settings against the recommendations.
 - **Bays.** Draw each host as it looks: a desktop NAS, a rack server or a PC. Each bay lights up with its drive's health, and notifications say which tray to pull.
@@ -73,7 +75,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 The home page first tells you whether any drive needs attention:
 
 - **The summary row** counts drives by grade, plus any self-tests running now.
-- **Needs Attention** lists every drive that isn't Healthy, with its first reason.
+- **Needs Attention** lists every drive that isn't Healthy, with its first reason, plus Healthy drives that are **Trending Worse**. When a trend projects the next grade, the row says so: *Unhealthy in about 5 weeks at this pace*.
 - **All Drives** can be searched, and filtered to Needs Attention, HDD, SSD or NVMe. Each row shows the drive's host, health, temperature, power-on time, size and last self-test.
 
 Further down are your hosts' **Bays** and the **Recent Notifications**. The page updates live as reports come in, so there's nothing to refresh. **Read All Now** asks every host for a fresh reading.
@@ -87,6 +89,8 @@ A drive's page has six tabs:
 - **Overview** shows the grade with every reason, the temperature (and the highest seen), power-on time, power cycles and the drive's own SMART health check. It also has two charts:
   - **Temperature** over a day, week, month or year.
   - **Wear And Errors**: reallocated, pending and uncorrectable sectors, and cable errors. These readings most often come before a failure. Flat lines are good.
+
+  Between the grade and the figures, **Trends** says where the drive is heading (see [Trends](#trends)).
 - **Attributes** lists every SMART attribute with its value, normalized value, worst value and threshold. Each attribute also shows a status (**OK**, **Watch** or **Failing**) and the failure rate that Backblaze's drive statistics show for that value. Select an attribute for its history and its meaning. Any attribute can be ignored on one drive, for models that report it oddly.
 - **Self-Tests** has the drive's own self-test log and every self-test BmhDrives ran: when it ran, who or which schedule started it, and the result.
 - **Details & Warranty** has the name, location, purchase date, seller, price, warranty and notes.
@@ -333,7 +337,7 @@ Reading SMART data doesn't wear a drive: it only asks the drive for its own heal
 |---|---|
 | Reading SMART data | None. Nothing is written. |
 | Listing drives | Can wake a drive, so it runs only as often as **Look For New Drives Every**. |
-| Waking a sleeping drive | One spin-up, which wears a hard drive. **Leave Sleeping Drives Asleep** keeps this rare. |
+| Waking a sleeping drive | One spin-up, which wears a hard drive. By default BmhDrives never does it: a sleeping drive is read the next time it spins. |
 | Short self-test | Light: about 2 minutes of reading inside the drive. |
 | Long self-test | Heavy: it reads the whole drive for hours, which adds heat and wear. Every 3 to 4 months is enough. |
 
@@ -343,7 +347,8 @@ BmhDrives never does any of these:
 - change drive settings: power, cache or firmware
 - run a self-test unless you or a schedule start one
 - start a long self-test on an Unhealthy drive without asking first
-- wake a sleeping hard drive for a scheduled self-test, while **Run Self-Tests Only While Spinning** is on
+- wake a sleeping hard drive to read it, while **Read Hard Drives Only While Spinning** is on (the default)
+- wake a sleeping hard drive for a scheduled self-test, while **Run Self-Tests Only While Spinning** is on (the default)
 
 The About page checks each of these settings against yours:
 
@@ -352,7 +357,7 @@ The About page checks each of these settings against yours:
 | Read Every | 15–60 minutes | 15 minutes |
 | Leave Sleeping Drives Asleep | On | On |
 | Look For New Drives Every | 6 hours or more | 6 hours |
-| Wake A Sleeping Drive Every | 24 hours, or never | 24 hours |
+| Read Hard Drives Only While Spinning | On (or wake every 24 hours or more) | On |
 | Run Self-Tests Only While Spinning | On | On |
 | Short self-test | Weekly or monthly | Not scheduled |
 | Long self-test | Every 3–4 months (3 or 4 times a year) | Not scheduled |
@@ -362,11 +367,15 @@ The About page checks each of these settings against yours:
 
 ### Sleeping drives
 
-**Leave Sleeping Drives Asleep** is on by default. A drive that has spun down is skipped and read the next time it's awake.
+By default, BmhDrives reads a hard drive only while it's already spinning:
 
-- **Look For New Drives Every** (6 hours) sets how often the list of drives is refreshed, because listing drives can wake them. **Read Now** always refreshes the list.
-- **Wake A Sleeping Drive Every** (24 hours) makes sure a drive that is always asleep still gets checked.
-- **Read Hard Drives Only While Spinning** sets that to never, so a sleeping drive is never woken to be read.
+- **Leave Sleeping Drives Asleep** (on) skips a drive that has spun down. The drive keeps its last reading, its page says *Asleep*, and it's read the next time it spins, for example when something uses it.
+- **Read Hard Drives Only While Spinning** (on) means a sleeping drive is never woken to be read. Turn it off to set **Wake A Sleeping Drive Every**, for example 24 hours, so that a drive that is always asleep still gets checked.
+- **Look For New Drives Every** (6 hours) sets how often the list of drives is refreshed, because listing drives can wake some models. **Read Now** always refreshes the list.
+
+The agent follows the same rule from the moment it starts, before it hears from the server, so restarting a host or an agent doesn't wake its drives.
+
+A drive that never spins up is never read, and a drive that was asleep when its agent was installed appears the first time it spins. If a backup disk sleeps for weeks at a time and you want it checked anyway, turn off **Read Hard Drives Only While Spinning** for that host only.
 
 Each host can change these settings on its own page, for example for a backup NAS whose disks sleep all week.
 
@@ -434,6 +443,33 @@ Any attribute can be ignored on one drive.
 
 The failure rates come from Backblaze's drive statistics, as collected by Scrutiny. Grades are worked out again at every reading. A drive that recovers, for example when cable errors stop, goes back to Healthy, and you can be notified of that too.
 
+## Trends
+
+<p align="center"><img src="docs/screenshot-trends.png" alt="A drive's trends: reallocated sectors rising, Unhealthy in about 5 weeks at this pace" width="900"></p>
+
+The grade says how a drive is now. **Trends** say where it's heading. BmhDrives works them out again at every reading, from the drive's own history (up to 180 days):
+
+| Trend | What it looks at | Example |
+|---|---|---|
+| **Life used rising** | SSD and NVMe wear over up to 6 months | *0.9% a month (now 7%). At this pace it reaches 90% (Replace Soon) in about 8 years (Feb 2035).* |
+| **Damage rising** | Reallocated, pending and uncorrectable sectors, uncorrectable errors and spin retries (hard drives); media errors (NVMe); grown defects (SAS) | *8 more in the last 30 days (now 8). At this pace it reaches 17, where 24% of drives fail within a year (Unhealthy) in about 5 weeks.* |
+| **Running warmer** | The last 7 days of temperature against the 30 days before | *Running 5 °C warmer than the month before: averaging 41 °C this week, peaking at 45 °C (limit 55 °C).* |
+| **Close to its heat limit** | The hottest reading of the last 7 days, within 3 °C of the limit | |
+| **Nearing the age limit** | Power-on time, when an age limit is set | *Reaches 5 years of power-on time in about 2 months.* |
+
+How a projection works:
+- **The pace is measured, then extended in a straight line.** For damaged sectors, the target is the lowest count at which Backblaze's statistics put the yearly failure rate at 10% or more. That's where the drive becomes Unhealthy.
+- **A trend is a warning when** damage is growing, the next grade is projected within 90 days, or the drive is running close to its heat limit. Otherwise it's information.
+- **A trend never changes the grade.** It's a projection, and real drives don't always keep a steady pace.
+
+Where trends appear:
+- On the drive's **Overview**, under **Trends**. A drive with nothing heading toward a problem says *Steady*. A drive with less than two weeks of history says it's too early to tell.
+- On the Drives page, under **Needs Attention**: Healthy drives with a warning trend show **Trending Worse**, and any drive with a projected next grade shows when, for example *Unhealthy in about 5 weeks at this pace*.
+- As a notification, **A drive is heading toward Replace Soon or Unhealthy**. It's sent when a warning trend first appears, at most once in 30 days for each drive and trend.
+- In Home Assistant, as the `trends` and `trending_worse` attributes of the drive's Health sensor, and as the `bmhdrives_trend` event.
+
+Trends need history. They start with readings and grow more useful as weeks pass. Temperature trends need about five weeks of readings, and SSD wear needs a month, or a change of at least two points.
+
 ## Bays
 
 On a host's page, **Edit Bays** draws the host as it looks:
@@ -495,6 +531,7 @@ Each channel chooses what it sends. These are on by default for a new channel:
 | An agent is updated, or its update fails | |
 | A drive goes missing | Yes |
 | A new drive is found | |
+| A drive is heading toward Replace Soon or Unhealthy (a trend) | Yes |
 | A warranty is about to end | Yes |
 | A daily backup fails | Yes |
 
@@ -512,7 +549,7 @@ The integration is set up automatically with the app, or with an API key otherwi
 
 **For each drive**, a device under its host, with:
 
-- **Health** (`Healthy`, `Replace Soon` or `Unhealthy`), with the reasons and the bay as attributes
+- **Health** (`Healthy`, `Replace Soon` or `Unhealthy`), with the reasons, the bay, the `trends` and `trending_worse` as attributes
 - **Needs attention**: on when the drive is Replace Soon, Unhealthy or missing
 - **Temperature** and **Power-on time** (hours)
 - **Life used** and **Data written** (SSDs)
@@ -533,7 +570,7 @@ Every new notification is also fired as an event, whether or not a Home Assistan
 - `bmhdrives_test_failed`, `bmhdrives_test_passed`
 - `bmhdrives_host_offline`, `bmhdrives_host_back`, `bmhdrives_host_new` (when turned on)
 - `bmhdrives_drive_missing`, `bmhdrives_drive_new`
-- `bmhdrives_warranty`, `bmhdrives_agent_update`, `bmhdrives_backup_failed`
+- `bmhdrives_trend`, `bmhdrives_warranty`, `bmhdrives_agent_update`, `bmhdrives_backup_failed`
 
 Each event carries `title`, `message`, `level` (`critical`, `warning`, `positive` or `info`), `drive_id` and `host_id`. For example, this automation flashes a light and sends a message to a phone when a drive's health gets worse:
 
@@ -648,10 +685,10 @@ All of them are stored as hashes and can be revoked.
 | Read Every | 15 min | Each host can change it. |
 | Host Not Reporting After | 0 | 0 means after three missed readings. |
 | Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
-| Read Hard Drives Only While Spinning | Off | A sleeping drive is never woken to be read. |
+| Read Hard Drives Only While Spinning | On | A sleeping drive is never woken to be read. |
 | Run Self-Tests Only While Spinning | On | A scheduled self-test waits for a sleeping hard drive to spin up. |
 | Look For New Drives Every | 6 hours | |
-| Wake A Sleeping Drive Every | 24 hours | |
+| Wake A Sleeping Drive Every | Never | Shown when Read Hard Drives Only While Spinning is off. |
 | Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |
 | Keep Daily Backups | 7 | 0 turns daily backups off. |
 
@@ -669,12 +706,20 @@ All of them are stored as hashes and can be revoked.
 - Check that the host can reach the server's address and port.
 - Read the agent's log: `/var/log/bmhdrives-agent.log` on Linux and macOS, `%ProgramData%\BmhDrives\Agent\agent.log` on Windows.
 
+**Windows: "The underlying connection was closed: An unexpected error occurred on a send."**
+- Copy the Windows command again from **Add Agent**. Since 0.4.0, the command checks the server's certificate with a small compiled check. In older commands, the check was a PowerShell script block, which Windows PowerShell can run on a thread where it fails, and the download stopped before it began.
+- Use **Windows PowerShell** (as administrator), not PowerShell 7.
+- If it still fails, the BmhDrives log shows the reason, for example `HTTPS handshake with 10.0.0.25 failed: …`.
+
 **An agent shows Not Encrypted.**
 - Select **Update** on the Agents page to move the agent to HTTPS.
 - Or run the install command from **Add Agent** again on that host.
 
 **Agents stopped connecting after the server was reinstalled.**
 - The server made a new HTTPS key, so the pin changed. Restore a backup to bring the old key back, or run the new install command on each host.
+
+**A drive's readings are days old.**
+- It's asleep. By default a sleeping hard drive is read only the next time it spins. Its page says *Asleep* and shows when it was last read. To check it on a schedule, turn off **Read Hard Drives Only While Spinning** for its host and set **Wake A Sleeping Drive Every**.
 
 **A scheduled self-test doesn't start.**
 - With **Run Self-Tests Only While Spinning** on, a scheduled self-test on a sleeping hard drive waits for the drive to spin up, and the drive shows **Waits For Spin-Up**. Start a self-test by hand to run it right away.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- **Trends.** Each drive's history is turned into projections: SSD life used per month and when it reaches the limit, damaged sectors and media errors that keep growing and when the drive becomes Unhealthy at that pace, a drive running warmer than the month before or close to its heat limit, and the age limit. They're on the drive's page, under Needs Attention (*Unhealthy in about 5 weeks at this pace*, and **Trending Worse** for Healthy drives), in a new notification (*A drive is heading toward Replace Soon or Unhealthy*, on by default), and in Home Assistant (`trends` and `trending_worse` attributes, `bmhdrives_trend` event).
+- **Hard drives are read only while spinning, by default.** **Read Hard Drives Only While Spinning** is now on for new installs: a sleeping drive is never woken to be read, and is read the next time it spins. Agents follow this from the moment they start, so restarting one no longer wakes its drives. Existing installs keep their saved setting; turn it on under Settings → Readings.
+- An asleep drive's page shows when it was really last read.
+- Windows: the install command checks the server's certificate with a compiled check instead of a PowerShell script block. This fixes *The underlying connection was closed: An unexpected error occurred on a send* in Windows PowerShell. Copy the command again from Add Agent.
+- New certificates are strict DER (the Key Usage bits), for stricter TLS clients. Existing certificates and pins are kept.
+- The server logs failed HTTPS handshakes with the client's address and the reason.
+- The SSD wear history is kept with each reading, for trends.
+
 ## 0.3.0
 
 - Schedules repeat every 1 to 12 months; the recommended schedules are a weekly short self-test and a long self-test every 3 months.

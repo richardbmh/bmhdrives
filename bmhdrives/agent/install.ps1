@@ -32,7 +32,10 @@ if ($Pin) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   if ($Cert) {
     $env:BMHDRIVES_CERT = $Cert.ToUpper()
-    [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($s, $c) [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($c.GetRawCertData())).Replace('-', '') -eq $env:BMHDRIVES_CERT }
+    # Compiled, not a script block: Windows PowerShell may run the check on a thread with no
+    # PowerShell runspace, where a script block fails and the download breaks off.
+    if (-not ('BmhPin' -as [type])) { Add-Type 'using System.Net;using System.Net.Security;using System.Security.Cryptography.X509Certificates;public static class BmhPin{public static string Cert;public static void Use(string c){Cert=c;ServicePointManager.ServerCertificateValidationCallback=Check;}static bool Check(object s,X509Certificate c,X509Chain h,SslPolicyErrors e){return System.BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(c.GetRawCertData())).Replace("-","")==Cert;}}' }
+    [BmhPin]::Use($env:BMHDRIVES_CERT)
   }
 }
 if ($Url -notmatch '^https?://[A-Za-z0-9_.:/\[\]-]+$') { Fail "Set `$env:BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" }

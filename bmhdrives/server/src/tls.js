@@ -77,7 +77,7 @@ export function makeCertificate(commonName = 'BmhDrives') {
   const extensions = explicit(3, seq(
     // A self-signed certificate is its own authority: agents trust exactly this one.
     seq(oid('2.5.29.19'), bool(true), octets(seq(bool(true)))),
-    seq(oid('2.5.29.15'), bool(true), octets(bits(Buffer.from([0x84])))), // digitalSignature, keyCertSign
+    seq(oid('2.5.29.15'), bool(true), octets(tlv(0x03, Buffer.from([2, 0x84])))), // digitalSignature, keyCertSign (DER: 2 unused bits)
     seq(oid('2.5.29.37'), octets(seq(oid('1.3.6.1.5.5.7.3.1')))), // serverAuth
     seq(oid('2.5.29.14'), octets(octets(ski))),
     seq(oid('2.5.29.17'), octets(san)),

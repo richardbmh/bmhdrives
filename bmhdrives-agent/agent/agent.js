@@ -25,7 +25,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system } from './collector.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 const CAPS = ['update', 'tls', 'reading'];
 const HA_OPTIONS = '/data/options.json';
 
@@ -191,7 +191,7 @@ async function keyRefused() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let options = { extra: [], exclude: [], storage: true, standby: true };
-let reading = { standby: true, scan_hours: 6, wake_hours: 24 };
+let reading = { standby: true, scan_hours: 6, wake_hours: 0 }; // until the server says otherwise: read only drives already spinning
 let nextReport = 0;
 let reportNow = null; // resolves the report loop's wait early
 let stopping = false;

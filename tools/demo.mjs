@@ -174,17 +174,23 @@ await call('/api/users', { method: 'POST', body: { username: 'sam', name: 'Sam P
 const db = new DatabaseSync(path.join(data, 'bmhdrives.db'));
 db.exec('PRAGMA busy_timeout = 5000');
 const ins = db.prepare('INSERT OR REPLACE INTO temps(drive_id, ts, temp) VALUES(?,?,?)');
+const warmer = byHost('media-server').find((d) => d.device === '/dev/sdb'); // a fan that's failing: warmer this week
 for (const d of allDrives) {
   const t0 = d.temp ?? 35;
-  for (let ts = now - 30 * DAY; ts < now - HOUR; ts += HOUR) {
+  for (let ts = now - 40 * DAY; ts < now - HOUR; ts += HOUR) {
     const hour = new Date(ts).getHours();
     const noise = Math.sin(ts / 3.7e6) * 0.6 + Math.sin(ts / 1.1e7 + t0) * 0.9;
-    ins.run(d.id, ts, Math.round((t0 - 2 + 2.5 * Math.sin(((hour - 9) / 24) * 2 * Math.PI) + Math.sin(ts / 7e8) + noise) * 10) / 10);
+    const fan = d.id === warmer.id ? (ts > now - 7 * DAY ? 6 : 0) : 0;
+    ins.run(d.id, ts, Math.round((t0 - 2 + fan + 2.5 * Math.sin(((hour - 9) / 24) * 2 * Math.PI) + Math.sin(ts / 7e8) + noise) * 10) / 10);
   }
 }
 // The failing drive's damage grew over the month.
 const sick = byHost('garage-nas').find((d) => d.device === '/dev/sdd');
 const insR = db.prepare('INSERT OR REPLACE INTO readings(drive_id, ts, grade, power_on_hours, attrs) VALUES(?,?,?,?,?)');
+// An SSD that has used 5% of its rated life in six months.
+const vm = byHost('pve-01').find((d) => d.device === '/dev/nvme0');
+const insW = db.prepare('INSERT OR REPLACE INTO readings(drive_id, ts, grade, power_on_hours, wear_pct, attrs) VALUES(?,?,?,?,?,?)');
+for (let i = 180; i >= 1; i--) insW.run(vm.id, now - i * DAY, 'healthy', 11250 - i * 24, 7 - Math.ceil((i * 5) / 180), JSON.stringify({ percentage_used: 7 - Math.ceil((i * 5) / 180), media_errors: 0 }));
 for (let i = 30; i >= 1; i--) {
   const f = (30 - i) / 30;
   insR.run(sick.id, now - i * DAY, f < 0.4 ? 'replace_soon' : 'unhealthy', 65592 - i * 24, JSON.stringify({ 5: Math.round(1200 + f * 775), 197: Math.round(f * 8), 198: 0, 199: 0 }));
@@ -207,6 +213,7 @@ for (const d of allDrives) {
 
 // Notifications: push the set-up noise back, then a month of real-looking ones.
 db.prepare("UPDATE events SET ts = ? WHERE kind IN ('host_new','drive_new')").run(now - 40 * DAY);
+db.prepare('UPDATE drives SET first_seen = ?').run(now - 200 * DAY);
 const insE = db.prepare('INSERT INTO events(id, ts, kind, level, drive_id, host_id, title, message, sent) VALUES(?,?,?,?,?,?,?,?,?)');
 const ev = [
   [3 * HOUR, 'grade_worse', 'critical', sick, 'Old Archive on garage-nas: Unhealthy', 'SMART health check failed; Reallocated Sectors Count: below the maker’s failure limit\nBack up its data and replace the drive.\nLocation: Bay 4 of garage-nas.'],
@@ -219,8 +226,12 @@ const ev = [
 for (const [ago, kind, level, d, title, message, hostId] of ev) insE.run(`e_demo${kind}${ago}`, now - ago, kind, level, d?.id || null, hostId || d?.host_id || null, title, message, '{}');
 db.close();
 
-// A fresh NAS report now sees the reallocated sectors that grew this month: Replace Soon.
-await secureReport(nas.key, { ...nas.report, collected_at: Date.now() });
+// Fresh reports now see a month of history: the NAS's reallocated sectors that grew (Replace Soon),
+// and the trends of every drive.
+for (const h of made) {
+  const body = { ...h.report, collected_at: Date.now() };
+  if (h.plain) await call('/api/agent/report', { method: 'POST', key: h.key, body }); else await secureReport(h.key, body);
+}
 
 // Channels last, so nothing above is sent anywhere.
 await call('/api/channels', { method: 'POST', body: { kind: 'homeassistant', name: 'Phone', enabled: true, config: { service: 'notify.mobile_app_pixel_9' }, events: ['grade_worse', 'test_failed', 'host_offline', 'drive_missing', 'warranty', 'backup_failed'] } });

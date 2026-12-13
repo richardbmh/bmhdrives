@@ -11,7 +11,7 @@ export const SUPPORT_URL = 'https://buymeacoffee.com/richardbmh';
 const EFFECTS = [
   ['Reading SMART data', 'None', '', 'Asks the drive for its own health report. Nothing is written.'],
   ['Listing drives', 'Can wake a drive', 'info', 'Some drives spin up when listed, so it runs only as often as Look For New Drives Every.'],
-  ['Waking a sleeping drive', 'One spin-up', 'info', 'Each spin-up is wear on a hard drive. Leave Sleeping Drives Asleep keeps this rare.'],
+  ['Waking a sleeping drive', 'One spin-up', 'info', 'Each spin-up is wear on a hard drive. By default BmhDrives never wakes a drive: it reads it the next time it spins.'],
   ['Short self-test', 'Light', '', 'About 2 minutes of reading inside the drive.'],
   ['Long self-test', 'Heavy', 'warning', 'Reads the whole drive for hours: heat and wear. Every 3 to 4 months is enough.'],
 ];
@@ -38,7 +38,7 @@ export function About() {
     ['Read Every', '15–60 minutes', p.intervalMin != null ? `${p.intervalMin} minutes` : '—', p.intervalMin >= 10],
     ['Leave Sleeping Drives Asleep', 'On', p.standby ? 'On' : 'Off', Boolean(p.standby)],
     ['Look For New Drives Every', '6 hours or more', p.standby ? `${p.scanHours} hours` : 'Every reading', p.standby && p.scanHours >= 6],
-    ['Wake A Sleeping Drive', 'Every 24 hours, or never', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Never (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
+    ['Wake A Sleeping Drive', 'Never (read only while spinning), or every 24 hours', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Never (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
     ['Run Self-Tests Only While Spinning', 'On', p.standby && p.testsWhenSpinning ? 'On' : 'Off', Boolean(p.standby && p.testsWhenSpinning)],
     ['Short Self-Test', 'Weekly or monthly', on('short') ? (shortDaily ? 'Daily' : 'Scheduled') : 'Not scheduled', on('short') && !shortDaily],
     ['Long Self-Test', 'Every 3–4 months', longEvery == null ? 'Not scheduled' : longEvery >= 1 ? (longEvery === 1 ? 'Monthly' : `Every ${longEvery} months`) : 'More than monthly', longEvery != null && longEvery >= 3 && longEvery <= 4],

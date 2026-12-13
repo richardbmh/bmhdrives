@@ -4,6 +4,7 @@ import { db, newId, parseJson, prefs } from './db.js';
 import { testLogSignature, assess, identity, driveKey, GRADES } from './health.js';
 import { emit, bus, driveName, GRADE_LABEL } from './events.js';
 import { logger } from './log.js';
+import { updateTrends } from './trends.js';
 
 const log = logger('drives');
 const DAY = 86400000;
@@ -15,7 +16,7 @@ export function publicDrive(d, host) {
   if (!d) return null;
   return {
     ...d,
-    reasons: parseJson(d.reasons, []), last_test: parseJson(d.last_test, null), ignored: parseJson(d.ignored, []),
+    reasons: parseJson(d.reasons, []), trends: parseJson(d.trends, []), last_test: parseJson(d.last_test, null), ignored: parseJson(d.ignored, []),
     missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running), tests_supported: d.tests_supported == null ? null : Boolean(d.tests_supported),
     smart_passed: d.smart_passed == null ? null : Boolean(d.smart_passed),
     name: driveName(d),
@@ -77,11 +78,11 @@ export async function ingestReport(host, report) {
     await db.run(`UPDATE drives SET device = ?, dev_type = ?, protocol = ?, type = ?, model = ?, family = ?, vendor = ?, serial = ?, wwn = ?, firmware = ?,
       capacity = ?, rpm = ?, form_factor = ?, interface = ?, grade = ?, grade_since = ?, reasons = ?, smart_passed = ?, temp = ?,
       temp_max = MAX(COALESCE(temp_max, -999), COALESCE(?, -999)), power_on_hours = ?, power_cycles = ?, bytes_read = ?, bytes_written = ?,
-      wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, tests_supported = ?, last_seen = ?, missing = 0, asleep = 0, error = NULL WHERE id = ?`, [
+      wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, tests_supported = ?, last_seen = ?, last_read = ?, missing = 0, asleep = 0, error = NULL WHERE id = ?`, [
       dev.name, dev.type, id.protocol, id.type, id.model, id.family, id.vendor, id.serial, id.wwn, id.firmware,
       id.capacity, id.rpm, id.form_factor, id.interface, r.grade, gradeChanged ? now : d.grade_since ?? now, JSON.stringify(r.reasons), r.smart_passed,
       m.temp, m.temp, m.power_on_hours, m.power_cycles, m.bytes_read, m.bytes_written, m.wear_pct, m.spare_pct,
-      r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, r.tests.supported == null ? null : r.tests.supported ? 1 : 0, now, d.id,
+      r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, r.tests.supported == null ? null : r.tests.supported ? 1 : 0, now, now, d.id,
     ]);
     if (r.tests.running) anyRunning = true;
     await db.run('INSERT INTO drive_raw(drive_id, ts, json) VALUES(?,?,?) ON CONFLICT(drive_id) DO UPDATE SET ts = excluded.ts, json = excluded.json', [d.id, now, JSON.stringify(entry.smart)]);
@@ -89,9 +90,9 @@ export async function ingestReport(host, report) {
 
     // History row: when a health-relevant value or the grade changed, otherwise once a day.
     const attrs = Object.fromEntries(r.attributes.map((a) => [a.id, a.raw]));
-    const last = await db.get('SELECT ts, grade, attrs FROM readings WHERE drive_id = ? ORDER BY ts DESC LIMIT 1', [d.id]);
-    if (!last || last.grade !== r.grade || now - last.ts > DAY - 60000 || JSON.stringify(meaningful(parseJson(last.attrs, {}))) !== JSON.stringify(meaningful(attrs))) {
-      await db.run('INSERT OR REPLACE INTO readings(drive_id, ts, grade, power_on_hours, attrs) VALUES(?,?,?,?,?)', [d.id, now, r.grade, m.power_on_hours, JSON.stringify(attrs)]);
+    const last = await db.get('SELECT ts, grade, wear_pct, attrs FROM readings WHERE drive_id = ? ORDER BY ts DESC LIMIT 1', [d.id]);
+    if (!last || last.grade !== r.grade || now - last.ts > DAY - 60000 || (last.wear_pct ?? null) !== (m.wear_pct ?? null) || JSON.stringify(meaningful(parseJson(last.attrs, {}))) !== JSON.stringify(meaningful(attrs))) {
+      await db.run('INSERT OR REPLACE INTO readings(drive_id, ts, grade, power_on_hours, wear_pct, attrs) VALUES(?,?,?,?,?,?)', [d.id, now, r.grade, m.power_on_hours, m.wear_pct, JSON.stringify(attrs)]);
     }
 
     const fresh = { ...d, model: id.model, device: dev.name, host_id: host.id };
@@ -106,6 +107,7 @@ export async function ingestReport(host, report) {
       });
     }
     if (await followTests({ ...fresh, power_on_hours: m.power_on_hours }, host, r.tests, isNew)) anyRunning = true;
+    await updateTrends(d.id, host, { notify: !isNew }).catch((e) => log.warn(`trends for ${d.id}: ${e.message}`));
   }
 
   // Drives that weren't in a full report are gone (pulled, dead or renamed). Not when the scan failed.

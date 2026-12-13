@@ -75,8 +75,12 @@ export function Overview() {
   if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : null;
   const c = o.counts;
   const online = o.hosts.filter((h) => !h.offline && h.last_seen).length;
-  const attention = o.drives.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon')
-    .sort((a, b) => (b.grade === 'unhealthy') - (a.grade === 'unhealthy') || b.missing - a.missing);
+  const trending = (d) => d.trends?.find((t) => t.level === 'warning');
+  // "Unhealthy in about 5 weeks at this pace": the nearest projected step to a worse grade.
+  const ORDER = ['healthy', 'replace_soon', 'unhealthy'];
+  const nextStep = (d) => (d.trends || []).filter((t) => t.eta_days != null && t.eta_days <= 365 && ORDER.indexOf(t.eta_grade) > ORDER.indexOf(d.grade)).sort((a, b) => a.eta_days - b.eta_days)[0];
+  const attention = o.drives.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon' || trending(d))
+    .sort((a, b) => (b.grade === 'unhealthy') - (a.grade === 'unhealthy') || b.missing - a.missing || (b.grade === 'replace_soon') - (a.grade === 'replace_soon'));
   const s = search.trim().toLowerCase();
   const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : d.type === filter))
     && (!s || [d.label, d.model, d.serial, d.device, d.host_name, d.location].some((x) => String(x || '').toLowerCase().includes(s))));
@@ -114,8 +118,8 @@ export function Overview() {
           <div class="attention">
             {attention.map((d) => (
               <a class="att-row" key={d.id} href={`#/d/${d.id}`}>
-                <GradePill d={d} />
-                <span><span class="t">{d.label || d.model} <span class="muted">on {d.host_name}</span></span><span class="s" style={{ display: 'block' }}>{d.missing ? 'Missing from its host since the last report.' : (d.reasons.find((r) => r.level === d.grade) || d.reasons[0])?.text}</span></span>
+                {d.grade === 'healthy' && !d.missing && !d.test_running ? <Pill tone="warning" icon="activity">Trending Worse</Pill> : <GradePill d={d} />}
+                <span><span class="t">{d.label || d.model} <span class="muted">on {d.host_name}</span></span><span class="s" style={{ display: 'block' }}>{d.missing ? 'Missing from its host since the last report.' : d.grade === 'healthy' ? `${trending(d).title}: ${trending(d).text}` : (d.reasons.find((r) => r.level === d.grade) || d.reasons[0])?.text}</span>{!d.missing && nextStep(d) && <span class="s eta"><Icon name="activity" size={13} /> {nextStep(d).eta_grade === 'unhealthy' ? 'Unhealthy' : 'Replace Soon'} in {nextStep(d).eta_text} at this pace</span>}</span>
                 <Icon name="chevron" size={16} />
               </a>
             ))}

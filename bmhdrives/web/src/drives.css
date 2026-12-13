@@ -300,3 +300,6 @@ table.rows tr td { transition: background-color .12s; }
 .foot-links { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
 .foot-links a { color: var(--muted, inherit); text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
 .foot-links a:hover { color: var(--text, inherit); }
+
+/* Needs Attention: when a trend says the next grade comes */
+.att-row .eta { color: var(--warning); display: flex; align-items: center; gap: 5px; margin-top: 2px; }

@@ -83,4 +83,7 @@ export const MIGRATIONS = [
   ['0004-agent-health', ['ALTER TABLE hosts ADD COLUMN secure INTEGER', 'ALTER TABLE hosts ADD COLUMN agent_info TEXT']],
   // Monthly schedules can skip months: a long self-test every 3 or 4 months.
   ['0005-every-months', ['ALTER TABLE schedules ADD COLUMN every_months INTEGER DEFAULT 1']],
+  // Trends: SSD wear in the history, each drive's projections, and when it was last really read.
+  ['0006-trends', ['ALTER TABLE readings ADD COLUMN wear_pct REAL', 'ALTER TABLE drives ADD COLUMN trends TEXT', 'ALTER TABLE drives ADD COLUMN last_read INTEGER',
+    'UPDATE drives SET last_read = (SELECT ts FROM drive_raw WHERE drive_raw.drive_id = drives.id)']],
 ];

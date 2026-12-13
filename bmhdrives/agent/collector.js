@@ -205,12 +205,12 @@ export async function storage() {
 // One full report: every drive, the host, and (optionally) storage.
 // With sleeping drives left asleep: listing the drives opens each one, which wakes some models, so
 // the list is kept for a few hours (scanHours; fresh: list them again, for Read Now). And a drive
-// that has slept through every reading is still read every wakeHours (0: never woken; it is read
-// only while it is awake), so a failing drive isn't missed.
+// that has slept through every reading can still be read every wakeHours, so a failing drive isn't
+// missed. The default, 0, never wakes a drive: it is read only while it is spinning.
 let scanCache = null;
 const lastRead = new Map();
 
-export async function collect({ extra = [], standby = false, withStorage = true, exclude = [], fresh = false, scanHours = 6, wakeHours = 24 } = {}) {
+export async function collect({ extra = [], standby = false, withStorage = true, exclude = [], fresh = false, scanHours = 6, wakeHours = 0 } = {}) {
   const started = Date.now();
   const key = JSON.stringify(extra);
   const keepMs = Math.max(0, Number(scanHours) || 0) * 3600000;

@@ -154,7 +154,7 @@ function HostSettings({ h, onChange }) {
         {(f.standby ?? h.standby_default ?? true) && (
           <div class="form-grid">
             <Field label="Look For New Drives Every" help={`Empty uses Settings (${h.reading_default?.scan_hours ?? 6} hours)`}>{(id) => <Num id={id} value={f.scan_hours} onInput={set('scan_hours')} unit="hours" placeholder={String(h.reading_default?.scan_hours ?? 6)} />}</Field>
-            <Field label="Wake A Sleeping Drive Every" help={`0 never wakes it. Empty uses Settings (${h.reading_default?.wake_hours ?? 24} hours)`}>{(id) => <Num id={id} value={f.wake_hours} onInput={set('wake_hours')} unit="hours" placeholder={String(h.reading_default?.wake_hours ?? 24)} />}</Field>
+            <Field label="Wake A Sleeping Drive Every" help={`0 never wakes it: read only while spinning. Empty uses Settings (${h.reading_default?.wake_hours ? `${h.reading_default.wake_hours} hours` : 'only while spinning'})`}>{(id) => <Num id={id} value={f.wake_hours} onInput={set('wake_hours')} unit="hours" placeholder={String(h.reading_default?.wake_hours ?? 0)} />}</Field>
           </div>
         )}
         <SwitchRow title="Pools, RAID And Volumes" desc="Also report ZFS pools, Linux RAID and how full each volume is." checked={f.storage} onChange={set('storage')} />
