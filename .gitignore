@@ -1,6 +1,7 @@
 node_modules/
 dist/
-data/
+/data/
+bmhdrives/server/data/
 __pycache__/
 *.log
 .DS_Store
