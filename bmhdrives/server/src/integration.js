@@ -25,7 +25,7 @@ export async function integrationState() {
       host_id: d.host_id, host_name: d.host_name, bay: bayName(layouts.get(d.host_id), d.id), type: d.type, protocol: d.protocol, capacity: d.capacity, location: d.location,
       grade: d.grade, reasons: d.reasons.filter((r) => r.level !== 'healthy').map((r) => r.text), smart_passed: d.smart_passed,
       temp: d.temp, power_on_hours: d.power_on_hours, power_cycles: d.power_cycles, wear_pct: d.wear_pct, spare_pct: d.spare_pct,
-      bytes_written: d.bytes_written, test_running: d.test_running, test_remaining: d.test_remaining, test_kind: d.test_kind,
+      bytes_written: d.bytes_written, test_running: d.test_running, tests_supported: d.tests_supported, test_remaining: d.test_remaining, test_kind: d.test_kind,
       last_test: d.last_test, warranty_until: d.warranty_until, missing: d.missing, asleep: d.asleep, last_seen: d.last_seen,
     })),
     hosts: hosts.map((h) => ({ id: h.id, name: h.name, platform: h.platform, os: h.os, local: h.local, offline: h.offline, last_seen: h.last_seen, drive_count: h.drive_count, agent_version: h.agent_version })),

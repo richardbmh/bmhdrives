@@ -22,6 +22,11 @@ class TestButton(DriveEntity, ButtonEntity):
         self._kind = kind
         self._attr_icon = "mdi:play-circle-outline"
 
+    @property
+    def available(self) -> bool:
+        # Drives that can't run self-tests (Apple's built-in SSDs, for one) get no working test button.
+        return super().available and self.drive.get("tests_supported") is not False
+
     async def async_press(self) -> None:
         try:
             await self.coordinator.command("test", {"drive_id": self.drive_id, "kind": self._kind})

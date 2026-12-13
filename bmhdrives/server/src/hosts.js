@@ -185,6 +185,7 @@ export async function requestTest(drive, kind, { by = 'system', scheduleId = nul
   if (!['short', 'long', 'conveyance'].includes(kind)) throw new HttpError(400, 'Choose a short or long test.');
   if (drive.missing) throw new HttpError(409, 'This drive is missing from its host, so it can’t be tested.');
   if (drive.test_running) throw new HttpError(409, 'A self-test is already running on this drive. Wait for it to finish or stop it.');
+  if (drive.tests_supported === 0 || drive.tests_supported === false) throw new HttpError(409, 'This drive doesn’t support self-tests. Its health is still read with every report.');
   const busy = await db.get("SELECT id FROM tests WHERE drive_id = ? AND status IN ('queued','running')", [drive.id]);
   if (busy) throw new HttpError(409, 'A self-test is already waiting or running on this drive.');
   const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [drive.id]);

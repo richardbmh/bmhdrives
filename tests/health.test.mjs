@@ -75,3 +75,11 @@ test('self-test log is read', () => {
   const t = selfTests(fixture('smart-ata-full'));
   assert.ok(Array.isArray(t.log));
 });
+
+test('a drive that says it has no self-tests is marked so (Apple SSDs)', async () => {
+  const { selfTests } = await import('../bmhdrives/server/src/health.js');
+  const nvme = JSON.parse(fs.readFileSync(new URL('./fixtures/smart-nvme.json', import.meta.url), 'utf8'));
+  assert.equal(selfTests(nvme).supported, null);
+  assert.equal(selfTests({ ...nvme, nvme_optional_admin_commands: { self_test: false } }).supported, false);
+  assert.equal(selfTests({ ...nvme, nvme_optional_admin_commands: { self_test: true } }).supported, true);
+});

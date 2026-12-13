@@ -15,8 +15,8 @@ export function DriveCell({ d }) {
   );
 }
 
-export function LastTest({ t }) {
-  if (!t) return <span class="faint">Never</span>;
+export function LastTest({ t, supported }) {
+  if (!t) return <span class="faint">{supported === false ? 'Not supported' : 'Never'}</span>;
   const name = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Test';
   const tone = t.status === 'passed' ? 'positive' : t.status === 'failed' ? 'negative' : '';
   return <span><Pill tone={tone} icon={t.status === 'passed' ? 'check' : t.status === 'failed' ? 'alert' : 'close'}>{name} {t.status === 'passed' ? 'Passed' : t.status === 'failed' ? 'Failed' : 'Stopped'}</Pill>{t.finished_at ? <span class="sub">{ago(t.finished_at)}</span> : null}</span>;
@@ -45,7 +45,7 @@ export function DriveTable({ drives, showHost = true }) {
               <td class="right num">{temp(d.temp, unit)}</td>
               <td class="right num">{age(d.power_on_hours)}</td>
               <td class="right num">{bytes(d.capacity, 1)}</td>
-              <td class="hide-sm"><LastTest t={d.last_test} /></td>
+              <td class="hide-sm"><LastTest t={d.last_test} supported={d.tests_supported} /></td>
               <td class="hide-sm"><Warranty d={d} /></td>
             </tr>
           ))}

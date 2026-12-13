@@ -64,7 +64,7 @@ function TestButtons({ d, onDone }) {
       <button class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</button>
       {d.test_running
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
-        : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Short Test</button>
+        : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Short Test</button>
           <button class="btn primary" disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Long Test</button></>}
     </div>
   );
@@ -206,7 +206,8 @@ function Tests({ d }) {
       {d.test_running && <RunningTest d={d} />}
       <div class="panel">
         <div class="panel-head"><div><h2>Self-Tests</h2><p>A short test takes about 2 minutes; a long test reads the whole surface and can take hours. The drive keeps working meanwhile.</p></div></div>
-        {!tests.length ? <Empty icon="pulse" title="No Self-Tests Yet">Run a short test to check the drive quickly.</Empty> : (
+        {d.tests_supported === false && <div class="notice">This drive doesn’t support self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.</div>}
+        {!tests.length ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run a short test to check the drive quickly.</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Test</th><th>Result</th><th>When</th><th class="right hide-sm">At Hour</th><th class="hide-sm">Notes</th></tr></thead>

@@ -14,7 +14,7 @@ export function publicDrive(d, host) {
   return {
     ...d,
     reasons: parseJson(d.reasons, []), last_test: parseJson(d.last_test, null), ignored: parseJson(d.ignored, []),
-    missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running),
+    missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running), tests_supported: d.tests_supported == null ? null : Boolean(d.tests_supported),
     smart_passed: d.smart_passed == null ? null : Boolean(d.smart_passed),
     name: driveName(d),
     host_name: host?.name ?? d.host_name ?? null,
@@ -75,11 +75,11 @@ export async function ingestReport(host, report) {
     await db.run(`UPDATE drives SET device = ?, dev_type = ?, protocol = ?, type = ?, model = ?, family = ?, vendor = ?, serial = ?, wwn = ?, firmware = ?,
       capacity = ?, rpm = ?, form_factor = ?, interface = ?, grade = ?, grade_since = ?, reasons = ?, smart_passed = ?, temp = ?,
       temp_max = MAX(COALESCE(temp_max, -999), COALESCE(?, -999)), power_on_hours = ?, power_cycles = ?, bytes_read = ?, bytes_written = ?,
-      wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, last_seen = ?, missing = 0, asleep = 0, error = NULL WHERE id = ?`, [
+      wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, tests_supported = ?, last_seen = ?, missing = 0, asleep = 0, error = NULL WHERE id = ?`, [
       dev.name, dev.type, id.protocol, id.type, id.model, id.family, id.vendor, id.serial, id.wwn, id.firmware,
       id.capacity, id.rpm, id.form_factor, id.interface, r.grade, gradeChanged ? now : d.grade_since ?? now, JSON.stringify(r.reasons), r.smart_passed,
       m.temp, m.temp, m.power_on_hours, m.power_cycles, m.bytes_read, m.bytes_written, m.wear_pct, m.spare_pct,
-      r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, now, d.id,
+      r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, r.tests.supported == null ? null : r.tests.supported ? 1 : 0, now, d.id,
     ]);
     if (r.tests.running) anyRunning = true;
     await db.run('INSERT INTO drive_raw(drive_id, ts, json) VALUES(?,?,?) ON CONFLICT(drive_id) DO UPDATE SET ts = excluded.ts, json = excluded.json', [d.id, now, JSON.stringify(entry.smart)]);
@@ -127,6 +127,10 @@ async function followTests(d, host, tests, isNew) {
   const sig = testLogSignature(tests.log);
   let stillOpen = false;
   for (const t of open) {
+    if (tests.supported === false && !tests.running) {
+      await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = ? WHERE id = ?", [now, 'This drive doesn’t support self-tests.', t.id]);
+      continue;
+    }
     if (tests.running) {
       if (t.status === 'queued') await db.run("UPDATE tests SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ?", [now, t.id]);
       stillOpen = true;

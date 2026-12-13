@@ -77,4 +77,6 @@ export const MIGRATIONS = [
   ]],
   // What the drive's self-test log looked like when a test was asked for: any change is its result.
   ['0002-test-baseline', ['ALTER TABLE tests ADD COLUMN baseline TEXT']],
+  // Whether the drive can run self-tests (null: it doesn't say). Apple's SSDs, for one, can't.
+  ['0003-test-support', ['ALTER TABLE drives ADD COLUMN tests_supported INTEGER']],
 ];

@@ -113,8 +113,11 @@ const testKind = (s) => (/short/i.test(s) ? 'short' : /extended|long/i.test(s) ?
 export const testLogSignature = (log) => JSON.stringify([log.length, log.filter((x) => x.result !== 'running').slice(0, 3).map((x) => [x.kind, x.hours, x.result, x.lba])]);
 
 export function selfTests(info) {
-  const out = { running: false, remaining: null, kind: null, log: [] };
+  const out = { running: false, remaining: null, kind: null, log: [], supported: null };
   const proto = protocolOf(info);
+  // The drive says whether it has self-tests; when it doesn't say, assume it does.
+  const flag = info.ata_smart_data?.capabilities?.self_tests_supported ?? info.nvme_optional_admin_commands?.self_test;
+  if (typeof flag === 'boolean') out.supported = flag;
   if (proto === 'ATA') {
     const st = info.ata_smart_data?.self_test?.status;
     if (st && st.value >> 4 === 0xf) { out.running = true; out.remaining = num(st.remaining_percent); }
