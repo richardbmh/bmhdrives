@@ -180,7 +180,7 @@ export const AgentStatus = ({ s }) => { const [tone, icon, label] = STATUS[s.sta
 
 export function Encryption({ s, short }) {
   if (s.secure == null) return <span class="faint">—</span>;
-  if (s.secure) return <span class="enc on"><Icon name="lock" size={14} />{short ? 'HTTPS' : s.pinned ? 'Encrypted, pinned key' : 'Encrypted'}</span>;
+  if (s.secure) return <span class="enc on"><Icon name="lock" size={14} />Encrypted</span>;
   return <Pill tone="warning" icon="alert">Not Encrypted</Pill>;
 }
 
