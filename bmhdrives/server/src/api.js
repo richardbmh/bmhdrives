@@ -1,0 +1,558 @@
+// REST API. Every change is checked against the caller's role and written to the activity log.
+import { Router, HttpError, readJson } from './http.js';
+import { db, settings, prefs, DEFAULT_PREFS, sha256, parseJson } from './db.js';
+import { config } from './config.js';
+import {
+  authenticate, requireRole, login, ingressLogin, endSession, startSession, createUser, userCount,
+  publicUser, passwordFields, verifyPassword, audit, diff, ROLES, createApiKey, clientIp, throttled, fail, isEmail,
+  setupCodeRequired, setupAllowed, clearSetupCode,
+} from './auth.js';
+import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
+import {
+  listHosts, publicHost, createHost, newHostKey, agentAuth, receiveReport, poll, commandResult, requestTest, abortTest,
+  requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost,
+} from './hosts.js';
+import { enroll, enrollToken, newEnrollToken, setEnrollEnabled } from './enroll.js';
+import { saveSchedule, setEnabled, publicSchedule, runSchedule, targetDrives } from './schedules.js';
+import { publicChannel, cleanChannel, sendTest, KINDS as CHANNEL_KINDS } from './notify.js';
+import { EVENT_KINDS, bus } from './events.js';
+import { integrationState } from './integration.js';
+import { newId } from './db.js';
+
+export const router = new Router();
+const auth = async (req) => { await authenticate(req); };
+const role = requireRole;
+const ingressPeer = (req) => (req.socket.remoteAddress || '').replace(/^::ffff:/, '') === '172.30.32.2';
+
+// ---- auth ---------------------------------------------------------------------------------------
+router.get('/api/auth/status', async (req) => ({
+  setup_needed: (await userCount()) === 0,
+  setup_code: setupCodeRequired(),
+  ingress: config.ingressSso && ingressPeer(req) && Boolean(req.headers['x-remote-user-id']),
+  version: config.version,
+}));
+
+let setupLock = Promise.resolve();
+router.post('/api/auth/setup', async (req) => {
+  const b = await readJson(req);
+  const key = `setup|${clientIp(req)}`;
+  if (throttled(key, 10, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  if (!setupAllowed(req, b.setup_code)) { fail(key, 10, Date.now()); throw new HttpError(403, 'The setup code is wrong. Find it in the BmhDrives log (docker logs bmhdrives).'); }
+  const run = setupLock.then(async () => {
+    if (await userCount()) throw new HttpError(409, 'Setup is already complete. Sign in instead.');
+    return createUser({ username: b.username, name: b.name, email: b.email, role: 'admin', password: b.password });
+  });
+  setupLock = run.catch(() => {});
+  const user = await run;
+  clearSetupCode();
+  await audit({ req, user, action: 'user.create', entity_type: 'user', entity_id: user.id, summary: 'First administrator created during setup' });
+  return { token: await startSession(user, req), user: publicUser(user) };
+});
+
+router.post('/api/auth/login', async (req) => {
+  const b = await readJson(req);
+  const { token, user } = await login(b.username, b.password, req);
+  return { token, user: publicUser(user) };
+});
+
+router.post('/api/auth/ingress', async (req) => {
+  const out = await ingressLogin(req);
+  if (!out) throw new HttpError(401, 'Open BmhDrives from Home Assistant to sign in this way.');
+  clearSetupCode();
+  return { token: out.token, user: publicUser(out.user) };
+});
+
+router.post('/api/auth/logout', auth, async (req) => {
+  await endSession(req.token);
+  await audit({ req, action: 'auth.logout', summary: 'Signed out' });
+});
+
+router.get('/api/me', auth, async (req) => ({ user: publicUser(req.user) }));
+
+router.put('/api/me', auth, async (req) => {
+  if (req.user.isKey) throw new HttpError(400, 'API keys don’t have a profile.');
+  const b = await readJson(req);
+  const next = {};
+  if ('name' in b) next.name = String(b.name || '').slice(0, 80) || req.user.username;
+  if ('email' in b) {
+    if (b.email && !isEmail(String(b.email))) throw new HttpError(400, 'Enter a valid email address.');
+    next.email = b.email ? String(b.email).slice(0, 120) : null;
+  }
+  if ('theme' in b) next.theme = ['light', 'dark', 'system'].includes(b.theme) ? b.theme : null;
+  if ('photo' in b) {
+    if (b.photo && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.photo)) throw new HttpError(400, 'This file isn’t a picture. Choose a JPEG or PNG.');
+    if (b.photo && b.photo.length > 200000) throw new HttpError(413, 'This photo is too large. Choose a smaller one.');
+    next.photo = b.photo || null;
+  }
+  if (!Object.keys(next).length) return { user: publicUser(req.user) };
+  await db.run(`UPDATE users SET ${Object.keys(next).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...Object.values(next), req.user.id]);
+  return { user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [req.user.id])) };
+});
+
+router.post('/api/me/password', auth, async (req) => {
+  if (req.user.isKey) throw new HttpError(400, 'API keys don’t have a password.');
+  const b = await readJson(req);
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  if (!u) throw new HttpError(401, 'Your session ended. Sign in again.');
+  const tkey = `pw|${u.id}`;
+  if (throttled(tkey, 5, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  if (u.pw_hash && !(await verifyPassword(u, b.current))) { fail(tkey, 5, Date.now()); throw new HttpError(400, 'The current password is incorrect.'); }
+  const pw = await passwordFields(b.next, u.username);
+  await db.run('UPDATE users SET pw_salt = ?, pw_hash = ?, must_change = 0 WHERE id = ?', [pw.pw_salt, pw.pw_hash, u.id]);
+  await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [u.id, sha256(req.token)]);
+  await audit({ req, action: 'auth.password_change', entity_type: 'user', entity_id: u.id, summary: 'Changed own password; other sessions signed out' });
+});
+
+// ---- users (admin) ------------------------------------------------------------------------------
+router.get('/api/users', role('admin'), async () => ({ users: (await db.all('SELECT * FROM users ORDER BY username')).map(publicUser), roles: ROLES }));
+
+router.post('/api/users', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const user = await createUser({ username: b.username, name: b.name, email: b.email, role: b.role, password: b.password, must_change: b.must_change !== false });
+  await audit({ req, action: 'user.create', entity_type: 'user', entity_id: user.id, summary: `Created user ${user.username} (${user.role})` });
+  return { user: publicUser(user) };
+});
+
+const adminsLeft = async (excludeId) => (await db.get("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0 AND id <> ?", [excludeId])).n;
+
+router.put('/api/users/:id', role('admin'), async (req) => {
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.params.id]);
+  if (!u) throw new HttpError(404, 'That user wasn’t found.');
+  const b = await readJson(req);
+  const next = {};
+  if ('name' in b) next.name = String(b.name || u.username).slice(0, 80);
+  if ('email' in b) {
+    if (b.email && !isEmail(String(b.email))) throw new HttpError(400, 'Enter a valid email address.');
+    next.email = b.email ? String(b.email).slice(0, 120) : null;
+  }
+  if ('role' in b) { if (!ROLES.includes(b.role)) throw new HttpError(400, 'Choose a role: viewer, operator or admin.'); next.role = b.role; }
+  if ('disabled' in b) next.disabled = b.disabled ? 1 : 0;
+  if ((next.role && next.role !== 'admin' && u.role === 'admin') || (next.disabled && u.role === 'admin')) {
+    if (!(await adminsLeft(u.id))) throw new HttpError(400, 'At least one active administrator is required. Make another user an administrator first.');
+  }
+  if (next.disabled && u.id === req.user.id) throw new HttpError(400, 'You can’t turn off your own account.');
+  if (b.password) Object.assign(next, await passwordFields(b.password, u.username), { must_change: 1 });
+  if (!Object.keys(next).length) return { user: publicUser(u) };
+  await db.run(`UPDATE users SET ${Object.keys(next).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...Object.values(next), u.id]);
+  if (next.disabled || b.password || next.role) await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+  await audit({ req, action: b.password ? 'user.password_reset' : 'user.update', entity_type: 'user', entity_id: u.id, summary: `Updated user ${u.username}`, changes: diff(u, { ...u, ...next }) });
+  return { user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [u.id])) };
+});
+
+router.delete('/api/users/:id', role('admin'), async (req) => {
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.params.id]);
+  if (!u) throw new HttpError(404, 'That user wasn’t found.');
+  if (u.id === req.user.id) throw new HttpError(400, 'You can’t delete your own account.');
+  if (u.role === 'admin' && !(await adminsLeft(u.id))) throw new HttpError(400, 'At least one active administrator is required. Make another user an administrator first.');
+  await db.run('DELETE FROM users WHERE id = ?', [u.id]);
+  await audit({ req, action: 'user.delete', entity_type: 'user', entity_id: u.id, summary: `Deleted user ${u.username} (${u.role})` });
+});
+
+// ---- overview -----------------------------------------------------------------------------------
+router.get('/api/meta', auth, async () => ({ prefs: await prefs(), version: config.version, addon: config.isAddon, event_kinds: EVENT_KINDS, channel_kinds: CHANNEL_KINDS }));
+
+router.get('/api/overview', auth, async () => {
+  const [drives, hosts, c] = await Promise.all([listDrives(), listHosts(), counts()]);
+  const recent = await db.all('SELECT * FROM events ORDER BY ts DESC LIMIT 8');
+  const nextRun = await db.get('SELECT * FROM schedules WHERE enabled = 1 AND next_run IS NOT NULL ORDER BY next_run LIMIT 1');
+  return { drives, hosts, counts: c, recent, next_schedule: nextRun ? publicSchedule(nextRun) : null };
+});
+
+// ---- drives ---------------------------------------------------------------------------------------
+async function mustDrive(id) {
+  const d = await getDrive(id);
+  if (!d) throw new HttpError(404, 'That drive wasn’t found. It may have been deleted.');
+  return d;
+}
+
+router.get('/api/drives', auth, async (req) => ({ drives: await listDrives({ includeArchived: req.query.get('archived') === '1' }) }));
+router.get('/api/drives/:id', auth, async (req) => {
+  const d = await mustDrive(req.params.id);
+  const host = await db.get('SELECT * FROM hosts WHERE id = ?', [d.host_id]);
+  return { drive: d, host: publicHost(host), detail: await driveDetail(d.id) };
+});
+
+router.get('/api/drives/:id/history', auth, async (req) => {
+  const d = await mustDrive(req.params.id);
+  const days = Math.min(3650, Math.max(1, Number(req.query.get('days')) || 30));
+  const from = Date.now() - days * 86400000;
+  let temps = await db.all('SELECT ts, temp FROM temps WHERE drive_id = ? AND ts >= ? ORDER BY ts', [d.id, from]);
+  // Long ranges: one point per hour (the chart can't show more anyway).
+  if (temps.length > 2000) {
+    const step = 3600000; const out = new Map();
+    for (const t of temps) { const k = Math.floor(t.ts / step); const o = out.get(k); if (!o) out.set(k, { ts: k * step, temp: t.temp, n: 1 }); else { o.temp += t.temp; o.n++; } }
+    temps = [...out.values()].map((o) => ({ ts: o.ts, temp: Math.round((o.temp / o.n) * 10) / 10 }));
+  }
+  const readings = (await db.all('SELECT ts, grade, power_on_hours, attrs FROM readings WHERE drive_id = ? AND ts >= ? ORDER BY ts', [d.id, from])).map((r) => ({ ...r, attrs: parseJson(r.attrs, {}) }));
+  return { temps, readings };
+});
+
+router.get('/api/drives/:id/tests', auth, async (req) => {
+  const d = await mustDrive(req.params.id);
+  return { tests: await db.all('SELECT * FROM tests WHERE drive_id = ? ORDER BY COALESCE(requested_at, 0) DESC, COALESCE(hours, 0) DESC LIMIT 200', [d.id]) };
+});
+
+router.get('/api/drives/:id/raw', auth, async (req) => {
+  const d = await mustDrive(req.params.id);
+  const r = await db.get('SELECT ts, json FROM drive_raw WHERE drive_id = ?', [d.id]);
+  return { ts: r?.ts || null, smartctl: parseJson(r?.json, null) };
+});
+
+const DRIVE_FIELDS = { label: 80, location: 120, notes: 4000, seller: 120 };
+router.put('/api/drives/:id', role('operator'), async (req) => {
+  const d = await mustDrive(req.params.id);
+  const b = await readJson(req);
+  const next = {};
+  for (const [k, n] of Object.entries(DRIVE_FIELDS)) if (k in b) next[k] = b[k] == null || b[k] === '' ? null : String(b[k]).slice(0, n);
+  if ('purchased_on' in b) {
+    if (b.purchased_on && !/^\d{4}-\d{2}-\d{2}$/.test(b.purchased_on)) throw new HttpError(400, 'Enter the date bought as YYYY-MM-DD.');
+    next.purchased_on = b.purchased_on || null;
+  }
+  if ('warranty_months' in b) {
+    const m = b.warranty_months == null || b.warranty_months === '' ? null : Math.round(Number(b.warranty_months));
+    if (m != null && !(m >= 0 && m <= 240)) throw new HttpError(400, 'Enter a warranty of 0 to 240 months.');
+    next.warranty_months = m;
+  }
+  if ('warranty_until' in b) {
+    if (b.warranty_until && !/^\d{4}-\d{2}-\d{2}$/.test(b.warranty_until)) throw new HttpError(400, 'Enter the warranty end as YYYY-MM-DD.');
+    next.warranty_until = b.warranty_until || null;
+  }
+  if ('purchase_price' in b) {
+    const p = b.purchase_price == null || b.purchase_price === '' ? null : Number(b.purchase_price);
+    if (p != null && !(p >= 0 && p < 1e7)) throw new HttpError(400, 'Enter a price of 0 or more.');
+    next.purchase_price = p;
+  }
+  if ('ignored' in b) next.ignored = JSON.stringify((Array.isArray(b.ignored) ? b.ignored : []).map(String).filter((x) => /^[\w]{1,60}$/.test(x)).slice(0, 100));
+  if ('archived' in b) next.archived = b.archived ? 1 : 0;
+  if (!Object.keys(next).length) return { drive: d };
+  const before = await db.get('SELECT * FROM drives WHERE id = ?', [d.id]);
+  await db.run(`UPDATE drives SET ${Object.keys(next).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...Object.values(next), d.id]);
+  await audit({ req, action: 'drive.update', entity_type: 'drive', entity_id: d.id, summary: `Updated ${d.name}`, changes: diff(before, { ...before, ...next }) });
+  if ('ignored' in next) await requestReport(d.host_id).catch(() => {}); // regrade with the new choice
+  bus.emit('changed', { kinds: ['drives'] });
+  return { drive: await getDrive(d.id) };
+});
+
+router.delete('/api/drives/:id', role('admin'), async (req) => {
+  const d = await mustDrive(req.params.id);
+  await db.run('DELETE FROM drives WHERE id = ?', [d.id]);
+  await audit({ req, action: 'drive.delete', entity_type: 'drive', entity_id: d.id, summary: `Deleted ${d.name} and its history` });
+});
+
+router.post('/api/drives/:id/test', role('operator'), async (req) => {
+  const d = await mustDrive(req.params.id);
+  const b = await readJson(req);
+  const t = await requestTest(d, b.kind, { by: req.user.username });
+  await audit({ req, action: 'test.start', entity_type: 'drive', entity_id: d.id, summary: `Started a ${b.kind} self-test on ${d.name}` });
+  return { test: t };
+});
+
+router.post('/api/drives/:id/abort', role('operator'), async (req) => {
+  const d = await mustDrive(req.params.id);
+  await abortTest(d, req.user.username);
+  await audit({ req, action: 'test.abort', entity_type: 'drive', entity_id: d.id, summary: `Stopped the self-test on ${d.name}` });
+});
+
+router.post('/api/drives/:id/refresh', role('operator'), async (req) => {
+  const d = await mustDrive(req.params.id);
+  await requestReport(d.host_id);
+});
+
+// ---- hosts ------------------------------------------------------------------------------------------
+router.get('/api/hosts', auth, async () => ({ hosts: await listHosts(), local_drives: config.localDrives }));
+router.get('/api/hosts/:id', auth, async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  return { host: publicHost(h, { interval: await intervalFor(h) }), drives: (await listDrives({ includeArchived: true })).filter((d) => d.host_id === h.id) };
+});
+router.post('/api/hosts', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const out = await createHost(b.name);
+  await audit({ req, action: 'host.create', entity_type: 'host', entity_id: out.host.id, summary: `Added host ${out.host.name}` });
+  return out;
+});
+router.put('/api/hosts/:id', role('admin'), async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  const b = await readJson(req);
+  const next = {};
+  if ('name' in b) next.name = String(b.name || '').trim().slice(0, 80) || h.name;
+  if ('disabled' in b) next.disabled = b.disabled ? 1 : 0;
+  if ('options' in b) next.options = JSON.stringify(cleanOptions(b.options));
+  if (Object.keys(next).length) await db.run(`UPDATE hosts SET ${Object.keys(next).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...Object.values(next), h.id]);
+  await audit({ req, action: 'host.update', entity_type: 'host', entity_id: h.id, summary: `Updated host ${h.name}`, changes: diff(h, { ...h, ...next }) });
+  if ('options' in next && !h.disabled) await requestReport(h.id).catch(() => {});
+  return { host: publicHost(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])) };
+});
+router.put('/api/hosts/:id/layout', role('operator'), async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  const b = await readJson(req);
+  const ids = new Set((await db.all('SELECT id FROM drives WHERE host_id = ?', [h.id])).map((r) => r.id));
+  const layout = cleanLayout(b.layout, ids);
+  await db.run('UPDATE hosts SET layout = ? WHERE id = ?', [layout ? JSON.stringify(layout) : null, h.id]);
+  await audit({ req, action: 'host.layout', entity_type: 'host', entity_id: h.id, summary: layout ? `Updated the bays of ${h.name}` : `Removed the bays of ${h.name}` });
+  bus.emit('changed', { kinds: ['drives'] });
+  return { host: publicHost(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])) };
+});
+
+// ---- adding machines with one command (setup token) ----------------------------------------------------
+router.get('/api/enroll', role('admin'), async () => {
+  const t = await enrollToken();
+  return { token: t.token, enabled: t.enabled, created_at: t.created_at };
+});
+router.post('/api/enroll/new', role('admin'), async (req) => {
+  const t = await newEnrollToken();
+  await audit({ req, action: 'enroll.new', summary: 'Made a new agent setup token (the old one stops working; set-up agents keep working)' });
+  return { token: t.token, enabled: t.enabled, created_at: t.created_at };
+});
+router.put('/api/enroll', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const t = await setEnrollEnabled(b.enabled);
+  await audit({ req, action: 'enroll.update', summary: t.enabled ? 'Turned on adding agents with the setup token' : 'Turned off adding agents with the setup token' });
+  return { token: t.token, enabled: t.enabled, created_at: t.created_at };
+});
+router.post('/api/agent/enroll', async (req) => {
+  const key = `enroll|${clientIp(req)}`;
+  if (throttled(key, 10, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  const b = await readJson(req);
+  try {
+    const out = await enroll(b);
+    await audit({ req, user: null, username: 'agent', action: out.created ? 'host.enroll' : 'host.reenroll', entity_type: 'host', entity_id: out.host.id, summary: `${out.created ? 'Added' : 'Reconnected'} host ${out.host.name} with the setup token` });
+    bus.emit('changed', { kinds: ['drives'] });
+    return out;
+  } catch (e) {
+    if (e.status === 401) fail(key, 10, Date.now());
+    throw e;
+  }
+});
+
+router.post('/api/hosts/:id/key', role('admin'), async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ? AND local = 0', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  const key = await newHostKey(h.id);
+  await audit({ req, action: 'host.key', entity_type: 'host', entity_id: h.id, summary: `New agent key for ${h.name} (the old one stops working)` });
+  return { key };
+});
+router.post('/api/hosts/:id/refresh', role('operator'), async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  await requestReport(h.id);
+});
+router.delete('/api/hosts/:id', role('admin'), async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  if (h.local) throw new HttpError(400, 'This server’s own host can’t be deleted. Turn it off instead.');
+  await db.run('DELETE FROM hosts WHERE id = ?', [h.id]);
+  await audit({ req, action: 'host.delete', entity_type: 'host', entity_id: h.id, summary: `Deleted host ${h.name} with its drives and history` });
+});
+
+// ---- agent endpoints (agent key) ----------------------------------------------------------------------
+router.post('/api/agent/report', async (req) => {
+  const host = await agentAuth(req);
+  const { readBody } = await import('./http.js');
+  const buf = await readBody(req, 64 * 1024 * 1024);
+  let report;
+  try { report = JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, 'The report couldn’t be read.'); }
+  return receiveReport(host, report, clientIp(req));
+});
+router.get('/api/agent/poll', async (req, res) => {
+  const host = await agentAuth(req);
+  await touch(host);
+  const wait = Math.min(50, Math.max(0, Number(req.query.get('wait')) || 25));
+  let closed = false;
+  req.on('close', () => { closed = true; });
+  const commands = await poll(host, wait);
+  if (closed) {
+    // The agent went away mid-poll: put anything we just handed it back in the queue.
+    if (commands.length) await db.run(`UPDATE commands SET status = 'pending' WHERE id IN (${commands.map(() => '?').join(',')})`, commands.map((c) => c.id));
+    return undefined;
+  }
+  return { commands, interval_s: (await intervalFor(host)) * 60 };
+});
+router.post('/api/agent/result', async (req) => {
+  const host = await agentAuth(req);
+  const b = await readJson(req);
+  await commandResult(host, String(b.id || ''), { ok: Boolean(b.ok), message: b.message });
+});
+
+// ---- schedules ----------------------------------------------------------------------------------------
+router.get('/api/schedules', auth, async () => ({ schedules: (await db.all('SELECT * FROM schedules ORDER BY name')).map(publicSchedule) }));
+router.post('/api/schedules', role('operator'), async (req) => {
+  const s = await saveSchedule(null, await readJson(req));
+  await audit({ req, action: 'schedule.create', entity_type: 'schedule', entity_id: s.id, summary: `Added schedule “${s.name}”` });
+  return { schedule: s };
+});
+router.put('/api/schedules/:id', role('operator'), async (req) => {
+  const before = await db.get('SELECT * FROM schedules WHERE id = ?', [req.params.id]);
+  if (!before) throw new HttpError(404, 'That schedule wasn’t found.');
+  const b = await readJson(req);
+  const s = Object.keys(b).length === 1 && 'enabled' in b ? await setEnabled(before.id, b.enabled) : await saveSchedule(before.id, b);
+  await audit({ req, action: 'schedule.update', entity_type: 'schedule', entity_id: s.id, summary: `${'enabled' in b && Object.keys(b).length === 1 ? (b.enabled ? 'Turned on' : 'Turned off') : 'Updated'} schedule “${s.name}”` });
+  return { schedule: s };
+});
+router.post('/api/schedules/:id/run', role('operator'), async (req) => {
+  const s = await db.get('SELECT * FROM schedules WHERE id = ?', [req.params.id]);
+  if (!s) throw new HttpError(404, 'That schedule wasn’t found.');
+  const out = await runSchedule(s, req.user.username);
+  await audit({ req, action: 'schedule.run', entity_type: 'schedule', entity_id: s.id, summary: `Ran schedule “${s.name}” now (${out.started} tests)` });
+  return out;
+});
+router.post('/api/schedules/preview', auth, async (req) => {
+  const b = await readJson(req);
+  return { drives: (await targetDrives(b.targets || { all: true })).map((d) => ({ id: d.id, name: d.name, host_name: d.host_name })) };
+});
+router.delete('/api/schedules/:id', role('operator'), async (req) => {
+  const s = await db.get('SELECT * FROM schedules WHERE id = ?', [req.params.id]);
+  if (!s) throw new HttpError(404, 'That schedule wasn’t found.');
+  await db.run('DELETE FROM schedules WHERE id = ?', [s.id]);
+  await audit({ req, action: 'schedule.delete', entity_type: 'schedule', entity_id: s.id, summary: `Deleted schedule “${s.name}”` });
+  bus.emit('changed', { kinds: ['schedules'] });
+});
+
+// ---- alerts -------------------------------------------------------------------------------------------
+router.get('/api/events', auth, async (req) => {
+  const limit = Math.min(500, Math.max(1, Number(req.query.get('limit')) || 100));
+  const before = Number(req.query.get('before')) || Date.now() + 1;
+  const where = ['ts < ?']; const p = [before];
+  if (req.query.get('drive')) { where.push('drive_id = ?'); p.push(req.query.get('drive')); }
+  if (req.query.get('host')) { where.push('host_id = ?'); p.push(req.query.get('host')); }
+  return { events: (await db.all(`SELECT * FROM events WHERE ${where.join(' AND ')} ORDER BY ts DESC LIMIT ?`, [...p, limit])).map((e) => ({ ...e, sent: parseJson(e.sent, {}) })) };
+});
+router.get('/api/channels', role('admin'), async () => ({ channels: (await db.all('SELECT * FROM channels ORDER BY created_at')).map(publicChannel) }));
+router.post('/api/channels', role('admin'), async (req) => {
+  const c = cleanChannel(await readJson(req));
+  const id = newId('n_');
+  await db.run('INSERT INTO channels(id, name, kind, enabled, config, events, created_at) VALUES(?,?,?,?,?,?,?)', [id, c.name, c.kind, c.enabled, JSON.stringify(c.config), JSON.stringify(c.events), Date.now()]);
+  await audit({ req, action: 'channel.create', entity_type: 'channel', entity_id: id, summary: `Added alert channel “${c.name}” (${c.kind})` });
+  return { channel: publicChannel(await db.get('SELECT * FROM channels WHERE id = ?', [id])) };
+});
+router.put('/api/channels/:id', role('admin'), async (req) => {
+  const before = await db.get('SELECT * FROM channels WHERE id = ?', [req.params.id]);
+  if (!before) throw new HttpError(404, 'That channel wasn’t found.');
+  const c = cleanChannel(await readJson(req), before);
+  await db.run('UPDATE channels SET name = ?, enabled = ?, config = ?, events = ? WHERE id = ?', [c.name, c.enabled, JSON.stringify(c.config), JSON.stringify(c.events), before.id]);
+  await audit({ req, action: 'channel.update', entity_type: 'channel', entity_id: before.id, summary: `Updated alert channel “${c.name}”` });
+  return { channel: publicChannel(await db.get('SELECT * FROM channels WHERE id = ?', [before.id])) };
+});
+router.post('/api/channels/:id/test', role('admin'), async (req) => {
+  const c = await db.get('SELECT * FROM channels WHERE id = ?', [req.params.id]);
+  if (!c) throw new HttpError(404, 'That channel wasn’t found.');
+  try { await sendTest(c); } catch (e) {
+    await db.run('UPDATE channels SET last_error = ? WHERE id = ?', [String(e.message).slice(0, 500), c.id]);
+    throw new HttpError(502, `The test message didn’t go through: ${e.message}`);
+  }
+});
+router.delete('/api/channels/:id', role('admin'), async (req) => {
+  const c = await db.get('SELECT * FROM channels WHERE id = ?', [req.params.id]);
+  if (!c) throw new HttpError(404, 'That channel wasn’t found.');
+  await db.run('DELETE FROM channels WHERE id = ?', [c.id]);
+  await audit({ req, action: 'channel.delete', entity_type: 'channel', entity_id: c.id, summary: `Deleted alert channel “${c.name}”` });
+});
+
+// ---- settings -----------------------------------------------------------------------------------------
+router.get('/api/settings', role('admin'), async () => {
+  const ha = await settings.get('ha', {});
+  return { prefs: await prefs(), defaults: DEFAULT_PREFS, version: config.version, addon: config.isAddon, ha: { url: ha.url || config.ha.url || '', token_set: Boolean(ha.token || config.ha.token) } };
+});
+const PREF_RULES = {
+  tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
+  intervalMin: [1, 1440], standby: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365],
+};
+router.put('/api/settings/prefs', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const cur = await prefs();
+  const next = { ...cur };
+  for (const [k, rule] of Object.entries(PREF_RULES)) {
+    if (!(k in b)) continue;
+    if (typeof rule === 'function') { const v = rule(b[k]); if (v === null) throw new HttpError(400, `Check ${k}.`); next[k] = v; continue; }
+    const n = Number(b[k]);
+    if (!Number.isFinite(n) || n < rule[0] || n > rule[1]) throw new HttpError(400, `Enter ${rule[0]} to ${rule[1]}.`);
+    next[k] = n;
+  }
+  await settings.set('prefs', next);
+  await audit({ req, action: 'settings.update', summary: 'Updated settings', changes: diff(cur, next) });
+  return { prefs: next };
+});
+router.put('/api/settings/ha', role('admin'), async (req) => {
+  if (config.isAddon) throw new HttpError(400, 'BmhDrives runs inside Home Assistant and is already connected.');
+  const b = await readJson(req);
+  const cur = await settings.get('ha', {});
+  const url = String(b.url || '').trim().replace(/\/$/, '');
+  if (url && !/^https?:\/\/[^\s]+$/.test(url)) throw new HttpError(400, 'Enter Home Assistant’s address, such as http://homeassistant.local:8123.');
+  await settings.set('ha', { url, token: b.token ? String(b.token).trim() : b.clear_token ? '' : cur.token || '' });
+  await audit({ req, action: 'settings.ha', summary: 'Updated the Home Assistant connection' });
+});
+
+router.get('/api/keys', role('admin'), async () => ({ keys: await db.all('SELECT id, name, prefix, scope, created_at, last_used_at, revoked FROM api_keys ORDER BY created_at DESC') }));
+router.post('/api/keys', role('admin'), async (req) => {
+  const k = await createApiKey(await readJson(req), req);
+  await audit({ req, action: 'apikey.create', entity_type: 'api_key', entity_id: k.id, summary: `Created ${k.scope} API key “${k.name}” (${k.prefix}…)` });
+  return { key: k.key, id: k.id };
+});
+router.delete('/api/keys/:kid', role('admin'), async (req) => {
+  const k = await db.get('SELECT * FROM api_keys WHERE id = ?', [req.params.kid]);
+  if (!k) throw new HttpError(404, 'That API key wasn’t found.');
+  await db.run('UPDATE api_keys SET revoked = 1 WHERE id = ?', [k.id]);
+  await audit({ req, action: 'apikey.revoke', entity_type: 'api_key', entity_id: k.id, summary: `Revoked API key “${k.name}” (${k.prefix}…)` });
+});
+
+router.get('/api/audit', role('admin'), async (req) => {
+  const limit = Math.min(500, Math.max(1, Number(req.query.get('limit')) || 100));
+  const before = Number(req.query.get('before')) || Date.now() + 1;
+  const q = req.query.get('q');
+  const rows = await db.all(`SELECT * FROM audit WHERE ts < ? ${q ? 'AND (summary LIKE ? OR username LIKE ?)' : ''} ORDER BY ts DESC LIMIT ?`, [before, ...(q ? [`%${q}%`, `%${q}%`] : []), limit]);
+  return { items: rows.map((r) => ({ ...r, changes: parseJson(r.changes, null) })) };
+});
+
+// ---- Home Assistant integration -------------------------------------------------------------------------
+router.get('/api/integration/state', role('viewer'), async () => integrationState());
+router.post('/api/integration/test', role('operator'), async (req) => {
+  const b = await readJson(req);
+  const d = await mustDrive(String(b.drive_id || ''));
+  const t = await requestTest(d, b.kind || 'short', { by: req.user.username });
+  await audit({ req, action: 'test.start', entity_type: 'drive', entity_id: d.id, summary: `Started a ${t.kind} self-test on ${d.name} from Home Assistant` });
+  return { test: t };
+});
+router.post('/api/integration/abort', role('operator'), async (req) => {
+  const b = await readJson(req);
+  const d = await mustDrive(String(b.drive_id || ''));
+  await abortTest(d, req.user.username);
+});
+router.post('/api/integration/schedule', role('operator'), async (req) => {
+  const b = await readJson(req);
+  const s = await setEnabled(String(b.id || ''), Boolean(b.enabled));
+  await audit({ req, action: 'schedule.update', entity_type: 'schedule', entity_id: s.id, summary: `${s.enabled ? 'Turned on' : 'Turned off'} schedule “${s.name}” from Home Assistant` });
+  return { schedule: s };
+});
+router.post('/api/integration/refresh', role('operator'), async () => {
+  for (const h of await db.all('SELECT id FROM hosts WHERE disabled = 0')) await requestReport(h.id).catch(() => {});
+});
+
+// ---- live updates for open pages ---------------------------------------------------------------------------
+const streams = new Set();
+router.get('/api/live', auth, async (req, res) => {
+  if (streams.size >= 100) throw new HttpError(503, 'Too many pages are open. Close some and reload.');
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
+  res.write('retry: 5000\n\n');
+  streams.add(res);
+  let beats = 0;
+  const ping = setInterval(async () => {
+    res.write(': ping\n\n');
+    if (++beats % 24 === 0) { try { await authenticate(req); } catch { res.end(); } }
+  }, 25000);
+  req.on('close', () => { clearInterval(ping); streams.delete(res); });
+});
+let pending = null;
+bus.on('changed', (m) => {
+  if (!streams.size) return;
+  if (pending) { for (const k of m.kinds || []) pending.add(k); return; }
+  pending = new Set(m.kinds || []);
+  setTimeout(() => {
+    const msg = `data: ${JSON.stringify({ kinds: [...pending] })}\n\n`;
+    pending = null;
+    for (const r of streams) r.write(msg);
+  }, 800);
+});
+
+export { localHost, warrantyEnd, publicDrive };

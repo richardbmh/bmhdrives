@@ -1,0 +1,198 @@
+// End to end: a real BmhDrives server with a fake smartctl, its own drives, an agent, roles and keys.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-test-'));
+const port = 18000 + Math.floor(Math.random() * 2000);
+const base = `http://127.0.0.1:${port}`;
+let server;
+let admin;
+
+async function call(p, { method = 'GET', body, token } = {}) {
+  const res = await fetch(base + p, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data = null; try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data };
+}
+const until = async (fn, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 250)); } };
+
+before(async () => {
+  server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
+    cwd: path.join(root, 'bmhdrives/server'),
+    env: { ...process.env, HTTP_PORT: String(port), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '' },
+    stdio: 'ignore',
+  });
+  await until(async () => (await fetch(`${base}/health`).catch(() => null))?.ok);
+});
+after(() => { server?.kill(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+test('first run: create the administrator from this machine', async () => {
+  const st = await call('/api/auth/status');
+  assert.equal(st.data.setup_needed, true);
+  const out = await call('/api/auth/setup', { method: 'POST', body: { username: 'admin', name: 'Admin', password: 'a-good-password' } });
+  assert.equal(out.status, 200, JSON.stringify(out.data));
+  admin = out.data.token;
+  const again = await call('/api/auth/setup', { method: 'POST', body: { username: 'x', name: 'x', password: 'another-password' } });
+  assert.notEqual(again.status, 200);
+});
+
+test('the server reads its own drives without an agent', async () => {
+  const drives = await until(async () => { const r = await call('/api/drives', { token: admin }); return r.data.drives?.length === 2 && r.data.drives; });
+  const grades = Object.fromEntries(drives.map((d) => [d.device, d.grade]));
+  assert.deepEqual(grades, { '/dev/sda': 'healthy', '/dev/sdb': 'unhealthy' });
+});
+
+test('roles: a viewer can look but not start a self-test', async () => {
+  const u = await call('/api/users', { method: 'POST', token: admin, body: { username: 'viewer1', name: 'Viewer', password: 'viewer-password', role: 'viewer', must_change: false } });
+  assert.equal(u.status, 200, JSON.stringify(u.data));
+  const login = await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } });
+  const v = login.data.token;
+  const drives = (await call('/api/drives', { token: v })).data.drives;
+  assert.equal(drives.length, 2);
+  const r = await call(`/api/drives/${drives[0].id}/test`, { method: 'POST', token: v, body: { kind: 'short' } });
+  assert.equal(r.status, 403);
+  assert.equal((await call('/api/settings', { token: v })).status, 403);
+});
+
+test('a self-test on this server runs and passes', async () => {
+  const sda = (await call('/api/drives', { token: admin })).data.drives.find((d) => d.device === '/dev/sda');
+  const r = await call(`/api/drives/${sda.id}/test`, { method: 'POST', token: admin, body: { kind: 'short' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await call(`/api/drives/${sda.id}/test`, { method: 'POST', token: admin, body: { kind: 'short' } })).status, 409);
+  const t = await until(async () => { const x = (await call(`/api/drives/${sda.id}/tests`, { token: admin })).data.tests.find((y) => y.id === r.data.test.id); return x?.status === 'running' && x; });
+  assert.equal(t.kind, 'short');
+});
+
+test('agent: report, pick up a command by long poll, send the result', async () => {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'NAS' } });
+  const key = made.data.key;
+  assert.match(key, /^bda_/);
+  // The agent key opens only the agent endpoints.
+  assert.equal((await call('/api/drives', { token: key })).status, 403);
+  const report = JSON.parse(execFileSync(process.execPath, ['-e', `
+    process.env.SMARTCTL=${JSON.stringify(path.join(root, 'tools/fake-smartctl.mjs'))};
+    process.env.FAKE_DRIVES='/dev/nvme0'; process.env.FAKE_STATE=${JSON.stringify(path.join(tmp, 'agent.json'))};
+    const c = await import(${JSON.stringify(path.join(root, 'bmhdrives/agent/collector.js'))});
+    console.log(JSON.stringify(await c.collect({ withStorage: false })));`, '--input-type=module'], { encoding: 'utf8' }));
+  const rep = await call('/api/agent/report', { method: 'POST', token: key, body: { ...report, agent_version: 'test' } });
+  assert.equal(rep.status, 200, JSON.stringify(rep.data));
+  assert.ok(rep.data.next_report_s > 0);
+  const host = (await call(`/api/hosts/${made.data.host.id}`, { token: admin })).data;
+  assert.equal(host.drives.length, 1);
+  const nvme = host.drives[0];
+  assert.equal(nvme.type, 'nvme');
+
+  const polling = call('/api/agent/poll?wait=10', { token: key });
+  await new Promise((r) => setTimeout(r, 300));
+  const started = await call(`/api/drives/${nvme.id}/test`, { method: 'POST', token: admin, body: { kind: 'long' } });
+  assert.equal(started.status, 200);
+  const got = await polling;
+  assert.equal(got.data.commands.length, 1);
+  assert.equal(got.data.commands[0].action, 'test');
+  assert.deepEqual(got.data.commands[0].args, { device: { name: '/dev/nvme0', type: nvme.dev_type }, kind: 'long' });
+  await call('/api/agent/result', { method: 'POST', token: key, body: { id: got.data.commands[0].id, ok: false, message: 'Drive refused' } });
+  const t = (await call(`/api/drives/${nvme.id}/tests`, { token: admin })).data.tests[0];
+  assert.equal(t.status, 'error');
+  // Another host's agent can't answer for this one.
+  const other = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Other' } });
+  assert.equal((await call('/api/agent/result', { method: 'POST', token: other.data.key, body: { id: got.data.commands[0].id, ok: true } })).status, 404);
+});
+
+test('API keys: read keys cannot run tests; control keys can, through the integration API', async () => {
+  const readKey = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'r', scope: 'read' } })).data.key;
+  const ctlKey = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'c', scope: 'control' } })).data.key;
+  const state = await call('/api/integration/state', { token: readKey });
+  assert.equal(state.status, 200);
+  const sdb = state.data.drives.find((d) => d.device === '/dev/sdb');
+  assert.equal((await call('/api/integration/test', { method: 'POST', token: readKey, body: { drive_id: sdb.id, kind: 'short' } })).status, 403);
+  assert.equal((await call('/api/integration/test', { method: 'POST', token: ctlKey, body: { drive_id: sdb.id, kind: 'short' } })).status, 200);
+  assert.equal((await call('/api/users', { token: ctlKey })).status, 403);
+});
+
+test('schedules: create, appear in the integration state, turn off', async () => {
+  const s = await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Monthly Long', kind: 'long', frequency: 'monthly', weekday: 6, time: '01:00', targets: { all: true } } });
+  assert.equal(s.status, 200, JSON.stringify(s.data));
+  assert.ok(s.data.schedule.next_run > Date.now());
+  const st = (await call('/api/integration/state', { token: admin })).data;
+  assert.ok(st.schedules.some((x) => x.id === s.data.schedule.id && x.enabled));
+  await call('/api/integration/schedule', { method: 'POST', token: admin, body: { id: s.data.schedule.id, enabled: false } });
+  assert.equal((await call('/api/schedules', { token: admin })).data.schedules.find((x) => x.id === s.data.schedule.id).enabled, false);
+});
+
+test('agent files are served, and nothing else from that folder', async () => {
+  const ok = await fetch(`${base}/agent/install.sh`);
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /BmhDrives agent/);
+  for (const p of ['/agent/Dockerfile', '/agent/..%2fserver%2fpackage.json', '/agent/../server/src/db.js']) {
+    const r = await fetch(base + p);
+    const text = await r.text();
+    assert.ok(!/node:sqlite|"dependencies"|FROM node/.test(text), `${p} leaked`);
+  }
+});
+
+test('setup token: one command adds a machine, the same machine comes back as the same host', async () => {
+  const tok = (await call('/api/enroll', { token: admin })).data.token;
+  assert.match(tok, /^bde_/);
+  const body = { token: tok, machine_id: 'a'.repeat(40), name: 'Garage NAS.local', platform: 'truenas' };
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, token: 'bde_wrong' } })).status, 401);
+  const first = await call('/api/agent/enroll', { method: 'POST', body });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.created, true);
+  assert.equal(first.data.host.name, 'Garage NAS');
+  const again = await call('/api/agent/enroll', { method: 'POST', body: { ...body, name: 'Renamed' } });
+  assert.equal(again.data.created, false);
+  assert.equal(again.data.host.id, first.data.host.id);
+  // The first key was replaced; the new one works.
+  assert.equal((await call('/api/agent/poll?wait=0', { token: first.data.key })).status, 401);
+  assert.equal((await call('/api/agent/poll?wait=0', { token: again.data.key })).status, 200);
+  // A new token stops the old one; agents already set up keep working.
+  const fresh = (await call('/api/enroll/new', { method: 'POST', token: admin })).data.token;
+  assert.notEqual(fresh, tok);
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, machine_id: 'b'.repeat(40) } })).status, 401);
+  assert.equal((await call('/api/agent/poll?wait=0', { token: again.data.key })).status, 200);
+  await call('/api/enroll', { method: 'PUT', token: admin, body: { enabled: false } });
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, token: fresh } })).status, 401);
+  await call('/api/enroll', { method: 'PUT', token: admin, body: { enabled: true } });
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, token: fresh, machine_id: 'x' } })).status, 400);
+  // Only admins see the token.
+  const viewer = (await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } })).data.token;
+  assert.equal((await call('/api/enroll', { token: viewer })).status, 403);
+});
+
+test('bays: drives are placed, bad slots are dropped, and alerts say which bay', async () => {
+  const local = (await call('/api/hosts', { token: admin })).data.hosts.find((h) => h.local);
+  const drives = (await call(`/api/hosts/${local.id}`, { token: admin })).data.drives;
+  const [a, b] = drives;
+  const other = (await call('/api/drives', { token: admin })).data.drives.find((d) => d.host_id !== local.id);
+  const layout = { preset: 'nas4', model: 'Test NAS', bays: { count: 4, cols: 4, orientation: 'vertical', form: '3.5', start: 0 }, m2: { count: 1 },
+    slots: { b1: a.id, b3: b.id, b4: a.id, b9: b.id, m1: other.id, x1: a.id } };
+  const r = await call(`/api/hosts/${local.id}/layout`, { method: 'PUT', token: admin, body: { layout } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.host.layout.slots, { b1: a.id, b3: b.id });
+  const st = (await call('/api/integration/state', { token: admin })).data;
+  assert.equal(st.drives.find((d) => d.id === a.id).bay, 'Bay 0');
+  assert.equal(st.drives.find((d) => d.id === b.id).bay, 'Bay 2');
+  // A viewer can't change bays.
+  const viewer = (await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } })).data.token;
+  assert.equal((await call(`/api/hosts/${local.id}/layout`, { method: 'PUT', token: viewer, body: { layout } })).status, 403);
+  // An alert about a placed drive says where it is.
+  // Read now (an earlier test may still show as running), start a test, and read again after it ends.
+  await call(`/api/drives/${a.id}/refresh`, { method: 'POST', token: admin });
+  await until(async () => !(await call(`/api/drives/${a.id}`, { token: admin })).data.drive.test_running);
+  // The earlier test's result is in the drive's log, so it closes at this reading and the drive is free.
+  const started = await until(async () => (await call(`/api/drives/${a.id}/test`, { method: 'POST', token: admin, body: { kind: 'short' } })).status === 200);
+  assert.ok(started);
+  await new Promise((res) => setTimeout(res, 3000));
+  await call(`/api/drives/${a.id}/refresh`, { method: 'POST', token: admin });
+  const ev = await until(async () => (await call(`/api/events?drive=${a.id}&limit=20`, { token: admin })).data.events.find((e) => /test_(passed|failed)/.test(e.kind) && /Location/.test(e.message)), 30000);
+  assert.match(ev.message, /Location: Bay 0 of /);
+});
+
+test('the agent copies of the collector are identical', () => {
+  execFileSync(process.execPath, [path.join(root, 'tools/sync-collector.mjs'), '--check']);
+});

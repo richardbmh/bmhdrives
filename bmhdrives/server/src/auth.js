@@ -1,0 +1,261 @@
+// Users, roles, sessions, API keys and the audit trail.
+import crypto from 'node:crypto';
+import { db, newId, sha256 } from './db.js';
+import { config } from './config.js';
+import { HttpError } from './http.js';
+import { logger } from './log.js';
+
+const log = logger('auth');
+
+// Roles, lowest to highest.
+//   viewer   - see every drive, host, test and alert
+//   operator - also run and stop self-tests, edit drive notes and warranty, manage test schedules
+//   admin    - also hosts and agents, alerts, settings, users and API keys
+export const ROLES = ['viewer', 'operator', 'admin'];
+export const rank = (role) => ROLES.indexOf(role);
+export const atLeast = (user, role) => Boolean(user) && rank(user.role) >= rank(role);
+
+const SESSION_MS = 14 * 24 * 3600 * 1000;
+const failures = new Map(); // key -> { n, until }
+
+// ---- passwords ------------------------------------------------------------------------------
+function hashPw(password, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(String(password ?? ''), salt, 64, { N: 16384 }, (err, key) => (err ? reject(err) : resolve(key.toString('hex'))));
+  });
+}
+const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
+// Linear-time email check with a length cap (the obvious /.+@.+\..+/ style pattern backtracks
+// badly on long input, which a 1 MB request body could exploit).
+export const isEmail = (e) => { const t = String(e); return t.length <= 254 && /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/.test(t); };
+
+export function checkPasswordRules(pw, username) {
+  if (typeof pw !== 'string' || pw.length < 8) throw new HttpError(400, 'Use a password of at least 8 characters.');
+  if (username && pw.toLowerCase().includes(String(username).toLowerCase()) && username.length >= 3) throw new HttpError(400, 'The password can’t contain the username.');
+}
+export async function passwordFields(pw, username) {
+  checkPasswordRules(pw, username);
+  if (String(pw).length > 256) throw new HttpError(400, 'Use a password of 256 characters or fewer.');
+  const salt = crypto.randomBytes(16).toString('hex');
+  return { pw_salt: salt, pw_hash: await hashPw(pw, salt) };
+}
+export function verifyPassword(user, pw) { return passwordMatches(user, pw); }
+async function passwordMatches(user, pw) {
+  // Hash even when there's no such user, so response time doesn't reveal which usernames exist.
+  const a = Buffer.from(await hashPw(String(pw ?? '').slice(0, 256), user?.pw_salt || DUMMY_SALT), 'hex');
+  if (!user?.pw_hash) return false;
+  const b = Buffer.from(user.pw_hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export const publicUser = (u) => u && ({
+  id: u.id, username: u.username, name: u.name, email: u.email, role: u.role,
+  disabled: Boolean(u.disabled), must_change: Boolean(u.must_change), theme: u.theme || null,
+  ha_linked: Boolean(u.ha_user_id), photo: u.photo || null, created_at: u.created_at, last_login_at: u.last_login_at,
+});
+
+export async function userCount() {
+  return (await db.get('SELECT COUNT(*) AS n FROM users')).n;
+}
+
+export async function createUser({ username, name, email, role = 'viewer', password, ha_user_id = null, must_change = 0 }) {
+  username = String(username || '').trim().toLowerCase();
+  if (!/^[a-z0-9._@-]{2,64}$/.test(username)) throw new HttpError(400, 'Use 2–64 letters, numbers, dots, dashes or @ for the username.');
+  if (!ROLES.includes(role)) throw new HttpError(400, 'Choose a role: viewer, operator or admin.');
+  if (email && !isEmail(String(email))) throw new HttpError(400, 'Enter a valid email address.');
+  if (await db.get('SELECT id FROM users WHERE username = ?', [username])) throw new HttpError(409, 'That username is taken. Choose another.');
+  const pw = password ? await passwordFields(password, username) : { pw_salt: null, pw_hash: null };
+  const u = { id: newId('u_'), username, name: String(name || username).slice(0, 80), email: email || null, role, ...pw, ha_user_id, must_change: must_change ? 1 : 0, disabled: 0, created_at: Date.now() };
+  await db.run(
+    'INSERT INTO users(id, username, name, email, role, pw_salt, pw_hash, ha_user_id, must_change, disabled, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    [u.id, u.username, u.name, u.email, u.role, u.pw_salt, u.pw_hash, u.ha_user_id, u.must_change, u.disabled, u.created_at],
+  );
+  return u;
+}
+
+// First run without Home Assistant: whoever reaches the page first could claim the server, so
+// creating the first account needs a one-time code printed in the server log (as in BmhTalk).
+// Opening the page on the server itself (localhost) needs no code.
+let setupCode = null;
+export async function bootstrapAdmin() {
+  if (await userCount()) return;
+  if (config.initialAdmin.password) {
+    await createUser({ username: config.initialAdmin.username, name: 'Administrator', role: 'admin', password: config.initialAdmin.password, must_change: 1 });
+    log.info(`created admin user "${config.initialAdmin.username}" from ADMIN_PASSWORD`);
+    return;
+  }
+  if (!config.isAddon) {
+    setupCode = String(crypto.randomInt(0, 1e8)).padStart(8, '0');
+    log.info(`BmhDrives setup code: ${setupCode} (enter it on the first page to create the administrator)`);
+  }
+}
+export const setupCodeRequired = () => Boolean(setupCode);
+export function setupAllowed(req, code) {
+  if (!setupCode) return true;
+  const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if ((ip === '127.0.0.1' || ip === '::1') && !req.headers['x-forwarded-for']) return true;
+  const a = Buffer.from(String(code || '').trim().padEnd(8).slice(0, 8)); const b = Buffer.from(setupCode);
+  return crypto.timingSafeEqual(a, b) && String(code || '').trim().length === 8;
+}
+export const clearSetupCode = () => { setupCode = null; };
+
+// ---- sessions -------------------------------------------------------------------------------
+export async function startSession(user, req, via = 'password') {
+  const token = 'bds_' + crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  await db.run('INSERT INTO sessions(token_hash, user_id, created_at, expires_at, ip, user_agent, via) VALUES(?,?,?,?,?,?,?)',
+    [sha256(token), user.id, now, now + SESSION_MS, clientIp(req), String(req.headers['user-agent'] || '').slice(0, 200), via]);
+  await db.run('UPDATE users SET last_login_at = ? WHERE id = ?', [now, user.id]);
+  return token;
+}
+
+export async function endSession(token) {
+  if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', [sha256(token)]);
+}
+
+// Failed sign-ins: 5 per username and 20 per address, then a pause. Old entries are dropped.
+export function throttled(key, limit, now) {
+  const f = failures.get(key);
+  return f && f.until > now ? f : null;
+}
+export function fail(key, limit, now) {
+  const f = failures.get(key);
+  const n = f && now - f.at < 15 * 60000 ? f.n + 1 : 1;
+  failures.set(key, { n, at: now, until: n >= limit ? now + Math.min(15, 2 ** (n - limit)) * 60000 : 0 });
+  if (failures.size > 10000) for (const [k, v] of failures) if (now - v.at > 15 * 60000) failures.delete(k);
+}
+
+export async function login(username, password, req) {
+  const now = Date.now();
+  const ip = clientIp(req) || '?';
+  const uname = String(username || '').trim().toLowerCase().slice(0, 64);
+  const keyUser = `u|${ip}|${uname}`; const keyIp = `ip|${ip}`;
+  if (throttled(keyUser, 5, now) || throttled(keyIp, 20, now)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  const user = await db.get('SELECT * FROM users WHERE username = ?', [uname]);
+  const ok = await passwordMatches(user, password);
+  if (!user || user.disabled || !ok) {
+    fail(keyUser, 5, now); fail(keyIp, 20, now);
+    await audit({ req, user: null, username: String(username || '').slice(0, 64), action: 'auth.login_failed', summary: user?.disabled ? 'Account disabled' : 'Wrong username or password' });
+    throw new HttpError(401, 'The username or password is incorrect.');
+  }
+  failures.delete(keyUser);
+  const token = await startSession(user, req);
+  await audit({ req, user, action: 'auth.login', summary: 'Signed in' });
+  return { token, user };
+}
+
+// Home Assistant ingress: the Supervisor proxy (172.30.32.2) adds X-Remote-User-* headers.
+const SUPERVISOR_IP = '172.30.32.2';
+export async function ingressLogin(req) {
+  if (!config.ingressSso) return null;
+  const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const haId = req.headers['x-remote-user-id'];
+  if (ip !== SUPERVISOR_IP || !haId) return null;
+  let user = await db.get('SELECT * FROM users WHERE ha_user_id = ?', [haId]);
+  if (!user) {
+    const first = (await userCount()) === 0;
+    let base = String(req.headers['x-remote-user-name'] || 'ha-user').toLowerCase().replace(/[^a-z0-9._@-]/g, '').slice(0, 56) || 'ha-user';
+    if (base.length < 2) base = `ha-${base}`;
+    let username = base; let i = 1;
+    while (await db.get('SELECT id FROM users WHERE username = ?', [username])) username = `${base}${++i}`;
+    user = await createUser({
+      username, name: req.headers['x-remote-user-display-name'] || username, ha_user_id: haId,
+      role: first ? 'admin' : 'viewer',
+    });
+    await audit({ req, user, action: 'user.create', entity_type: 'user', entity_id: user.id, summary: `Created from Home Assistant sign-in as ${user.role}` });
+  }
+  if (user.disabled) throw new HttpError(403, 'This account is disabled. Ask an administrator to turn it back on.');
+  const token = await startSession(user, req, 'ingress');
+  await audit({ req, user, action: 'auth.login', summary: 'Signed in through Home Assistant' });
+  return { token, user };
+}
+
+const bearer = (req) => {
+  const h = req.headers.authorization || '';
+  return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+};
+
+// Attaches req.user (session) or req.apiKey (API key). Throws 401 if neither.
+export async function authenticate(req) {
+  const token = bearer(req);
+  if (!token) throw new HttpError(401, 'Sign in to continue.');
+  if (token.startsWith('bdk_')) {
+    const k = await db.get('SELECT * FROM api_keys WHERE key_hash = ? AND revoked = 0', [sha256(token)]);
+    if (!k) throw new HttpError(401, 'This API key isn’t valid or was revoked.');
+    db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [Date.now(), k.id]).catch(() => {});
+    req.apiKey = k;
+    // Keys act as a user of their scope so the same permission checks apply. "control" may also
+    // start self-tests and turn schedules on and off (what the Home Assistant integration needs).
+    req.user = { id: `key:${k.id}`, username: `api-key:${k.name}`, role: k.scope === 'control' ? 'operator' : 'viewer', isKey: true };
+    return req.user;
+  }
+  if (token.startsWith('bda_')) throw new HttpError(403, 'Agent keys can only send reports.');
+  const s = await db.get('SELECT s.expires_at, u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [sha256(token)]);
+  if (!s || s.expires_at < Date.now() || s.disabled) throw new HttpError(401, 'Your session ended. Sign in again.');
+  // Sliding expiry, written at most once an hour.
+  if (s.expires_at - Date.now() < SESSION_MS - 3600 * 1000) {
+    db.run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [Date.now() + SESSION_MS, sha256(token)]).catch(() => {});
+  }
+  // A temporary password must be replaced before the account can do anything else.
+  if (s.must_change && !MUST_CHANGE_ALLOWED.has(`${req.method} ${pathOf(req)}`)) throw new HttpError(403, 'Choose a new password first.');
+  req.user = s;
+  req.token = token;
+  return s;
+}
+
+const pathOf = (req) => { try { return new URL(req.url, 'http://x').pathname; } catch { return ''; } };
+const MUST_CHANGE_ALLOWED = new Set(['GET /api/me', 'PUT /api/me', 'POST /api/me/password', 'POST /api/auth/logout', 'GET /api/meta', 'GET /api/auth/status']);
+
+export const requireRole = (role) => async (req) => {
+  if (!req.user) await authenticate(req);
+  if (!atLeast(req.user, role)) throw new HttpError(403, `You need the ${role} role to do this. Ask an administrator.`);
+};
+
+// ---- API keys -------------------------------------------------------------------------------
+export async function createApiKey({ name, scope }, req) {
+  if (!['read', 'control'].includes(scope)) throw new HttpError(400, 'Choose an access level: read or control.');
+  const key = 'bdk_' + crypto.randomBytes(30).toString('base64url');
+  const row = { id: newId('k_'), name: String(name || 'API key').slice(0, 80), prefix: key.slice(0, 10), key_hash: sha256(key), scope, created_by: req?.user?.id || 'system', created_at: Date.now() };
+  await db.run('INSERT INTO api_keys(id, name, prefix, key_hash, scope, created_by, created_at) VALUES(?,?,?,?,?,?,?)',
+    [row.id, row.name, row.prefix, row.key_hash, row.scope, row.created_by, row.created_at]);
+  return { ...row, key };
+}
+
+// ---- audit trail ----------------------------------------------------------------------------
+export function clientIp(req) {
+  if (!req) return null;
+  // Behind a trusted proxy, use the address that proxy saw (the last hop it appended); the
+  // left-most entries are whatever the client claimed and could be forged to dodge throttling.
+  if (config.trustProxy && req.headers['x-forwarded-for']) {
+    const hops = String(req.headers['x-forwarded-for']).split(',').map((x) => x.trim()).filter(Boolean);
+    if (hops.length) return hops[hops.length - 1].replace(/^::ffff:/, '').slice(0, 64);
+  }
+  return (req.socket?.remoteAddress || '').replace(/^::ffff:/, '') || null;
+}
+
+const SECRET_FIELDS = /pass|token|secret|key_hash|pw_|salt/i;
+
+// Field-by-field differences, with secrets masked.
+export function diff(before = {}, after = {}) {
+  const out = {};
+  for (const k of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
+    if (['updated_at', 'created_at', 'created_by'].includes(k)) continue;
+    const a = before?.[k] ?? null; const b = after?.[k] ?? null;
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    out[k] = SECRET_FIELDS.test(k) ? ['••••', '••••'] : [a, b];
+  }
+  return out;
+}
+
+export async function audit({ req, user = req?.user, username, action, entity_type = null, entity_id = null, summary = '', changes = null }) {
+  try {
+    await db.run('INSERT INTO audit(id, ts, user_id, username, ip, action, entity_type, entity_id, summary, changes) VALUES(?,?,?,?,?,?,?,?,?,?)', [
+      newId('a_'), Date.now(), user?.id || null, username || user?.username || 'system', clientIp(req), action,
+      entity_type, entity_id, String(summary || '').slice(0, 500), changes ? JSON.stringify(changes) : null,
+    ]);
+  } catch (e) { log.error(`audit write failed: ${e.message}`); }
+}
+
+export async function pruneSessions() {
+  await db.run('DELETE FROM sessions WHERE expires_at < ?', [Date.now()]);
+}

@@ -1,0 +1,79 @@
+# Installs or updates the BmhDrives agent on Windows 10, 11 and Server 2019 or newer.
+# In PowerShell as administrator:
+#   $env:BMHDRIVES_URL='http://SERVER:8097'; $env:BMHDRIVES_ENROLL='bde_…'; irm http://SERVER:8097/agent/install.ps1 | iex
+# (the exact line is on Add Agent in BmhDrives). $env:BMHDRIVES_KEY='bda_…' works instead of the setup token.
+# It installs smartmontools and Node.js with winget if missing, and runs the agent at startup as the
+# scheduled task "BmhDrives Agent" (as SYSTEM, which smartctl needs to read drives).
+$ErrorActionPreference = 'Stop'
+$Dir = Join-Path $env:ProgramData 'BmhDrives\Agent'
+$Cmd = Join-Path $Dir 'run.cmd'
+
+function Say($m) { Write-Host "==> $m" -ForegroundColor Cyan }
+function Fail($m) { Write-Host "Error: $m" -ForegroundColor Red; throw $m }
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Fail 'Open PowerShell as administrator and run this again.' }
+
+$Url = $env:BMHDRIVES_URL; $Key = $env:BMHDRIVES_KEY; $Enroll = $env:BMHDRIVES_ENROLL; $Name = $env:BMHDRIVES_NAME
+if (Test-Path $Cmd) {
+  # Keep the existing settings on an update.
+  $old = Get-Content $Cmd
+  $get = { param($n) ($old | Select-String "^set `"$n=(.*)`"$").Matches.Groups[1].Value }
+  if (-not $Url) { $Url = & $get 'BMHDRIVES_URL' }
+  if (-not $Key -and -not $Enroll) { $Key = & $get 'BMHDRIVES_KEY'; $Enroll = & $get 'BMHDRIVES_ENROLL' }
+  if (-not $Name) { $Name = & $get 'BMHDRIVES_NAME' }
+}
+if ($Url -notmatch '^https?://[A-Za-z0-9_.:/\[\]-]+$') { Fail "Set `$env:BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" }
+if ($Key -notmatch '^bda_[A-Za-z0-9_-]+$' -and $Enroll -notmatch '^bde_[A-Za-z0-9_-]+$') { Fail "Set `$env:BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." }
+if ($Name -and $Name -notmatch '^[A-Za-z0-9_. -]+$') { Fail 'The name has characters that aren''t allowed.' }
+$Url = $Url.TrimEnd('/')
+
+function Refresh-Path { $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') }
+
+$smartctl = 'C:\Program Files\smartmontools\bin\smartctl.exe'
+if (-not (Test-Path $smartctl)) {
+  Say 'Installing smartmontools'
+  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail 'Install smartmontools from https://www.smartmontools.org, then run this again.' }
+  winget install --id smartmontools.smartmontools -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+  if (-not (Test-Path $smartctl)) { Fail 'smartmontools didn’t install. Install it from https://www.smartmontools.org, then run this again.' }
+}
+
+Refresh-Path
+$node = (Get-Command node -ErrorAction SilentlyContinue).Source
+$ok = $false
+if ($node) { $ok = [int](& $node -p 'process.versions.node.split(".")[0]') -ge 22 }
+if (-not $ok) {
+  Say 'Installing Node.js LTS'
+  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail 'Install Node.js 22 or newer from https://nodejs.org, then run this again.' }
+  winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+  Refresh-Path
+  $node = (Get-Command node -ErrorAction SilentlyContinue).Source
+  if (-not $node) { $node = 'C:\Program Files\nodejs\node.exe' }
+  if (-not (Test-Path $node)) { Fail 'Node.js didn’t install. Install Node.js 22 or newer from https://nodejs.org, then run this again.' }
+}
+
+Say "Downloading the agent from $Url"
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+foreach ($f in 'agent.js', 'collector.js', 'package.json') {
+  Invoke-WebRequest -UseBasicParsing -Uri "$Url/agent/$f" -OutFile (Join-Path $Dir $f)
+}
+
+# The key is in run.cmd: only SYSTEM and administrators can read the folder.
+$lines = @('@echo off', "set `"BMHDRIVES_URL=$Url`"", "set `"BMHDRIVES_STATE=$Dir\state`"", "set `"SMARTCTL=$smartctl`"")
+if ($Key) { $lines += "set `"BMHDRIVES_KEY=$Key`"" }
+if ($Enroll) { $lines += "set `"BMHDRIVES_ENROLL=$Enroll`"" }
+if ($Name) { $lines += "set `"BMHDRIVES_NAME=$Name`"" }
+$lines += "`"$node`" `"$Dir\agent.js`" >> `"$Dir\agent.log`" 2>&1"
+$lines | Set-Content -Encoding ASCII $Cmd
+icacls $Dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+
+$task = 'BmhDrives Agent'
+Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$Cmd`""
+$trigger = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest | Out-Null
+Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+Start-ScheduledTask -TaskName $task
+Say "Done. The BmhDrives agent is running; this PC shows as Reporting in BmhDrives within a minute."
+Write-Host "    Log: $Dir\agent.log"

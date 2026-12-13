@@ -1,0 +1,152 @@
+/* Bmh Drives design tokens (shared with BmhFleet). Same family as BmhTalk: flat surfaces, elevation by
+   lightness, pill controls, Inter. Fleet adds colour where it carries meaning:
+   each vehicle's own colour, the chart series, and status. Light and dark are
+   each chosen, not one inverted from the other. */
+
+:root, :root[data-theme='dark'] {
+  --ground: #0e0d0c;
+  --surface: #181716;
+  --raised: #24221f;
+  --raised-2: #302d2a;
+  --border: #262421;
+  --rule: #1f1d1b;
+  --control: #4a4643;
+  --text: #ffffff;
+  --muted: #b4b4b4;
+  --faint: #8f8c88;
+  --primary-bg: #ffffff;
+  --primary-ink: #000000;
+  --overlay: rgba(0, 0, 0, .62);
+  --shadow: 0 16px 40px rgba(0, 0, 0, .55);
+
+  --accent: #8fe3b8;
+  --accent-ink: #0b2a1c;
+  --positive: #8fe3b8;
+  --negative: #e5484d;
+  --warning: #e5a93b;
+  --info: #7db4ff;
+  --pill-positive-bg: #17291f; --pill-positive-ink: #8fe3b8;
+  --pill-negative-bg: #2c1a1b; --pill-negative-ink: #f0767a;
+  --pill-warning-bg: #2b2414;  --pill-warning-ink: #e5a93b;
+  --pill-info-bg: #172234;     --pill-info-ink: #8fbfff;
+  --pill-violet-bg: #221d36;   --pill-violet-ink: #b7a8ff;
+  --pill-neutral-bg: #2a2826;  --pill-neutral-ink: #ffffff;
+
+  /* chart series (validated categorical order, dark steps) */
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --grid: #2a2826;
+  --axis: #8f8c88;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --ground: #f4f3f0;
+  --surface: #ffffff;
+  --raised: #efede9;
+  --raised-2: #e5e2dd;
+  --border: #e6e3de;
+  --rule: #efede9;
+  --control: #cdc9c2;
+  --text: #1a1917;
+  --muted: #5e5b56;
+  --faint: #86827b;
+  --primary-bg: #1a1917;
+  --primary-ink: #ffffff;
+  --overlay: rgba(24, 22, 20, .38);
+  --shadow: 0 16px 40px rgba(40, 32, 20, .14);
+
+  --accent: #0e9f62;
+  --accent-ink: #ffffff;
+  --positive: #0e9f62;
+  --negative: #d9363b;
+  --warning: #b97900;
+  --info: #2370cd;
+  --pill-positive-bg: #e2f5ea; --pill-positive-ink: #0b7a4b;
+  --pill-negative-bg: #fde6e6; --pill-negative-ink: #b42328;
+  --pill-warning-bg: #fdf1d8;  --pill-warning-ink: #8a5a00;
+  --pill-info-bg: #e3eefc;     --pill-info-ink: #1b5fb0;
+  --pill-violet-bg: #ece8fd;   --pill-violet-ink: #5536c9;
+  --pill-neutral-bg: #edebe7;  --pill-neutral-ink: #1a1917;
+
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --grid: #ebe8e3;
+  --axis: #86827b;
+  color-scheme: light;
+}
+
+:root {
+  --radius-card: 20px;
+  --radius-inner: 14px;
+  --radius-control: 999px;
+  --gap: 14px;
+  --pad: 22px;
+  --control-height: 36px;
+  --font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --fs-title: 20px;
+  --fs-section: 16px;
+  --fs-kpi: 24px;
+  --fs-body: 14px;
+  --fs-small: 12px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--ground);
+  color: var(--text);
+  font: 400 var(--fs-body)/1.43 var(--font);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .2s;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.mono { font-family: var(--mono); font-size: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- controls ---------------------------------------------------------------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: var(--control-height); padding: 0 16px; border-radius: var(--radius-control);
+  border: 1px solid var(--control); background: transparent; color: var(--text);
+  font-weight: 500; white-space: nowrap; transition: background .15s, transform .1s; text-decoration: none;
+}
+.btn:hover { background: var(--raised); }
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
+.btn.primary:hover { opacity: .88; }
+.btn.danger { color: var(--pill-negative-ink); border-color: color-mix(in srgb, var(--negative) 45%, transparent); }
+.btn.danger:hover { background: var(--pill-negative-bg); }
+.btn.quiet { border-color: transparent; }
+.btn.small { height: 30px; padding: 0 12px; font-size: 13px; }
+.btn.icon-only { width: var(--control-height); padding: 0; }
+.btn.small.icon-only { width: 30px; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap;
+  height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  background: var(--pill-neutral-bg); color: var(--pill-neutral-ink);
+}
+.pill.positive { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.pill.negative { background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
+.pill.warning { background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.pill.info { background: var(--pill-info-bg); color: var(--pill-info-ink); }
+.pill.violet { background: var(--pill-violet-bg); color: var(--pill-violet-ink); }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+
+.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

@@ -1,0 +1,318 @@
+// One drive: why it's graded as it is, its readings and history, self-tests, and its own details
+// (label, location, warranty, notes).
+import { useState } from 'preact/hooks';
+import { api } from '../api.js';
+import { Icon, driveIcon } from '../icons.jsx';
+import {
+  useApp, useLoad, GradePill, GRADE, Pill, Seg, Field, Text, Num, Modal, toast, confirmAsk, bytes, age, temp, fmt, ago, dateTime, dateStr,
+  TYPE_LABEL, daysUntil, Empty, title as titleCase,
+} from '../ui.jsx';
+import { LineChart, SERIES } from '../charts.jsx';
+import { EventRow } from './overview.jsx';
+import { bayOf } from '../bays.jsx';
+
+const TABS = [['overview', 'Overview'], ['attributes', 'Attributes'], ['tests', 'Self-Tests'], ['details', 'Details & Warranty'], ['alerts', 'Alerts'], ['raw', 'Raw Output']];
+
+export function Drive({ id, tab }) {
+  const { can } = useApp();
+  const q = useLoad(() => api(`api/drives/${id}`), [id], { every: 30000, live: ['drives', 'tests'] });
+  if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Drive</strong><span>{q.error}</span><a class="btn" href="#/">Back To Drives</a></div>;
+  if (!q.data) return null;
+  const { drive: d, host, detail } = q.data;
+  const tone = d.missing ? 'missing' : d.grade || '';
+  return (
+    <>
+      <a class="back" href={`#/h/${d.host_id}`}><Icon name="back" size={16} />{d.host_name}</a>
+      <div class="title-row">
+        <div class="hero">
+          <span class={`hero-ico ${tone}`}><Icon name={driveIcon(d.type)} /></span>
+          <div>
+            <h1>{d.label || d.model || 'Unknown Drive'} <GradePill d={d} /></h1>
+            <p>{[bayOf(host?.layout, d.id) && `${bayOf(host.layout, d.id)} of ${d.host_name}`, d.label ? d.model : null, TYPE_LABEL[d.type], bytes(d.capacity), d.device, d.serial && `Serial ${d.serial}`].filter(Boolean).join(' · ')}</p>
+          </div>
+        </div>
+        {can('operator') && <TestButtons d={d} onDone={q.reload} />}
+      </div>
+      <nav class="tabs" aria-label="Drive">
+        {TABS.map(([k, label]) => <a key={k} href={`#/d/${id}/${k}`} aria-current={tab === k ? 'page' : undefined}>{label}{k === 'attributes' && detail.attributes.some((a) => a.status === 'fail' || a.status === 'warn') ? <span class="n">{detail.attributes.filter((a) => a.status === 'fail' || a.status === 'warn').length}</span> : null}</a>)}
+      </nav>
+      {tab === 'overview' && <Overview d={d} host={host} detail={detail} />}
+      {tab === 'attributes' && <Attributes d={d} detail={detail} onChange={q.reload} />}
+      {tab === 'tests' && <Tests d={d} />}
+      {tab === 'details' && <Details d={d} detail={detail} host={host} onChange={q.reload} />}
+      {tab === 'alerts' && <DriveAlerts d={d} />}
+      {tab === 'raw' && <Raw d={d} />}
+    </>
+  );
+}
+
+function TestButtons({ d, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const start = async (kind) => {
+    setBusy(true);
+    try { await api(`api/drives/${d.id}/test`, { method: 'POST', body: { kind } }); toast(`${kind === 'long' ? 'Long' : 'Short'} self-test started`, 'positive'); onDone(); }
+    catch (e) { toast(e.message, 'negative'); } finally { setBusy(false); }
+  };
+  const stop = async () => {
+    if (!confirmAsk('Stop the self-test on this drive? It doesn’t harm the drive; the test just won’t give a result.')) return;
+    try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Stopping the self-test'); onDone(); } catch (e) { toast(e.message, 'negative'); }
+  };
+  const refresh = async () => { try { await api(`api/drives/${d.id}/refresh`, { method: 'POST' }); toast('Reading the drive again'); } catch (e) { toast(e.message, 'negative'); } };
+  if (d.missing) return null;
+  return (
+    <div class="actions">
+      <button class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</button>
+      {d.test_running
+        ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
+        : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Short Test</button>
+          <button class="btn primary" disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Long Test</button></>}
+    </div>
+  );
+}
+
+const REASON_ICON = { unhealthy: 'alert', replace_soon: 'alert', healthy: 'check' };
+
+function Overview({ d, host, detail }) {
+  const { unit } = useApp();
+  const [days, setDays] = useState(7);
+  const h = useLoad(() => api(`api/drives/${d.id}/history?days=${days}`), [d.id, days]);
+  const m = detail.metrics || {};
+  const bad = detail.reasons.filter((r) => r.level !== 'healthy');
+  const info = detail.reasons.filter((r) => r.level === 'healthy');
+  const life = m.wear_pct != null ? Math.max(0, 100 - m.wear_pct) : null;
+  const tiles = [
+    ['Temperature', temp(d.temp, unit), d.temp_max != null ? `Highest seen ${temp(d.temp_max, unit)}` : null],
+    ['Powered On', age(d.power_on_hours), d.power_on_hours != null ? `${fmt(d.power_on_hours)} hours` : null],
+    ['Power Cycles', fmt(d.power_cycles)],
+    d.bytes_written != null && ['Data Written', bytes(d.bytes_written)],
+    d.bytes_read != null && ['Data Read', bytes(d.bytes_read)],
+    life != null && ['Life Left', `${fmt(life)}%`, `${fmt(m.wear_pct)}% of rated writes used`],
+    d.spare_pct != null && ['Spare Space', `${fmt(d.spare_pct)}%`],
+    ['SMART Self-Check', d.smart_passed == null ? '—' : d.smart_passed ? 'Passed' : 'Failed'],
+  ].filter(Boolean);
+  // Trend lines that matter for this kind of drive.
+  const trend = d.protocol === 'ATA' ? [['5', 'Reallocated Sectors'], ['197', 'Pending Sectors'], ['198', 'Uncorrectable Sectors'], ['199', 'Cable Errors (CRC)']]
+    : d.protocol === 'NVMe' ? [['percentage_used', 'Life Used (%)'], ['media_errors', 'Media Errors'], ['available_spare', 'Spare Space (%)']]
+      : [['scsi_grown_defect_list', 'Grown Defects'], ['read_total_uncorrected_errors', 'Uncorrected Read Errors']];
+  const readings = h.data?.readings || [];
+  const series = trend.map(([k, name], i) => ({ name, color: SERIES[i], points: readings.filter((r) => r.attrs[k] != null).map((r) => [r.ts, r.attrs[k]]) })).filter((s) => s.points.length);
+  return (
+    <>
+      {d.test_running && <RunningTest d={d} />}
+      {d.missing && <div class="reason unhealthy reasons"><Icon name="alert" /><span>This drive wasn’t in {host?.name || 'its host'}’s last report. It may have been removed, failed or renamed. Last seen {ago(d.last_seen)}.</span></div>}
+      {d.asleep && <div class="reason info reasons"><Icon name="clock" /><span>The drive was asleep at the last reading, so it was left alone. These are its readings from {ago(d.last_seen)}.</span></div>}
+      {d.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>The last reading failed: {d.error}</span></div>}
+      <div class="reasons">
+        {bad.length ? bad.map((r, i) => <div class={`reason ${r.level}`} key={i}><Icon name={REASON_ICON[r.level]} /><span>{r.text}</span></div>)
+          : d.grade && <div class="reason healthy"><Icon name="check" /><span>Nothing wrong found. {d.grade_since ? `Healthy since ${dateStr(d.grade_since)}.` : ''}</span></div>}
+        {info.map((r, i) => <div class="reason info" key={`i${i}`}><Icon name="alert" /><span>{r.text}</span></div>)}
+      </div>
+      <div class="tiles" style={{ marginBottom: 'var(--gap)' }}>
+        {tiles.map(([k, v, sub]) => <div class="tile" key={k}><span>{k}</span><strong>{v}</strong>{sub && <span class="faint" style={{ fontSize: 12 }}>{sub}</span>}</div>)}
+      </div>
+      <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
+        <div class="panel-head">
+          <h2>Temperature</h2>
+          <Seg value={days} onChange={setDays} label="Period" options={[{ value: 1, label: 'Day' }, { value: 7, label: 'Week' }, { value: 30, label: 'Month' }, { value: 365, label: 'Year' }]} />
+        </div>
+        <div class={h.loading && h.data ? 'chart-stale' : ''}>
+          <LineChart series={[{ name: 'Temperature', color: 'var(--s2)', points: (h.data?.temps || []).map((t) => [t.ts, unit === 'F' ? t.temp * 9 / 5 + 32 : t.temp]) }]} fmtVal={(v) => `${fmt(v)}°`} from={Date.now() - days * 86400000} to={Date.now()} />
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>Wear And Errors</h2><p>The readings that most often come before a failure. Flat lines are good.</p></div></div>
+        <LineChart series={series.length ? series : [{ name: 'None', color: SERIES[0], points: [] }]} step area={false} yMin={0} yMax={Math.max(1, ...series.flatMap((x) => x.points.map((p) => p[1])))} from={Date.now() - days * 86400000} to={Date.now()} empty="No history yet for this period" />
+      </div>
+    </>
+  );
+}
+
+function RunningTest({ d }) {
+  const done = d.test_remaining != null ? 100 - d.test_remaining : null;
+  return (
+    <div class="running-test" role="status">
+      <div><strong><Icon name="pulse" size={16} /> {d.test_kind ? `${titleCase(d.test_kind)} self-test` : 'Self-test'} running</strong><span>{done != null ? `${done}% done` : 'Started'}</span></div>
+      <div class="progress"><i style={{ width: `${done ?? 5}%` }} /></div>
+    </div>
+  );
+}
+
+const STATUS_TONE = { fail: 'negative', warn: 'warning', watch: 'info', ok: '' };
+const STATUS_LABEL = { fail: 'Failing', warn: 'Warning', watch: 'Watch', ok: 'OK' };
+
+function Attributes({ d, detail, onChange }) {
+  const { can } = useApp();
+  const [show, setShow] = useState(null);
+  const [open, setOpen] = useState(null);
+  const attrs = detail.attributes || [];
+  if (!attrs.length) return <Empty icon="gauge" title="No Attributes">This drive didn’t report any SMART attributes.</Empty>;
+  const toggleIgnore = async (a) => {
+    const next = a.ignored ? d.ignored.filter((x) => x !== a.id) : [...d.ignored, a.id];
+    if (!a.ignored && !confirmAsk(`Ignore “${a.name}” on this drive? It won’t affect the drive’s health until you turn it back on.`)) return;
+    try { await api(`api/drives/${d.id}`, { method: 'PUT', body: { ignored: next } }); toast(a.ignored ? 'Counting it again' : 'Ignored on this drive'); onChange(); } catch (e) { toast(e.message, 'negative'); }
+  };
+  const ata = d.protocol === 'ATA';
+  return (
+    <>
+      <div class="panel">
+        <div class="panel-head"><div><h2>SMART Attributes</h2><p>From the reading {ago(detail.ts)}. Select an attribute for its history and meaning.</p></div></div>
+        <div class="table-wrap">
+          <table class="rows">
+            <thead><tr><th>Attribute</th><th>Status</th><th class="right">Value</th>{ata && <th class="right hide-sm">Normalized</th>}{ata && <th class="right hide-sm">Worst</th>}<th class="right hide-sm">Threshold</th><th class="right hide-sm">Failure Rate</th></tr></thead>
+            <tbody>
+              {attrs.map((a) => [
+                <tr key={a.id} class={`link ${a.status} ${a.ignored ? 'ignored' : ''}`} tabIndex={0} onClick={() => setOpen(open === a.id ? null : a.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(open === a.id ? null : a.id)}>
+                  <td><span class="main">{a.name}{a.critical && <span class="faint" title="Critical attribute"> ●</span>}</span><span class="sub">{ata ? `ID ${a.id}` : a.id}{a.reason ? ` · ${a.reason}` : ''}</span></td>
+                  <td>{a.ignored ? <Pill icon="eyeOff">Ignored</Pill> : <Pill tone={STATUS_TONE[a.status]}>{STATUS_LABEL[a.status]}</Pill>}</td>
+                  <td class="right num">{a.raw_string && a.raw_string !== String(a.raw) ? a.raw_string : fmt(a.raw)}{a.unit && a.unit !== '%' ? ` ${a.unit}` : a.unit || ''}</td>
+                  {ata && <td class="right num hide-sm">{a.value ?? '—'}</td>}
+                  {ata && <td class="right num hide-sm">{a.worst ?? '—'}</td>}
+                  <td class="right num hide-sm">{a.thresh ?? '—'}</td>
+                  <td class="right num hide-sm">{a.failure_rate != null ? `${fmt(a.failure_rate * 100, 1)}%` : '—'}</td>
+                </tr>,
+                open === a.id && (
+                  <tr key={`${a.id}-x`}><td colSpan={ata ? 7 : 5} style={{ height: 'auto', padding: '6px 12px 16px' }}>
+                    {a.description && <p class="attr-desc">{a.description}</p>}
+                    <AttrHistory d={d} a={a} />
+                    {can('operator') && <button class="btn small" onClick={() => toggleIgnore(a)}><Icon name={a.ignored ? 'eye' : 'eyeOff'} size={15} />{a.ignored ? 'Count It Again' : 'Ignore On This Drive'}</button>}
+                  </td></tr>
+                ),
+              ])}
+            </tbody>
+          </table>
+        </div>
+        {show}
+      </div>
+      <p class="faint" style={{ fontSize: 12, marginTop: 12 }}>● Critical attribute. Failure rates are the share of drives with the same value that failed within a year (Backblaze drive data, via Scrutiny).</p>
+    </>
+  );
+}
+
+function AttrHistory({ d, a }) {
+  const h = useLoad(() => api(`api/drives/${d.id}/history?days=365`), [d.id]);
+  const pts = (h.data?.readings || []).filter((r) => r.attrs[a.id] != null).map((r) => [r.ts, r.attrs[a.id]]);
+  if (!h.data) return null;
+  return <div style={{ margin: '10px 0 12px' }}><LineChart series={[{ name: a.name, color: 'var(--s1)', points: pts }]} step height={150} empty="No history yet" /></div>;
+}
+
+function Tests({ d }) {
+  const q = useLoad(() => api(`api/drives/${d.id}/tests`), [d.id], { live: ['tests', 'drives'] });
+  const tests = q.data?.tests || [];
+  const kind = (t) => ({ short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Other');
+  const src = { manual: 'Started here', schedule: 'Scheduled', drive: 'Found in the drive’s log' };
+  const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '' };
+  return (
+    <>
+      {d.test_running && <RunningTest d={d} />}
+      <div class="panel">
+        <div class="panel-head"><div><h2>Self-Tests</h2><p>A short test takes about 2 minutes; a long test reads the whole surface and can take hours. The drive keeps working meanwhile.</p></div></div>
+        {!tests.length ? <Empty icon="pulse" title="No Self-Tests Yet">Run a short test to check the drive quickly.</Empty> : (
+          <div class="table-wrap">
+            <table class="rows">
+              <thead><tr><th>Test</th><th>Result</th><th>When</th><th class="right hide-sm">At Hour</th><th class="hide-sm">Notes</th></tr></thead>
+              <tbody>
+                {tests.map((t) => (
+                  <tr key={t.id}>
+                    <td><span class="main">{kind(t)}</span><span class="sub">{src[t.source] || t.source}{t.requested_by && t.source !== 'drive' ? ` · ${t.requested_by}` : ''}</span></td>
+                    <td><Pill tone={tone[t.status]}>{titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
+                    <td class="muted">{t.finished_at ? dateTime(t.finished_at) : t.started_at ? `Started ${dateTime(t.started_at)}` : t.requested_at ? dateTime(t.requested_at) : '—'}</td>
+                    <td class="right num hide-sm">{t.hours != null ? fmt(t.hours) : '—'}</td>
+                    <td class="hide-sm wrap muted">{t.message}{t.lba != null ? ` First error at LBA ${t.lba}.` : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Details({ d, detail, host, onChange }) {
+  const { can } = useApp();
+  const id = detail.identity || {};
+  const [edit, setEdit] = useState(false);
+  const left = daysUntil(d.warranty_until);
+  const rows = [
+    ['Model', d.model], ['Family', d.family], ['Serial Number', d.serial], ['WWN', d.wwn], ['Firmware', d.firmware], ['Capacity', d.capacity ? `${bytes(d.capacity)} (${fmt(d.capacity)} bytes)` : null],
+    ['Kind', TYPE_LABEL[d.type]], ['Speed', d.rpm ? `${fmt(d.rpm)} rpm` : null], ['Form Factor', d.form_factor], ['Interface', d.interface], ['Protocol', d.protocol],
+    ['Sector Size', id.logical_block ? `${id.logical_block} bytes logical${id.physical_block && id.physical_block !== id.logical_block ? `, ${id.physical_block} physical` : ''}` : null],
+    ['Device', [d.device, d.dev_type && `(${d.dev_type})`].filter(Boolean).join(' ')], ['Host', d.host_name], ['Bay', bayOf(host?.layout, d.id)], ['First Seen', dateTime(d.first_seen)], ['Last Read', dateTime(d.last_seen)], ['smartctl', id.smartctl],
+  ].filter(([, v]) => v);
+  return (
+    <div class="grid two">
+      <div class="panel">
+        <div class="panel-head"><h2>Drive</h2></div>
+        <dl class="kv">{rows.map(([k, v]) => [<dt key={k}>{k}</dt>, <dd key={`${k}v`}>{v}</dd>])}</dl>
+      </div>
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head"><h2>Your Details</h2>{can('operator') && <button class="btn small" onClick={() => setEdit(true)}><Icon name="edit" size={15} />Edit</button>}</div>
+          <dl class="kv">
+            <dt>Name</dt><dd>{d.label || <span class="faint">Not set</span>}</dd>
+            <dt>Location</dt><dd>{d.location || <span class="faint">Not set</span>}</dd>
+            <dt>Bought</dt><dd>{d.purchased_on ? `${dateStr(d.purchased_on)}${d.seller ? ` from ${d.seller}` : ''}${d.purchase_price != null ? `, ${fmt(d.purchase_price, 2)}` : ''}` : <span class="faint">Not set</span>}</dd>
+            <dt>Warranty</dt><dd>{d.warranty_until ? <>{left < 0 ? 'Ended' : 'Until'} {dateStr(d.warranty_until)}{left >= 0 && <span class="muted"> ({left} days left)</span>}</> : <span class="faint">Not set</span>}</dd>
+            {d.notes && <><dt>Notes</dt><dd style={{ whiteSpace: 'pre-line' }}>{d.notes}</dd></>}
+          </dl>
+        </div>
+        {can('admin') && <div class="panel"><div class="panel-head"><div><h2>Remove</h2><p>{d.missing ? 'Gone for good? Archive it to keep its history, or delete it.' : 'Archive hides the drive; it comes back if it reports again.'}</p></div></div>
+          <div class="toolbar"><ArchiveBtn d={d} onChange={onChange} /><DeleteBtn d={d} /></div></div>}
+      </div>
+      {edit && <EditDrive d={d} onClose={() => setEdit(false)} onSaved={onChange} />}
+    </div>
+  );
+}
+
+function ArchiveBtn({ d, onChange }) {
+  const run = async () => { try { await api(`api/drives/${d.id}`, { method: 'PUT', body: { archived: !d.archived } }); toast(d.archived ? 'Drive restored' : 'Drive archived'); onChange(); } catch (e) { toast(e.message, 'negative'); } };
+  return <button class="btn" onClick={run}><Icon name="archive" size={16} />{d.archived ? 'Restore' : 'Archive'}</button>;
+}
+function DeleteBtn({ d }) {
+  const run = async () => {
+    if (!confirmAsk(`Delete ${d.label || d.model} and all its history? This can’t be undone. If it’s still connected, it comes back as a new drive at the next reading.`)) return;
+    try { await api(`api/drives/${d.id}`, { method: 'DELETE' }); toast('Drive deleted'); location.hash = '#/'; } catch (e) { toast(e.message, 'negative'); }
+  };
+  return <button class="btn danger" onClick={run}><Icon name="trash" size={16} />Delete Drive</button>;
+}
+
+function EditDrive({ d, onClose, onSaved }) {
+  const [f, setF] = useState({ label: d.label || '', location: d.location || '', purchased_on: d.purchased_on || '', seller: d.seller || '', purchase_price: d.purchase_price, warranty_months: d.warranty_months, warranty_until: d.purchased_on && d.warranty_months ? '' : d.warranty_until || '', notes: d.notes || '' });
+  const [err, setErr] = useState('');
+  const set = (k) => (v) => setF({ ...f, [k]: v });
+  const save = async () => {
+    try { await api(`api/drives/${d.id}`, { method: 'PUT', body: f }); toast('Drive saved', 'positive'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
+  };
+  return (
+    <Modal title="Edit Drive" onClose={onClose} foot={<><span class="grow">{err && <span class="error-text">{err}</span>}</span><button class="btn" onClick={onClose}>Cancel</button><button class="btn primary" onClick={save}>Save Changes</button></>}>
+      <div class="form-grid">
+        <Field label="Name" help="Shown instead of the model">{(id) => <Text id={id} value={f.label} onInput={set('label')} placeholder={d.model} />}</Field>
+        <Field label="Location" help="Bay, slot or shelf">{(id) => <Text id={id} value={f.location} onInput={set('location')} placeholder="NAS bay 3" />}</Field>
+        <Field label="Bought On">{(id) => <input id={id} class="input" type="date" value={f.purchased_on} onInput={(e) => set('purchased_on')(e.currentTarget.value)} />}</Field>
+        <Field label="Bought From">{(id) => <Text id={id} value={f.seller} onInput={set('seller')} />}</Field>
+        <Field label="Price">{(id) => <Num id={id} value={f.purchase_price} onInput={set('purchase_price')} />}</Field>
+        <Field label="Warranty Length" help="From the date bought">{(id) => <Num id={id} value={f.warranty_months} onInput={set('warranty_months')} unit="months" />}</Field>
+        <Field label="Or Warranty Ends On" class="full" help="Use this when the maker gives an end date (check it on their site with the serial number)">{(id) => <input id={id} class="input" type="date" value={f.warranty_until} onInput={(e) => set('warranty_until')(e.currentTarget.value)} />}</Field>
+        <Field label="Notes" class="full">{(id) => <textarea id={id} class="input" value={f.notes} onInput={(e) => set('notes')(e.currentTarget.value)} />}</Field>
+      </div>
+    </Modal>
+  );
+}
+
+function DriveAlerts({ d }) {
+  const q = useLoad(() => api(`api/events?drive=${d.id}&limit=200`), [d.id], { live: ['events'] });
+  const list = q.data?.events || [];
+  return <div class="panel">{list.length ? list.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Alerts">Nothing has happened to this drive yet.</Empty>}</div>;
+}
+
+function Raw({ d }) {
+  const q = useLoad(() => api(`api/drives/${d.id}/raw`), [d.id]);
+  if (!q.data) return null;
+  return (
+    <div class="panel">
+      <div class="panel-head"><div><h2>smartctl Output</h2><p>The full report from {ago(q.data.ts)}, as smartctl gave it.</p></div></div>
+      <pre class="raw">{JSON.stringify(q.data.smartctl, null, 2)}</pre>
+    </div>
+  );
+}

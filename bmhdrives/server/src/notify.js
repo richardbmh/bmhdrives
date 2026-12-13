@@ -1,0 +1,156 @@
+// Alert channels: Home Assistant, email (SMTP), Discord, Telegram and any webhook.
+// Events that arrive together (a host with many drives going quiet) are sent as one message.
+import crypto from 'node:crypto';
+import { db, newId, parseJson, settings } from './db.js';
+import { config } from './config.js';
+import { HttpError } from './http.js';
+import { bus, EVENT_KINDS } from './events.js';
+import { logger } from './log.js';
+
+const log = logger('notify');
+export const KINDS = ['homeassistant', 'email', 'discord', 'telegram', 'webhook'];
+const SECRET = { email: ['password'], telegram: ['bot_token'], discord: ['webhook_url'], webhook: ['secret'], homeassistant: [] };
+const MASK = '••••••••';
+const isUrl = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:'; } catch { return false; } };
+const str = (v, n = 500) => String(v ?? '').trim().slice(0, n);
+
+export function publicChannel(c) {
+  const cfg = parseJson(c.config, {});
+  for (const k of SECRET[c.kind] || []) if (cfg[k]) cfg[k] = MASK;
+  return { ...c, enabled: Boolean(c.enabled), config: cfg, events: parseJson(c.events, []) };
+}
+
+// Checks and tidies a channel's settings. Secrets left as the mask keep their saved value.
+export function cleanChannel(input, before = null) {
+  const kind = before?.kind || input.kind;
+  if (!KINDS.includes(kind)) throw new HttpError(400, 'Choose a channel type.');
+  const old = before ? parseJson(before.config, {}) : {};
+  const c = input.config || {};
+  const keep = (k) => (c[k] === MASK || c[k] === undefined ? old[k] : c[k]);
+  let cfg;
+  if (kind === 'homeassistant') {
+    const service = str(c.service, 120) || 'persistent_notification';
+    if (!/^(persistent_notification|notify\.[a-z0-9_]+)$/.test(service)) throw new HttpError(400, 'Enter a notify action such as notify.mobile_app_pixel, or persistent_notification.');
+    cfg = { service };
+  } else if (kind === 'email') {
+    cfg = { host: str(c.host, 200), port: Number(c.port) || 587, security: ['tls', 'starttls', 'none'].includes(c.security) ? c.security : 'starttls', username: str(c.username, 200), password: str(keep('password'), 500), from: str(c.from, 200), to: str(c.to, 1000) };
+    if (!cfg.host) throw new HttpError(400, 'Enter the mail server.');
+    if (!cfg.from || !cfg.to) throw new HttpError(400, 'Enter who the email is from and who it goes to.');
+    if (!(cfg.port >= 1 && cfg.port <= 65535)) throw new HttpError(400, 'Enter a port from 1 to 65535.');
+  } else if (kind === 'discord') {
+    cfg = { webhook_url: str(keep('webhook_url'), 500) };
+    if (!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(cfg.webhook_url)) throw new HttpError(400, 'Paste the Discord webhook URL (it starts with https://discord.com/api/webhooks/).');
+  } else if (kind === 'telegram') {
+    cfg = { bot_token: str(keep('bot_token'), 200), chat_id: str(c.chat_id, 64) };
+    if (!/^\d+:[\w-]{20,}$/.test(cfg.bot_token)) throw new HttpError(400, 'Paste the bot token from @BotFather.');
+    if (!/^-?\d+$|^@\w{4,}$/.test(cfg.chat_id)) throw new HttpError(400, 'Enter the chat ID (a number) or @channel name.');
+  } else {
+    cfg = { url: str(c.url, 1000), secret: str(keep('secret'), 200) };
+    if (!isUrl(cfg.url)) throw new HttpError(400, 'Enter a web address starting with http:// or https://.');
+  }
+  const events = (Array.isArray(input.events) ? input.events : Object.entries(EVENT_KINDS).filter(([, v]) => v.default && !v.hidden).map(([k]) => k)).filter((k) => k in EVENT_KINDS);
+  return { kind, name: str(input.name, 80) || defaultName(kind), enabled: input.enabled === false ? 0 : 1, config: cfg, events };
+}
+const defaultName = (k) => ({ homeassistant: 'Home Assistant', email: 'Email', discord: 'Discord', telegram: 'Telegram', webhook: 'Webhook' }[k]);
+
+// ---- senders ---------------------------------------------------------------------------------------
+const LEVEL_COLOR = { critical: 0xe5484d, warning: 0xe5a93b, positive: 0x8fe3b8, info: 0x7db4ff };
+const LEVEL_MARK = { critical: '🔴', warning: '🟠', positive: '🟢', info: '🔵' };
+
+async function post(url, body, headers = {}) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) {
+    let detail = '';
+    try { detail = (await r.text()).slice(0, 200); } catch { /* none */ }
+    throw new Error(`answered ${r.status}${detail ? `: ${detail}` : ''}`);
+  }
+}
+
+async function haTarget() {
+  if (config.isAddon) return config.ha;
+  const s = await settings.get('ha', {});
+  const url = (s.url || config.ha.url || '').replace(/\/$/, '');
+  const token = s.token || config.ha.token;
+  if (!url || !token) throw new Error('Home Assistant isn’t connected. Add its address and a long-lived token under Settings.');
+  return { url, token };
+}
+
+function compose(list) {
+  if (list.length === 1) return { title: list[0].title, text: list[0].message || '', level: list[0].level };
+  const order = ['critical', 'warning', 'info', 'positive'];
+  const level = order.find((l) => list.some((e) => e.level === l)) || 'info';
+  return { title: `BmhDrives: ${list.length} updates`, text: list.map((e) => `${LEVEL_MARK[e.level] || ''} ${e.title}${e.message ? `\n   ${e.message.split('\n').join('\n   ')}` : ''}`).join('\n'), level };
+}
+
+export async function send(channel, list) {
+  const cfg = parseJson(channel.config, {});
+  const { title, text, level } = compose(list);
+  if (channel.kind === 'homeassistant') {
+    const ha = await haTarget();
+    const [domain, service] = cfg.service === 'persistent_notification' ? ['persistent_notification', 'create'] : cfg.service.split('.');
+    await post(`${ha.url}/api/services/${domain}/${service}`, JSON.stringify({ title, message: text || title, ...(domain === 'persistent_notification' ? { notification_id: `bmhdrives_${list[0].id}` } : {}) }), { Authorization: `Bearer ${ha.token}` });
+  } else if (channel.kind === 'discord') {
+    await post(cfg.webhook_url, JSON.stringify({ username: 'BmhDrives', embeds: [{ title: title.slice(0, 256), description: (text || '').slice(0, 4000), color: LEVEL_COLOR[level] }] }));
+  } else if (channel.kind === 'telegram') {
+    await post(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, JSON.stringify({ chat_id: cfg.chat_id, text: `${LEVEL_MARK[level] || ''} ${title}${text ? `\n\n${text}` : ''}`.slice(0, 4000), disable_web_page_preview: true }));
+  } else if (channel.kind === 'webhook') {
+    const body = JSON.stringify({ source: 'bmhdrives', version: config.version, events: list.map(({ sent, ...e }) => e) });
+    const sig = cfg.secret ? { 'X-BmhDrives-Signature': `sha256=${crypto.createHmac('sha256', cfg.secret).update(body).digest('hex')}` } : {};
+    await post(cfg.url, body, sig);
+  } else if (channel.kind === 'email') {
+    const nodemailer = (await import('nodemailer')).default;
+    const t = nodemailer.createTransport({
+      host: cfg.host, port: cfg.port, secure: cfg.security === 'tls', requireTLS: cfg.security === 'starttls', ignoreTLS: cfg.security === 'none',
+      auth: cfg.username ? { user: cfg.username, pass: cfg.password } : undefined, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000,
+    });
+    await t.sendMail({ from: cfg.from, to: cfg.to, subject: title, text: `${text || title}\n\n— BmhDrives` });
+  }
+}
+
+// ---- dispatch ---------------------------------------------------------------------------------------
+const queues = new Map(); // channel id -> { list, timer }
+
+async function deliver(channelId) {
+  const q = queues.get(channelId);
+  queues.delete(channelId);
+  const c = await db.get('SELECT * FROM channels WHERE id = ?', [channelId]);
+  if (!c || !q?.list.length) return;
+  try {
+    await send(c, q.list);
+    await db.run('UPDATE channels SET last_sent = ?, last_error = NULL WHERE id = ?', [Date.now(), c.id]);
+    for (const e of q.list) await markSent(e.id, c.id, 'ok');
+  } catch (err) {
+    log.warn(`${c.name}: ${err.message}`);
+    await db.run('UPDATE channels SET last_error = ? WHERE id = ?', [String(err.message).slice(0, 500), c.id]);
+    for (const e of q.list) await markSent(e.id, c.id, String(err.message).slice(0, 200));
+  }
+}
+
+async function markSent(eventId, channelId, result) {
+  const row = await db.get('SELECT sent FROM events WHERE id = ?', [eventId]);
+  if (!row) return;
+  const s = parseJson(row.sent, {}) || {};
+  s[channelId] = result;
+  await db.run('UPDATE events SET sent = ? WHERE id = ?', [JSON.stringify(s), eventId]);
+}
+
+export function startDispatch() {
+  bus.on('event', async (ev) => {
+    if (ev.kind === 'test') return;
+    try {
+      for (const c of await db.all('SELECT * FROM channels WHERE enabled = 1')) {
+        if (!parseJson(c.events, []).includes(ev.kind)) continue;
+        const q = queues.get(c.id) || { list: [], timer: null };
+        q.list.push(ev);
+        if (!q.timer) q.timer = setTimeout(() => deliver(c.id).catch((e) => log.warn(e.message)), 8000);
+        queues.set(c.id, q);
+      }
+    } catch (e) { log.warn(`dispatch: ${e.message}`); }
+  });
+}
+
+export async function sendTest(c) {
+  const ev = { id: newId('e_'), ts: Date.now(), kind: 'test', level: 'info', title: 'BmhDrives test message', message: `This channel (${c.name}) works. You’ll get drive alerts here.` };
+  await send(c, [ev]);
+  await db.run('UPDATE channels SET last_sent = ?, last_error = NULL WHERE id = ?', [Date.now(), c.id]);
+}

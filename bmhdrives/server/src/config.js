@@ -1,0 +1,44 @@
+// How the process starts: port, paths and how to reach Home Assistant.
+// Everything else lives in the database and is edited in the app.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const env = process.env;
+
+function readAddonOptions() {
+  try { return JSON.parse(fs.readFileSync('/data/options.json', 'utf8')); } catch { return {}; }
+}
+
+const isAddon = Boolean(env.SUPERVISOR_TOKEN);
+const opts = isAddon ? readAddonOptions() : {};
+const dataDir = env.DATA_DIR || (isAddon ? '/data' : path.resolve('data'));
+// Entries are separated by new lines, semicolons, or a comma before the next device path; a
+// comma inside a device type (megaraid,0) stays. A Home Assistant list option arrives as an array.
+const list = (s) => (Array.isArray(s) ? s : String(s || '').split(/[\n;]|,(?=\s*\/)/)).map((x) => String(x).trim()).filter(Boolean);
+
+export const config = {
+  isAddon,
+  dataDir,
+  httpPort: Number(env.HTTP_PORT || 8097),
+  ha: isAddon
+    ? { url: 'http://supervisor/core', token: env.SUPERVISOR_TOKEN }
+    : { url: (env.HA_URL || '').replace(/\/$/, ''), token: env.HA_TOKEN || '' },
+  // Sign Home Assistant users in automatically when the app is opened through ingress.
+  ingressSso: isAddon ? opts.ingress_sso !== false : false,
+  // This machine's own drives are read directly (no agent). Turn off where the server can't see
+  // the drives, or shouldn't (LOCAL_DRIVES=off).
+  localDrives: (env.LOCAL_DRIVES ?? (opts.local_drives === false ? 'off' : 'on')) !== 'off',
+  // Drives the scan can't find, e.g. behind a RAID card: "/dev/sda:megaraid,0; /dev/sdb:sat"
+  extraDevices: list(env.EXTRA_DEVICES || opts.extra_devices).map((s) => { const i = s.indexOf(':'); return i > 0 ? { name: s.slice(0, i), type: s.slice(i + 1) } : { name: s, type: null }; }),
+  initialAdmin: {
+    username: env.ADMIN_USERNAME || 'admin',
+    password: env.ADMIN_PASSWORD || opts.admin_password || '',
+  },
+  trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
+  logLevel: env.LOG_LEVEL || opts.log_level || 'info',
+  agentDir: env.AGENT_DIR || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../agent'),
+  webDir: env.WEB_DIR || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../web/dist'),
+  version: JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version,
+};
+
+fs.mkdirSync(config.dataDir, { recursive: true });

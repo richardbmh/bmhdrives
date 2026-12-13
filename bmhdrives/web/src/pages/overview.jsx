@@ -1,0 +1,158 @@
+// Every drive on every host, at a glance: counts, what needs attention, then the full list.
+import { useState } from 'preact/hooks';
+import { api } from '../api.js';
+import { Icon, driveIcon } from '../icons.jsx';
+import { Chassis } from '../bays.jsx';
+import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill } from '../ui.jsx';
+
+export function DriveCell({ d }) {
+  const tone = d.missing ? 'missing' : d.grade || '';
+  return (
+    <span class="drive-cell">
+      <span class={`drive-ico ${tone}`}><Icon name={driveIcon(d.type)} size={18} /></span>
+      <span><span class="main">{d.label || d.model || 'Unknown Drive'}</span><span class="sub">{[d.label ? d.model : null, d.device, d.serial].filter(Boolean).join(' · ')}</span></span>
+    </span>
+  );
+}
+
+export function LastTest({ t }) {
+  if (!t) return <span class="faint">Never</span>;
+  const name = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Test';
+  const tone = t.status === 'passed' ? 'positive' : t.status === 'failed' ? 'negative' : '';
+  return <span><Pill tone={tone} icon={t.status === 'passed' ? 'check' : t.status === 'failed' ? 'alert' : 'close'}>{name} {t.status === 'passed' ? 'Passed' : t.status === 'failed' ? 'Failed' : 'Stopped'}</Pill>{t.finished_at ? <span class="sub">{ago(t.finished_at)}</span> : null}</span>;
+}
+
+export function Warranty({ d }) {
+  if (!d.warranty_until) return <span class="faint">—</span>;
+  const left = daysUntil(d.warranty_until);
+  if (left < 0) return <span class="faint">Ended {dateStr(d.warranty_until)}</span>;
+  return <span class={left <= 30 ? 'pill warning' : ''}>{left <= 30 ? `${left} days left` : `Until ${dateStr(d.warranty_until)}`}</span>;
+}
+
+export function DriveTable({ drives, showHost = true }) {
+  const { unit } = useApp();
+  const go = (d) => { location.hash = `#/d/${d.id}`; };
+  return (
+    <div class="table-wrap">
+      <table class="rows">
+        <thead><tr><th>Drive</th>{showHost && <th>Host</th>}<th>Health</th><th class="right">Temp</th><th class="right">Powered On</th><th class="right">Size</th><th class="hide-sm">Last Self-Test</th><th class="hide-sm">Warranty</th></tr></thead>
+        <tbody>
+          {drives.map((d) => (
+            <tr class="link" key={d.id} tabIndex={0} onClick={() => go(d)} onKeyDown={(e) => e.key === 'Enter' && go(d)}>
+              <td><DriveCell d={d} /></td>
+              {showHost && <td class="muted">{d.host_name}</td>}
+              <td><GradePill d={d} /></td>
+              <td class="right num">{temp(d.temp, unit)}</td>
+              <td class="right num">{age(d.power_on_hours)}</td>
+              <td class="right num">{bytes(d.capacity, 1)}</td>
+              <td class="hide-sm"><LastTest t={d.last_test} /></td>
+              <td class="hide-sm"><Warranty d={d} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function EventRow({ e }) {
+  return (
+    <div class="event-row">
+      <span class={`dot ${e.level}`} />
+      <div><strong>{e.title}</strong>{e.message && <p>{e.message}</p>}</div>
+      <time>{ago(e.ts)}</time>
+    </div>
+  );
+}
+
+export function Overview() {
+  const { can } = useApp();
+  const q = useLoad(() => api('api/overview'), [], { every: 60000, live: ['drives', 'tests', 'events', 'schedules'] });
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const o = q.data;
+  if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : null;
+  const c = o.counts;
+  const online = o.hosts.filter((h) => !h.offline && h.last_seen).length;
+  const attention = o.drives.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon')
+    .sort((a, b) => (b.grade === 'unhealthy') - (a.grade === 'unhealthy') || b.missing - a.missing);
+  const s = search.trim().toLowerCase();
+  const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : d.type === filter))
+    && (!s || [d.label, d.model, d.serial, d.device, d.host_name, d.location].some((x) => String(x || '').toLowerCase().includes(s))));
+  const types = ['hdd', 'ssd', 'nvme'].filter((t) => o.drives.some((d) => d.type === t));
+  const refresh = async () => {
+    try { for (const h of o.hosts.filter((x) => !x.disabled)) await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Asked every host for fresh readings', 'positive'); }
+    catch (e) { toast(e.message, 'negative'); }
+  };
+
+  return (
+    <>
+      <div class="title-row">
+        <div><h1>Drives</h1><p>{o.hosts.length} host{o.hosts.length === 1 ? '' : 's'}, {online} reporting{o.next_schedule ? ` · Next scheduled test ${dateTime(o.next_schedule.next_run)}` : ''}</p></div>
+        {can('operator') && <div class="actions"><button class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</button></div>}
+      </div>
+      <div class="strip" style={{ '--n': 5 }}>
+        <div><span>Drives</span><strong class={c.total ? '' : 'zero'}>{c.total}</strong>{c.missing ? <em>{c.missing} missing</em> : null}</div>
+        <div><span>Healthy</span><strong class={c.healthy ? 'healthy' : 'zero'}>{c.healthy}</strong></div>
+        <div><span>Replace Soon</span><strong class={c.replace_soon ? 'replace_soon' : 'zero'}>{c.replace_soon}</strong></div>
+        <div><span>Unhealthy</span><strong class={c.unhealthy ? 'unhealthy' : 'zero'}>{c.unhealthy}</strong></div>
+        <div><span>Self-Tests Running</span><strong class={c.running ? '' : 'zero'}>{c.running}</strong></div>
+      </div>
+
+      {attention.length > 0 && (
+        <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
+          <div class="panel-head"><div><h2>Needs Attention</h2><p>Back up these drives and plan replacements.</p></div></div>
+          <div class="attention">
+            {attention.map((d) => (
+              <a class="att-row" key={d.id} href={`#/d/${d.id}`}>
+                <GradePill d={d} />
+                <span><span class="t">{d.label || d.model} <span class="muted">on {d.host_name}</span></span><span class="s" style={{ display: 'block' }}>{d.missing ? 'Missing from its host since the last report.' : (d.reasons.find((r) => r.level === d.grade) || d.reasons[0])?.text}</span></span>
+                <Icon name="chevron" size={16} />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {o.hosts.some((h) => h.layout) && (
+        <>
+          <div class="section-row"><h2>Bays</h2></div>
+          <div class="enclosures">
+            {o.hosts.filter((h) => h.layout).map((h) => {
+              const mine = o.drives.filter((d) => d.host_id === h.id);
+              const bad = mine.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon').length;
+              return (
+                <a class="enclosure-card" key={h.id} href={`#/h/${h.id}`}>
+                  <div class="top"><strong>{h.name}</strong>{bad ? <span class="pill warning">{bad} need attention</span> : <span class="pill positive">All good</span>}</div>
+                  <Chassis layout={h.layout} drives={mine} size="small" title={h.layout.model || null} />
+                </a>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <div class="section-row">
+        <h2>All Drives</h2>
+        <div class="toolbar">
+          <input class="input" style={{ width: 220, height: 36 }} placeholder="Search Drives" aria-label="Search Drives" value={search} onInput={(e) => setSearch(e.currentTarget.value)} />
+          <Seg value={filter} onChange={setFilter} label="Show" options={[{ value: 'all', label: 'All' }, { value: 'attention', label: 'Needs Attention' }, ...types.map((t) => ({ value: t, label: { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' }[t] }))]} />
+        </div>
+      </div>
+      <div class="panel">
+        {!o.drives.length ? (
+          <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/agents"><Icon name="plus" size={16} />Add Agent</a> : null}>
+            {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'This server hasn’t found any drives yet. Add an agent on each machine with drives (one command to copy and paste), or give this server access to its drives.'}
+          </Empty>
+        ) : list.length ? <DriveTable drives={list} /> : <Empty icon="search" title="No Matches">No drives match this search.</Empty>}
+      </div>
+
+      {o.recent.length > 0 && (
+        <>
+          <div class="section-row"><h2>Recent Alerts</h2><a class="btn small" href="#/alerts">See All</a></div>
+          <div class="panel">{o.recent.map((e) => <EventRow key={e.id} e={e} />)}</div>
+        </>
+      )}
+    </>
+  );
+}

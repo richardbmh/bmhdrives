@@ -1,0 +1,9 @@
+# BmhDrives Agent as a Home Assistant app. The agent files are copies of bmhdrives/agent
+# (node tools/sync-collector.mjs keeps them the same).
+FROM node:22-alpine
+RUN apk add --no-cache smartmontools zfs util-linux tini
+WORKDIR /agent
+COPY agent/package.json agent/agent.js agent/collector.js ./
+ENV NODE_ENV=production
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "agent.js"]

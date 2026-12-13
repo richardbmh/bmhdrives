@@ -1,0 +1,93 @@
+// SQLite through Node's built-in driver: no setup, one file in the data folder.
+// One connection; a transaction holds every other query until it finishes.
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { config } from './config.js';
+import { SCHEMA, MIGRATIONS } from './schema.js';
+import { logger } from './log.js';
+
+const log = logger('db');
+export let db = null;
+
+export async function openDb(file = path.join(config.dataDir, 'bmhdrives.db')) {
+  const { DatabaseSync } = await import('node:sqlite');
+  const raw = new DatabaseSync(file);
+  raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  const norm = (p) => p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? Number(v) : v));
+  const q = {
+    async all(sql, p = []) { return raw.prepare(sql).all(...norm(p)); },
+    async get(sql, p = []) { return raw.prepare(sql).get(...norm(p)) || null; },
+    async run(sql, p = []) { const r = raw.prepare(sql).run(...norm(p)); return { changes: Number(r.changes) }; },
+    async exec(sql) { raw.exec(sql); },
+  };
+  let open = null;
+  const idle = async () => { while (open) await open; };
+  db = {
+    file,
+    async all(sql, p) { if (open) await idle(); return q.all(sql, p); },
+    async get(sql, p) { if (open) await idle(); return q.get(sql, p); },
+    async run(sql, p) { if (open) await idle(); return q.run(sql, p); },
+    async exec(sql) { if (open) await idle(); return q.exec(sql); },
+    async tx(fn) {
+      await idle();
+      let done; open = new Promise((r) => { done = r; });
+      try {
+        raw.exec('BEGIN');
+        try { const out = await fn(q); raw.exec('COMMIT'); return out; } catch (e) { raw.exec('ROLLBACK'); throw e; }
+      } finally { open = null; done(); }
+    },
+    async close() { raw.close(); },
+  };
+  await db.tx(async (t) => {
+    for (const s of SCHEMA) await t.exec(s);
+    await t.exec('CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at INTEGER)');
+    const done = new Set((await t.all('SELECT id FROM schema_migrations')).map((r) => r.id));
+    for (const [id, stmts] of MIGRATIONS) {
+      if (done.has(id)) continue;
+      for (const s of stmts) await t.exec(s);
+      await t.run('INSERT INTO schema_migrations(id, applied_at) VALUES(?, ?)', [id, Date.now()]);
+      log.info(`migration ${id} applied`);
+    }
+  });
+  log.info(`database ${file}`);
+  return db;
+}
+
+export const newId = (prefix = '') => prefix + crypto.randomBytes(9).toString('base64url');
+export const sha256 = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+export const parseJson = (s, fallback = null) => { if (s == null) return fallback; try { return JSON.parse(s); } catch { return fallback; } };
+
+// ---- settings (key/value JSON) ----------------------------------------------------------------
+const cache = new Map();
+export const settings = {
+  async get(key, fallback = null) {
+    if (cache.has(key)) return cache.get(key) ?? fallback;
+    const row = await db.get('SELECT value FROM settings WHERE key = ?', [key]);
+    const v = parseJson(row?.value, null);
+    cache.set(key, v);
+    return v ?? fallback;
+  },
+  async set(key, value) {
+    await db.run('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, JSON.stringify(value)]);
+    cache.set(key, value);
+  },
+};
+
+export const DEFAULT_PREFS = {
+  tempUnit: 'C',
+  tempLimitHdd: 55,
+  tempLimitSsd: 70,
+  maxAgeYears: 0,
+  nvmeWearPct: 90,
+  intervalMin: 15,        // how often hosts report (agents follow the server's value)
+  standby: false,         // leave sleeping drives asleep (skip them until they wake)
+  readingsDays: 730,      // attribute history kept
+  tempsDays: 365,         // temperature history kept
+  auditDays: 0,           // 0 keeps everything
+  offlineAfterMin: 0,     // 0 = three missed reports
+  warrantyWarnDays: 30,
+};
+
+export async function prefs() {
+  return { ...DEFAULT_PREFS, ...(await settings.get('prefs', {})) };
+}

@@ -1,0 +1,134 @@
+#!/bin/sh
+# Installs or updates the BmhDrives agent on macOS 12 or newer (Apple silicon and Intel).
+# In Terminal, as your normal user (it asks for your password once, for sudo):
+#   curl -fsSL http://SERVER:8097/agent/install-macos.sh | BMHDRIVES_URL=http://SERVER:8097 BMHDRIVES_ENROLL=bde_… sh
+# It installs smartmontools with Homebrew if missing, keeps a private copy of Node.js in
+# /usr/local/bmhdrives-agent/node (checked against its published checksum), and runs the agent at
+# startup as the launchd service com.bmhsmart.bmhdrives-agent.
+#
+# Note: macOS reads SMART data from internal drives. USB drives need a SAT-capable enclosure
+# and, on most Macs, a third-party driver; Apple's own NVMe SSDs report health but can't
+# run self-tests.
+set -eu
+
+DIR=/usr/local/bmhdrives-agent
+ENV_FILE=$DIR/agent.env
+LABEL=com.bmhsmart.bmhdrives-agent
+PLIST=/Library/LaunchDaemons/$LABEL.plist
+URL="${BMHDRIVES_URL:-}"
+KEY="${BMHDRIVES_KEY:-}"
+ENROLL="${BMHDRIVES_ENROLL:-}"
+NAME="${BMHDRIVES_NAME:-}"
+
+say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(uname -s)" = Darwin ] || die "This installer is for macOS. On Linux, use install.sh."
+[ "$(id -u)" != 0 ] || die "Run this as your normal user, not with sudo: it asks for your password when needed (Homebrew doesn't run as root)."
+
+if [ -z "$KEY" ] && [ -z "$ENROLL" ] && sudo test -f "$ENV_FILE"; then
+  # Keep the existing settings on an update.
+  old=$(sudo cat "$ENV_FILE")
+  [ -n "$URL" ] || URL=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_URL=//p')
+  KEY=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_KEY=//p')
+  ENROLL=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_ENROLL=//p')
+  [ -n "$NAME" ] || NAME=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_NAME=//p')
+fi
+URL=${URL%/}
+case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac
+case "$URL" in *[!A-Za-z0-9_.:/\[\]-]*) die "The address has characters that aren't allowed." ;; esac
+case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." ;; esac
+case "$KEY$ENROLL$NAME" in *[!A-Za-z0-9_.\ -]*) die "The key, token or name has characters that aren't allowed." ;; esac
+
+# ---- smartmontools ----
+SMARTCTL=""
+for p in /opt/homebrew/bin/smartctl /usr/local/bin/smartctl /usr/local/sbin/smartctl; do [ -x "$p" ] && SMARTCTL=$p && break; done
+if [ -z "$SMARTCTL" ]; then
+  BREW=""
+  for p in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$p" ] && BREW=$p && break; done
+  [ -n "$BREW" ] || die "Install Homebrew (https://brew.sh) or smartmontools (https://www.smartmontools.org), then run this again."
+  say "Installing smartmontools with Homebrew"
+  "$BREW" install smartmontools
+  for p in /opt/homebrew/bin/smartctl /usr/local/bin/smartctl /usr/local/sbin/smartctl; do [ -x "$p" ] && SMARTCTL=$p && break; done
+  [ -n "$SMARTCTL" ] || die "smartmontools didn't install."
+fi
+
+say "Your password is needed to install the agent as a system service"
+sudo -v
+sudo mkdir -p "$DIR/state"
+sudo chmod 700 "$DIR/state"
+
+# ---- Node.js 22 or newer ----
+NODE=""
+for p in /opt/homebrew/bin/node /usr/local/bin/node; do
+  if [ -x "$p" ] && [ "$("$p" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ]; then NODE=$p; break; fi
+done
+if [ -z "$NODE" ]; then
+  case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=x64 ;; *) die "Unknown Mac type $(uname -m)." ;; esac
+  say "Downloading Node.js 22 for the agent (kept in $DIR/node)"
+  base=https://nodejs.org/dist/latest-v22.x
+  sums=$(curl -fsSL "$base/SHASUMS256.txt")
+  file=$(printf '%s\n' "$sums" | awk '{print $2}' | grep "^node-v.*-darwin-$arch.tar.gz$" | head -n1)
+  [ -n "$file" ] || die "Couldn't find Node.js for darwin-$arch."
+  tmp=$(mktemp -d)
+  curl -fsSL "$base/$file" -o "$tmp/$file"
+  want=$(printf '%s\n' "$sums" | awk -v f="$file" '$2 == f {print $1}')
+  got=$(shasum -a 256 "$tmp/$file" | awk '{print $1}')
+  [ "$want" = "$got" ] || { rm -rf "$tmp"; die "The Node.js download didn't match its checksum."; }
+  sudo rm -rf "$DIR/node"
+  sudo mkdir -p "$DIR/node"
+  sudo tar -xzf "$tmp/$file" -C "$DIR/node" --strip-components=1
+  rm -rf "$tmp"
+  NODE="$DIR/node/bin/node"
+fi
+
+# ---- the agent ----
+say "Downloading the agent from $URL"
+tmp=$(mktemp -d)
+for f in agent.js collector.js package.json; do
+  curl -fsSL "$URL/agent/$f" -o "$tmp/$f" || { rm -rf "$tmp"; die "Couldn't download $f from $URL. Check the address and that BmhDrives is running."; }
+done
+sudo cp "$tmp/agent.js" "$tmp/collector.js" "$tmp/package.json" "$DIR/"
+rm -rf "$tmp"
+
+# Settings, readable by root only. run.sh loads them, so the key isn't in the world-readable plist.
+{
+  printf 'export BMHDRIVES_URL=%s\nexport BMHDRIVES_STATE=%s\nexport SMARTCTL=%s\n' "$URL" "$DIR/state" "$SMARTCTL"
+  [ -n "$KEY" ] && printf 'export BMHDRIVES_KEY=%s\n' "$KEY"
+  [ -n "$ENROLL" ] && printf 'export BMHDRIVES_ENROLL=%s\n' "$ENROLL"
+  [ -n "$NAME" ] && printf 'export BMHDRIVES_NAME=%s\n' "$NAME"
+  true
+} | sudo tee "$ENV_FILE" >/dev/null
+sudo chmod 600 "$ENV_FILE"
+printf '#!/bin/sh\n. %s/agent.env\nexec %s %s/agent.js\n' "$DIR" "$NODE" "$DIR" | sudo tee "$DIR/run.sh" >/dev/null
+sudo chmod 700 "$DIR/run.sh"
+sudo chown -R root:wheel "$DIR"
+
+sudo tee "$PLIST" >/dev/null <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>/bin/sh</string><string>$DIR/run.sh</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>StandardOutPath</key><string>/var/log/bmhdrives-agent.log</string>
+  <key>StandardErrorPath</key><string>/var/log/bmhdrives-agent.log</string>
+</dict>
+</plist>
+EOF
+sudo chown root:wheel "$PLIST"
+sudo chmod 644 "$PLIST"
+sudo launchctl bootout system "$PLIST" 2>/dev/null || true
+sudo launchctl bootstrap system "$PLIST"
+sleep 3
+if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then
+  say "Done. The BmhDrives agent is running; this Mac shows up in BmhDrives within a minute."
+  echo "    Log: sudo tail -f /var/log/bmhdrives-agent.log"
+  echo "    Remove: sudo launchctl bootout system $PLIST && sudo rm -rf $PLIST $DIR"
+else
+  sudo tail -n 20 /var/log/bmhdrives-agent.log 2>/dev/null || true
+  die "The agent didn't start. The log is above."
+fi

@@ -1,0 +1,22 @@
+# BmhDrives without Home Assistant. Start with: docker compose up -d
+# Then open http://THIS-MACHINE:8097. The first-run setup code is in: docker compose logs bmhdrives
+services:
+  bmhdrives:
+    build: ./bmhdrives
+    image: bmhdrives:latest
+    container_name: bmhdrives
+    restart: unless-stopped
+    # Reads this machine's drives directly (no agent needed here). Raw drive access needs privileged
+    # mode; remove these three lines and set LOCAL_DRIVES=off if only agents should report.
+    privileged: true
+    volumes:
+      - ./data:/data
+      - /dev:/dev:ro
+      - /run/udev:/run/udev:ro
+    ports:
+      - "8097:8097"
+    environment:
+      TZ: ${TZ:-UTC}
+      # LOCAL_DRIVES: "off"
+      # EXTRA_DEVICES: "/dev/sda:megaraid,0; /dev/sda:megaraid,1"
+      # TRUST_PROXY: "1"        # behind a reverse proxy that sets X-Forwarded-For

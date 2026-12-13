@@ -1,0 +1,11 @@
+{
+  "name": "bmhdrives-agent",
+  "version": "0.2.0",
+  "description": "Reads this machine's drives with smartctl and reports them to BmhDrives.",
+  "type": "module",
+  "main": "agent.js",
+  "bin": { "bmhdrives-agent": "agent.js" },
+  "engines": { "node": ">=22" },
+  "license": "MIT",
+  "private": true
+}

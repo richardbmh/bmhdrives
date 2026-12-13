@@ -1,0 +1,165 @@
+// Hosts: this server and every machine running the BmhDrives agent. Adding one gives a key and
+// copy-and-paste setup for Docker, Linux and Proxmox, TrueNAS, Unraid, Windows and Home Assistant.
+import { useState } from 'preact/hooks';
+import { api } from '../api.js';
+import { Icon, hostIcon } from '../icons.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, Copy, age } from '../ui.jsx';
+import { DriveTable } from './overview.jsx';
+import { HostBays } from '../bays.jsx';
+
+function HostStatus({ h }) {
+  if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
+  if (!h.last_seen) return <Pill tone="warning" icon="clock">Waiting For Agent</Pill>;
+  if (h.offline) return <Pill tone="negative" icon="alert">Not Reporting</Pill>;
+  if (h.error) return <Pill tone="warning" icon="alert">Problem</Pill>;
+  return <Pill tone="positive" icon="check">Reporting</Pill>;
+}
+
+export function Hosts() {
+  const { can } = useApp();
+  const q = useLoad(() => api('api/hosts'), [], { every: 30000, live: ['drives'] });
+  const hosts = q.data?.hosts || [];
+  const go = (h) => { location.hash = `#/h/${h.id}`; };
+  return (
+    <>
+      <div class="title-row">
+        <div><h1>Hosts</h1><p>This server reads its own drives. Other machines run the BmhDrives agent and report here.</p></div>
+        {can('admin') && <div class="actions"><a class="btn primary" href="#/agents"><Icon name="plus" size={16} />Add Agent</a></div>}
+      </div>
+      <div class="panel">
+        {q.data && !hosts.length ? <Empty icon="server" title="No Hosts">Add an agent to start.</Empty> : (
+          <div class="table-wrap">
+            <table class="rows">
+              <thead><tr><th>Host</th><th>Status</th><th class="right">Drives</th><th>Health</th><th class="hide-sm">Last Report</th><th class="hide-sm">Agent</th></tr></thead>
+              <tbody>
+                {hosts.map((h) => (
+                  <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
+                    <td><span class="drive-cell"><span class="drive-ico"><Icon name={hostIcon(h.platform)} size={18} /></span><span><span class="main">{h.name}{h.local ? <span class="faint"> (This Server)</span> : ''}</span><span class="sub">{[PLATFORM[h.platform] || h.platform, h.os, h.hostname !== h.name && h.hostname].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                    <td><HostStatus h={h} /></td>
+                    <td class="right num">{h.drive_count}</td>
+                    <td>{h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : h.drive_count ? <Pill tone="positive" icon="check">All Healthy</Pill> : <span class="faint">—</span>}</td>
+                    <td class="hide-sm muted">{h.last_report ? ago(h.last_report) : 'Never'}</td>
+                    <td class="hide-sm muted">{h.local ? 'Built In' : h.agent_version ? `v${h.agent_version}` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ---- one host -------------------------------------------------------------------------------------------
+export function Host({ id }) {
+  const { can } = useApp();
+  const q = useLoad(() => api(`api/hosts/${id}`), [id], { every: 30000, live: ['drives'] });
+  if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Host</strong><span>{q.error}</span><a class="btn" href="#/hosts">Back To Hosts</a></div>;
+  if (!q.data) return null;
+  const { host: h, drives } = q.data;
+  const sys = h.system || {};
+  const st = h.storage || {};
+  const live = drives.filter((d) => !d.archived);
+  const refresh = async () => { try { await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Asked for fresh readings'); } catch (e) { toast(e.message, 'negative'); } };
+  return (
+    <>
+      <a class="back" href="#/hosts"><Icon name="back" size={16} />Hosts</a>
+      <div class="title-row">
+        <div class="hero">
+          <span class="hero-ico"><Icon name={hostIcon(h.platform)} /></span>
+          <div><h1>{h.name} <HostStatus h={h} /></h1><p>{[PLATFORM[h.platform] || h.platform, h.os, sys.cpu, sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
+        </div>
+        {can('operator') && !h.disabled && <div class="actions"><button class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</button></div>}
+      </div>
+      {h.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{h.error}</span></div>}
+      {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. To set it up, use the command on Add Agent.</div>}
+      <div class="strip" style={{ '--n': 4 }}>
+        <div><span>Drives</span><strong>{live.length}</strong></div>
+        <div><span>Last Report</span><strong style={{ fontSize: 18 }}>{h.last_report ? ago(h.last_report) : 'Never'}</strong></div>
+        <div><span>Reports Every</span><strong>{h.interval}<small>min</small></strong></div>
+        <div><span>Up For</span><strong style={{ fontSize: 18 }}>{sys.uptime_s ? age(sys.uptime_s / 3600) : '—'}</strong></div>
+      </div>
+      <HostBays host={h} drives={drives} onChange={q.reload} />
+      <div class="section-row"><h2>Drives</h2></div>
+      <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see any drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : 'Nothing reported yet.'}</Empty>}</div>
+      <Storage st={st} />
+      {can('admin') && <HostSettings h={h} onChange={q.reload} />}
+    </>
+  );
+}
+
+function Storage({ st }) {
+  const pools = [...(st.pools || []), ...(st.arrays || []).map((a) => ({ ...a, kind: a.level ? a.level.toUpperCase() : 'RAID', members: a.members.map((m) => ({ path: m, state: '' })) }))];
+  const vols = st.volumes || [];
+  if (!pools.length && !vols.length) return null;
+  return (
+    <div class="grid two" style={{ marginTop: 'var(--gap)' }}>
+      {pools.length > 0 && <div class="panel">
+        <div class="panel-head"><h2>Pools And Arrays</h2></div>
+        {pools.map((p) => (
+          <div class="usage" key={p.name}>
+            <span><span class="main">{p.name} <span class="faint">{p.kind}</span></span><span class="sub muted" style={{ display: 'block', fontSize: 13 }}>{p.members?.map((m) => m.path.replace('/dev/disk/by-id/', '')).join(', ')}{p.progress ? ` · rebuilding ${p.progress}%` : ''}{p.scan ? ` · ${p.scan}` : ''}</span></span>
+            {p.size ? <Bar value={p.used || 0} max={p.size} color={p.used / p.size > 0.9 ? 'var(--negative)' : 'var(--accent)'} /> : <span />}
+            <span class="right"><Pill tone={/online|healthy|active|clean/.test(p.health || p.state) ? 'positive' : 'negative'}>{(p.health || p.state || '').toUpperCase()}</Pill></span>
+          </div>
+        ))}
+      </div>}
+      {vols.length > 0 && <div class="panel">
+        <div class="panel-head"><h2>Volumes</h2></div>
+        {vols.filter((v) => v.size).map((v) => (
+          <div class="usage" key={v.name + v.device}>
+            <span><span class="main">{v.label || v.name}</span><span class="muted" style={{ display: 'block', fontSize: 13 }}>{[v.fs, v.device].filter(Boolean).join(' · ')}</span></span>
+            <Bar value={v.used || 0} max={v.size} color={v.used / v.size > 0.9 ? 'var(--negative)' : v.used / v.size > 0.8 ? 'var(--warning)' : 'var(--accent)'} />
+            <span class="right num muted">{fmt((v.used / v.size) * 100)}% of {bytes(v.size, 0)}</span>
+          </div>
+        ))}
+      </div>}
+    </div>
+  );
+}
+
+function HostSettings({ h, onChange }) {
+  const o = h.options || {};
+  const [f, setF] = useState({ name: h.name, interval_min: o.interval_min, standby: o.standby, storage: o.storage !== false, extra: (o.extra || []).map((x) => `${x.name}${x.type ? `:${x.type}` : ''}`).join('\n'), exclude: (o.exclude || []).join('\n') });
+  const [key, setKey] = useState(null);
+  const set = (k) => (v) => setF({ ...f, [k]: v });
+  const save = async () => {
+    const extra = f.extra.split(/[\n;]|,(?=\s*\/)/).map((s) => s.trim()).filter(Boolean).map((s) => { const i = s.indexOf(':'); return i > 0 ? { name: s.slice(0, i), type: s.slice(i + 1) } : { name: s }; });
+    const exclude = f.exclude.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
+    try { await api(`api/hosts/${h.id}`, { method: 'PUT', body: { name: f.name, options: { interval_min: f.interval_min, standby: f.standby, storage: f.storage, extra, exclude } } }); toast('Host saved', 'positive'); onChange(); }
+    catch (e) { toast(e.message, 'negative'); }
+  };
+  const toggle = async () => { try { await api(`api/hosts/${h.id}`, { method: 'PUT', body: { disabled: !h.disabled } }); onChange(); } catch (e) { toast(e.message, 'negative'); } };
+  const newKey = async () => {
+    if (!confirmAsk('Make a new agent key? The current key stops working at once; update the agent with the new one.')) return;
+    try { setKey((await api(`api/hosts/${h.id}/key`, { method: 'POST' })).key); } catch (e) { toast(e.message, 'negative'); }
+  };
+  const del = async () => {
+    if (!confirmAsk(`Delete ${h.name}, its drives and all their history? This can’t be undone. Remove the agent from the machine too.`)) return;
+    try { await api(`api/hosts/${h.id}`, { method: 'DELETE' }); toast('Host deleted'); location.hash = '#/hosts'; } catch (e) { toast(e.message, 'negative'); }
+  };
+  return (
+    <div style={{ marginTop: 30 }}>
+      <Section title="Host Settings" desc="How this host is read.">
+        <div class="form-grid">
+          <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} />}</Field>
+          <Field label="Report Every" help="Empty uses the default from Settings">{(id) => <Num id={id} value={f.interval_min} onInput={set('interval_min')} unit="min" />}</Field>
+        </div>
+        <SwitchRow title="Leave Sleeping Drives Asleep" desc="Skip drives that are spun down instead of waking them. Their last readings stay." checked={f.standby ?? false} onChange={set('standby')} />
+        <SwitchRow title="Pools, RAID And Volumes" desc="Also report ZFS pools, Linux RAID and how full each volume is." checked={f.storage} onChange={set('storage')} />
+        <Field label="Extra Drives" help="One per line, for drives the scan can’t find (behind a RAID card): /dev/sda:megaraid,0">{(id) => <textarea id={id} class="input mono" value={f.extra} onInput={(e) => set('extra')(e.currentTarget.value)} />}</Field>
+        <Field label="Skip These Drives" help="One device per line, such as /dev/sdz">{(id) => <textarea id={id} class="input mono" value={f.exclude} onInput={(e) => set('exclude')(e.currentTarget.value)} />}</Field>
+        <button class="btn primary" style={{ justifySelf: 'start' }} onClick={save}>Save Settings</button>
+      </Section>
+      <Section title={h.local ? 'This Server' : 'Agent'} desc={h.local ? 'Turn off if this server can’t or shouldn’t read its own drives.' : `Key starts ${h.key_prefix}…`}>
+        {key && <><div class="notice warning">Copy the new key now. It’s shown only once.</div><div class="toolbar"><span class="secret" style={{ flex: 1 }}>{key}</span><Copy text={key} /></div></>}
+        <div class="toolbar">
+          {!h.local && <button class="btn" onClick={newKey}><Icon name="key" size={16} />New Agent Key</button>}
+          <button class="btn" onClick={toggle}>{h.disabled ? 'Turn On' : 'Turn Off'}</button>
+          {!h.local && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete Host</button>}
+        </div>
+      </Section>
+    </div>
+  );
+}

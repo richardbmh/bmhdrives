@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.2.0
+
+- **Add Agent** page: choose Linux, macOS, Windows, Docker, TrueNAS, Unraid or Home Assistant, copy one command, paste it on the machine, and watch it appear with its drives.
+- Setup token: agents add themselves and get their own key. Running the command again on the same machine reconnects it to the same host.
+- macOS agent (LaunchDaemon, smartmontools from Homebrew).
+- **Bays**: draw each machine's bays and M.2 slots as they look, place the drives, and see each bay lit by its drive's health. Presets for desktop NAS, rack servers and PCs.
+- Alerts about a drive say which bay it's in; the Home Assistant Health sensor has a `bay` attribute.
+- Fixed: a self-test could stay "running" after the drive finished it, which blocked the next test on that drive.
+- Fixed: extra drives with a comma in them (`/dev/sda:megaraid,0`) were split in two.
+- macOS shows the startup disk and other disks instead of the system's internal volumes.
+
+## 0.1.0
+
+- First release.
+- Reads this machine's drives without an agent; agents for Linux, Proxmox, TrueNAS, Unraid, Windows, Docker and Home Assistant.
+- Healthy, Replace Soon and Unhealthy grades with the reasons for each, attribute history and temperature charts.
+- Short and long self-tests started from BmhDrives or Home Assistant, and schedules (daily, weekly, monthly) for chosen drives.
+- Warranty, purchase details, location and notes for each drive.
+- Alerts to Home Assistant, email, Discord, Telegram and webhooks.
+- Pools, RAID arrays and volume usage for each host.

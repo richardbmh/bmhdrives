@@ -1,0 +1,66 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to BmhDrives",
+        "description": "Enter BmhDrives' address and an API key. Create the key in BmhDrives under Settings → API Keys, with Read And Run Tests access.",
+        "data": {
+          "url": "Address",
+          "api_key": "API key",
+          "verify_ssl": "Check the HTTPS certificate"
+        },
+        "data_description": {
+          "url": "Such as http://192.168.1.10:8097",
+          "verify_ssl": "Turn off only for a server with a self-signed certificate."
+        }
+      },
+      "hassio_confirm": {
+        "title": "BmhDrives",
+        "description": "Add BmhDrives? Each drive becomes a device with its health, temperature and self-test buttons, and each self-test schedule becomes a switch."
+      },
+      "reauth_confirm": {
+        "title": "New API key for BmhDrives",
+        "description": "BmhDrives refused the API key. Create a new one in BmhDrives under Settings → API Keys, with Read And Run Tests access.",
+        "data": { "api_key": "API key" }
+      }
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach BmhDrives at this address.",
+      "invalid_auth": "BmhDrives refused this API key."
+    },
+    "abort": {
+      "already_configured": "BmhDrives is already set up.",
+      "reauth_successful": "The new API key works."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "health": {
+        "name": "Health",
+        "state": { "healthy": "Healthy", "replace_soon": "Replace Soon", "unhealthy": "Unhealthy" }
+      },
+      "temperature": { "name": "Temperature" },
+      "power_on": { "name": "Powered on" },
+      "life_used": { "name": "Life used" },
+      "data_written": { "name": "Data written" },
+      "last_test": {
+        "name": "Last self-test",
+        "state": { "passed": "Passed", "failed": "Failed", "aborted": "Stopped", "never": "Never run" }
+      },
+      "last_test_time": { "name": "Last self-test finished" },
+      "test_progress": { "name": "Self-test progress" },
+      "host_drives": { "name": "Drives" },
+      "drives_total": { "name": "Drives" },
+      "drives_attention": { "name": "Drives needing attention" }
+    },
+    "binary_sensor": {
+      "problem": { "name": "Problem" },
+      "reporting": { "name": "Reporting" }
+    },
+    "button": {
+      "short_test": { "name": "Run short self-test" },
+      "long_test": { "name": "Run long self-test" },
+      "abort_test": { "name": "Stop self-test" }
+    }
+  }
+}

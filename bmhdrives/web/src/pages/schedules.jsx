@@ -1,0 +1,137 @@
+// Self-test schedules. Each one also appears in Home Assistant as a switch.
+import { useState } from 'preact/hooks';
+import { api } from '../api.js';
+import { Icon } from '../icons.jsx';
+import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, dateTime, ago } from '../ui.jsx';
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
+
+export function describe(s) {
+  const at = `at ${s.time}`;
+  if (s.frequency === 'daily') return `Every day ${at}`;
+  if (s.frequency === 'weekly') return `Every ${DAYS[s.weekday]} ${at}`;
+  if (s.monthday != null) return `Monthly on the ${ord(s.monthday)} ${at}`;
+  return `First ${DAYS[s.weekday]} of every month ${at}`;
+}
+
+function targetText(t, hosts) {
+  if (t.all) return 'All drives';
+  const parts = [];
+  if (t.hosts?.length) parts.push(t.hosts.map((id) => hosts.find((h) => h.id === id)?.name || 'Removed host').join(', '));
+  if (t.types?.length) parts.push(t.types.map((x) => ({ hdd: 'all HDDs', ssd: 'all SSDs', nvme: 'all NVMe' }[x])).join(', '));
+  if (t.drives?.length) parts.push(`${t.drives.length} chosen drive${t.drives.length === 1 ? '' : 's'}`);
+  return parts.join(' + ');
+}
+
+export function Schedules() {
+  const { can } = useApp();
+  const q = useLoad(() => Promise.all([api('api/schedules'), api('api/hosts'), api('api/drives')]), [], { live: ['schedules', 'tests'] });
+  const [edit, setEdit] = useState(null);
+  if (!q.data) return null;
+  const [{ schedules }, { hosts }, { drives }] = q.data;
+  const toggle = async (s) => {
+    try { await api(`api/schedules/${s.id}`, { method: 'PUT', body: { enabled: !s.enabled } }); q.reload(); } catch (e) { toast(e.message, 'negative'); }
+  };
+  const runNow = async (s) => {
+    if (!confirmAsk(`Start “${s.name}” now? It runs a ${s.kind} self-test on ${targetText(s.targets, hosts).toLowerCase()}.`)) return;
+    try { const r = await api(`api/schedules/${s.id}/run`, { method: 'POST' }); toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.skipped.length ? `, ${r.skipped.length} skipped (busy or missing)` : ''}`, 'positive'); q.reload(); }
+    catch (e) { toast(e.message, 'negative'); }
+  };
+  return (
+    <>
+      <div class="title-row">
+        <div><h1>Schedules</h1><p>Regular self-tests catch failing drives early. Each schedule is also a switch in Home Assistant.</p></div>
+        {can('operator') && <div class="actions"><button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Schedule</button></div>}
+      </div>
+      <div class="panel">
+        {!schedules.length ? (
+          <Empty icon="calendar" title="No Schedules" action={can('operator') ? <button class="btn primary small" onClick={() => addStarter(q.reload)}><Icon name="plus" size={16} />Add The Usual Two</button> : null}>
+            A short test every week and a long test every month suits most drives.
+          </Empty>
+        ) : (
+          <div class="table-wrap">
+            <table class="rows">
+              <thead><tr><th>Schedule</th><th>Drives</th><th>Next Run</th><th class="hide-sm">Last Run</th><th class="right">On</th></tr></thead>
+              <tbody>
+                {schedules.map((s) => (
+                  <tr key={s.id} class={can('operator') ? 'link' : ''} onClick={(e) => { if (can('operator') && !e.target.closest('button')) setEdit(s); }}>
+                    <td><span class="main">{s.name} <Pill tone={s.kind === 'long' ? 'violet' : 'info'}>{s.kind === 'long' ? 'Long' : 'Short'}</Pill></span><span class="sub">{describe(s)}</span></td>
+                    <td class="muted wrap">{targetText(s.targets, hosts)}</td>
+                    <td class="muted">{s.enabled && s.next_run ? dateTime(s.next_run) : 'Off'}</td>
+                    <td class="muted hide-sm">{s.last_run ? ago(s.last_run) : 'Never'}</td>
+                    <td class="right row-actions">
+                      {can('operator') && <button class="btn small quiet" onClick={() => runNow(s)} title="Run Now"><Icon name="play" size={15} />Run Now</button>}
+                      {can('operator') ? <Toggle checked={s.enabled} onChange={() => toggle(s)} label={`${s.name} On`} /> : <Pill>{s.enabled ? 'On' : 'Off'}</Pill>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {edit && <EditSchedule s={edit === 'new' ? null : edit} hosts={hosts} drives={drives} onClose={() => setEdit(null)} onSaved={q.reload} />}
+    </>
+  );
+}
+
+async function addStarter(done) {
+  try {
+    await api('api/schedules', { method: 'POST', body: { name: 'Weekly Short Test', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', targets: { all: true } } });
+    await api('api/schedules', { method: 'POST', body: { name: 'Monthly Long Test', kind: 'long', frequency: 'monthly', weekday: 6, time: '01:00', targets: { all: true } } });
+    toast('Added a weekly short test and a monthly long test', 'positive');
+  } catch (e) { toast(e.message, 'negative'); }
+  done();
+}
+
+function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
+  const [f, setF] = useState(s ? { ...s, monthMode: s.monthday != null ? 'date' : 'first' } : { name: '', kind: 'short', frequency: 'weekly', weekday: 0, monthday: 1, monthMode: 'first', time: '03:00', targets: { all: true }, enabled: true });
+  const [err, setErr] = useState('');
+  const set = (k) => (v) => setF({ ...f, [k]: v });
+  const t = f.targets;
+  const pick = (k, id) => {
+    const cur = new Set(t[k] || []);
+    cur.has(id) ? cur.delete(id) : cur.add(id);
+    setF({ ...f, targets: { hosts: [], drives: [], types: [], ...t, all: false, [k]: [...cur] } });
+  };
+  const save = async () => {
+    const body = { ...f, weekday: Number(f.weekday), monthday: f.frequency === 'monthly' && f.monthMode === 'date' ? Number(f.monthday) : null };
+    try { await api(s ? `api/schedules/${s.id}` : 'api/schedules', { method: s ? 'PUT' : 'POST', body }); toast('Schedule saved', 'positive'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
+  };
+  const del = async () => {
+    if (!confirmAsk(`Delete “${s.name}”? Tests it already started keep running.`)) return;
+    try { await api(`api/schedules/${s.id}`, { method: 'DELETE' }); toast('Schedule deleted'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
+  };
+  return (
+    <Modal title={s ? 'Edit Schedule' : 'Add Schedule'} onClose={onClose} foot={<>
+      {s && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete</button>}
+      <span class="grow">{err && <span class="error-text">{err}</span>}</span>
+      <button class="btn" onClick={onClose}>Cancel</button><button class="btn primary" onClick={save}>{s ? 'Save Changes' : 'Add Schedule'}</button>
+    </>}>
+      <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} placeholder={`${f.kind === 'long' ? 'Long' : 'Short'} test, ${f.frequency}`} />}</Field>
+      <div class="field"><span class="label">Test</span><Seg value={f.kind} onChange={set('kind')} label="Test" options={[{ value: 'short', label: 'Short (about 2 min)' }, { value: 'long', label: 'Long (hours)' }]} /></div>
+      <div class="field"><span class="label">How Often</span><Seg value={f.frequency} onChange={set('frequency')} label="How Often" options={[{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }]} /></div>
+      <div class="form-grid">
+        {f.frequency === 'monthly' && <Field label="Day Of The Month">{(id) => <Select id={id} value={f.monthMode} onChange={set('monthMode')} options={[{ value: 'first', label: 'First weekday of the month' }, { value: 'date', label: 'A date' }]} />}</Field>}
+        {f.frequency === 'monthly' && f.monthMode === 'date' && <Field label="Date">{(id) => <Select id={id} value={String(f.monthday ?? 1)} onChange={set('monthday')} options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: ord(i + 1) }))} />}</Field>}
+        {(f.frequency === 'weekly' || (f.frequency === 'monthly' && f.monthMode === 'first')) && <Field label={f.frequency === 'weekly' ? 'Day' : 'Weekday'}>{(id) => <Select id={id} value={String(f.weekday ?? 0)} onChange={set('weekday')} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />}</Field>}
+        <Field label="Time" help="This server’s local time">{(id) => <input id={id} class="input" type="time" value={f.time} onInput={(e) => set('time')(e.currentTarget.value)} />}</Field>
+      </div>
+      <div class="field"><span class="label">Drives</span>
+        <Seg value={t.all ? 'all' : 'some'} onChange={(v) => setF({ ...f, targets: v === 'all' ? { all: true } : { all: false, hosts: [], drives: [], types: [] } })} label="Drives" options={[{ value: 'all', label: 'All Drives' }, { value: 'some', label: 'Choose' }]} />
+      </div>
+      {!t.all && (
+        <div class="grid two">
+          <div class="check-list"><strong>Hosts And Kinds</strong>
+            {hosts.map((h) => <label key={h.id}><input type="checkbox" checked={t.hosts?.includes(h.id)} onChange={() => pick('hosts', h.id)} />Everything on {h.name}</label>)}
+            {['hdd', 'ssd', 'nvme'].map((k) => <label key={k}><input type="checkbox" checked={t.types?.includes(k)} onChange={() => pick('types', k)} />All {{ hdd: 'hard drives', ssd: 'SSDs', nvme: 'NVMe drives' }[k]}</label>)}
+          </div>
+          <div class="check-list"><strong>Single Drives</strong>
+            {drives.map((d) => <label key={d.id}><input type="checkbox" checked={t.drives?.includes(d.id)} onChange={() => pick('drives', d.id)} />{d.name} <span class="faint">· {d.host_name}</span></label>)}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}

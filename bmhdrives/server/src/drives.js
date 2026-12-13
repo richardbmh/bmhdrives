@@ -1,0 +1,222 @@
+// Reports in, drives out: identifies each drive, grades it, keeps its history, follows its
+// self-tests and raises events when something changes.
+import { db, newId, parseJson, prefs } from './db.js';
+import { testLogSignature, assess, identity, driveKey, GRADES } from './health.js';
+import { emit, bus, driveName, GRADE_LABEL } from './events.js';
+import { logger } from './log.js';
+
+const log = logger('drives');
+const DAY = 86400000;
+const KIND_LABEL = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline', other: '' };
+
+export function publicDrive(d, host) {
+  if (!d) return null;
+  return {
+    ...d,
+    reasons: parseJson(d.reasons, []), last_test: parseJson(d.last_test, null), ignored: parseJson(d.ignored, []),
+    missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running),
+    smart_passed: d.smart_passed == null ? null : Boolean(d.smart_passed),
+    name: driveName(d),
+    host_name: host?.name ?? d.host_name ?? null,
+    warranty_until: d.warranty_until || warrantyEnd(d),
+  };
+}
+
+export function warrantyEnd(d) {
+  if (!d.purchased_on || !d.warranty_months) return null;
+  const [y, m, day] = d.purchased_on.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + Number(d.warranty_months), day));
+  return t.toISOString().slice(0, 10);
+}
+
+async function baselineFor(driveId) {
+  const old = await db.get('SELECT attrs FROM readings WHERE drive_id = ? AND ts <= ? ORDER BY ts DESC LIMIT 1', [driveId, Date.now() - 30 * DAY])
+    || await db.get('SELECT attrs FROM readings WHERE drive_id = ? ORDER BY ts ASC LIMIT 1', [driveId]);
+  return parseJson(old?.attrs, {});
+}
+
+// Attributes that change on every read (temperature, hours, data counters) don't make a history row by themselves.
+const NOISY = new Set(['9', '12', '190', '194', '231', '233', '241', '242', '243', '173', '177', '202', 'temperature', 'power_on_hours', 'power_cycles',
+  'data_units_read', 'data_units_written', 'host_reads', 'host_writes', 'controller_busy_time', 'unsafe_shutdowns', 'warning_temp_time', 'critical_comp_time',
+  'read_errors_corrected_by_eccfast', 'write_errors_corrected_by_eccfast', 'read_total_errors_corrected', 'write_total_errors_corrected',
+  'read_correction_algorithm_invocations', 'write_correction_algorithm_invocations', 'read_errors_corrected_by_eccdelayed', 'write_errors_corrected_by_eccdelayed']);
+const meaningful = (attrs) => Object.fromEntries(Object.entries(attrs || {}).filter(([k]) => !NOISY.has(k)));
+
+export async function ingestReport(host, report) {
+  const now = Date.now();
+  const p = await prefs();
+  const rules = { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct };
+  const seen = new Set();
+  let anyRunning = false;
+
+  for (const entry of report.drives || []) {
+    const dev = entry.device || {};
+    if (!entry.smart) {
+      // Asleep or unreadable: keep the last known data, note why.
+      const d = await db.get('SELECT * FROM drives WHERE host_id = ? AND device = ? AND archived = 0', [host.id, dev.name]);
+      if (d) {
+        seen.add(d.id);
+        await db.run('UPDATE drives SET asleep = ?, error = ?, missing = 0, last_seen = ? WHERE id = ?', [entry.asleep ? 1 : 0, entry.asleep ? null : String(entry.error || '').slice(0, 500), now, d.id]);
+      }
+      continue;
+    }
+    const id = identity(entry.smart);
+    const dkey = driveKey(id) || `dev:${dev.name}`;
+    let d = await db.get('SELECT * FROM drives WHERE host_id = ? AND dkey = ?', [host.id, dkey]);
+    const isNew = !d;
+    if (isNew) {
+      d = { id: newId('d_'), host_id: host.id, dkey, grade: null, first_seen: now };
+      await db.run('INSERT INTO drives(id, host_id, dkey, first_seen, last_seen) VALUES(?,?,?,?,?)', [d.id, host.id, dkey, now, now]);
+    }
+    seen.add(d.id);
+    const r = assess(entry.smart, { rules, baseline: isNew ? {} : await baselineFor(d.id), ignored: parseJson(d.ignored, []) });
+    const m = r.metrics;
+    const gradeChanged = d.grade !== r.grade;
+    await db.run(`UPDATE drives SET device = ?, dev_type = ?, protocol = ?, type = ?, model = ?, family = ?, vendor = ?, serial = ?, wwn = ?, firmware = ?,
+      capacity = ?, rpm = ?, form_factor = ?, interface = ?, grade = ?, grade_since = ?, reasons = ?, smart_passed = ?, temp = ?,
+      temp_max = MAX(COALESCE(temp_max, -999), COALESCE(?, -999)), power_on_hours = ?, power_cycles = ?, bytes_read = ?, bytes_written = ?,
+      wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, last_seen = ?, missing = 0, asleep = 0, error = NULL WHERE id = ?`, [
+      dev.name, dev.type, id.protocol, id.type, id.model, id.family, id.vendor, id.serial, id.wwn, id.firmware,
+      id.capacity, id.rpm, id.form_factor, id.interface, r.grade, gradeChanged ? now : d.grade_since ?? now, JSON.stringify(r.reasons), r.smart_passed,
+      m.temp, m.temp, m.power_on_hours, m.power_cycles, m.bytes_read, m.bytes_written, m.wear_pct, m.spare_pct,
+      r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, now, d.id,
+    ]);
+    if (r.tests.running) anyRunning = true;
+    await db.run('INSERT INTO drive_raw(drive_id, ts, json) VALUES(?,?,?) ON CONFLICT(drive_id) DO UPDATE SET ts = excluded.ts, json = excluded.json', [d.id, now, JSON.stringify(entry.smart)]);
+    if (m.temp != null) await db.run('INSERT OR REPLACE INTO temps(drive_id, ts, temp) VALUES(?,?,?)', [d.id, now, m.temp]);
+
+    // History row: when a health-relevant value or the grade changed, otherwise once a day.
+    const attrs = Object.fromEntries(r.attributes.map((a) => [a.id, a.raw]));
+    const last = await db.get('SELECT ts, grade, attrs FROM readings WHERE drive_id = ? ORDER BY ts DESC LIMIT 1', [d.id]);
+    if (!last || last.grade !== r.grade || now - last.ts > DAY - 60000 || JSON.stringify(meaningful(parseJson(last.attrs, {}))) !== JSON.stringify(meaningful(attrs))) {
+      await db.run('INSERT OR REPLACE INTO readings(drive_id, ts, grade, power_on_hours, attrs) VALUES(?,?,?,?,?)', [d.id, now, r.grade, m.power_on_hours, JSON.stringify(attrs)]);
+    }
+
+    const fresh = { ...d, model: id.model, device: dev.name, host_id: host.id };
+    if (isNew) await emit('drive_new', { drive: fresh, host, title: `New drive on ${host.name}: ${driveName(fresh)}`, message: [id.model, id.serial && `serial ${id.serial}`, `graded ${GRADE_LABEL[r.grade]}`].filter(Boolean).join(', ') });
+    else if (gradeChanged && d.grade) {
+      const worse = GRADES.indexOf(r.grade) > GRADES.indexOf(d.grade);
+      const level = r.grade === 'unhealthy' ? 'critical' : r.grade === 'replace_soon' ? 'warning' : 'positive';
+      await emit(worse ? 'grade_worse' : 'grade_better', {
+        level, drive: fresh, host,
+        title: worse ? `${driveName(fresh)} on ${host.name}: ${GRADE_LABEL[r.grade]}` : `${driveName(fresh)} on ${host.name} is ${GRADE_LABEL[r.grade]} again`,
+        message: r.reasons.filter((x) => x.level !== 'healthy').map((x) => x.text).join('\n') || 'No problems found.',
+      });
+    }
+    if (await followTests({ ...fresh, power_on_hours: m.power_on_hours }, host, r.tests, isNew)) anyRunning = true;
+  }
+
+  // Drives that weren't in a full report are gone (pulled, dead or renamed). Not when the scan failed.
+  if ((report.drives || []).length || report.scan_ok) {
+    const gone = await db.all('SELECT * FROM drives WHERE host_id = ? AND missing = 0 AND archived = 0', [host.id]);
+    for (const d of gone) {
+      if (seen.has(d.id)) continue;
+      await db.run('UPDATE drives SET missing = 1, test_running = 0 WHERE id = ?', [d.id]);
+      await emit('drive_missing', { level: 'warning', drive: d, host, title: `${driveName(d)} is missing from ${host.name}`, message: 'It wasn’t in the last report. It may have been removed, failed or renamed.' });
+    }
+  }
+  bus.emit('changed', { kinds: ['drives'], host: host.id });
+  return { anyRunning };
+}
+
+// Matches the drive's own self-test log with the tests BmhDrives started, finishes them, and
+// records tests started some other way (another tool, the drive's own schedule).
+async function followTests(d, host, tests, isNew) {
+  const now = Date.now();
+  const open = await db.all("SELECT * FROM tests WHERE drive_id = ? AND status IN ('queued','running') ORDER BY requested_at", [d.id]);
+  const sig = testLogSignature(tests.log);
+  let stillOpen = false;
+  for (const t of open) {
+    if (tests.running) {
+      if (t.status === 'queued') await db.run("UPDATE tests SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ?", [now, t.id]);
+      stillOpen = true;
+      continue;
+    }
+    if (!t.started_at) { stillOpen = true; continue; }
+    // The drive's log changed since the test was asked for: its newest entry is this test's result.
+    // Otherwise wait a couple of minutes after the start before deciding (some drives take a moment
+    // to begin), then take the newest entry from this test's hour on, or call it stopped.
+    const fresh = t.baseline && sig !== t.baseline ? tests.log.find((x) => x.result !== 'running') : null;
+    if (!fresh && now - t.started_at < 120000) { stillOpen = true; continue; }
+    const done = fresh || tests.log.find((x) => x.result !== 'running' && (x.hours == null || t.hours == null || x.hours >= t.hours));
+    const status = done ? (done.result === 'passed' ? 'passed' : done.result === 'failed' ? 'failed' : 'aborted') : 'aborted';
+    await db.run('UPDATE tests SET status = ?, finished_at = ?, message = ?, hours = COALESCE(?, hours), lba = ? WHERE id = ?',
+      [status, now, done?.text || 'The drive stopped the test without logging a result.', done?.hours ?? null, done?.lba ?? null, t.id]);
+    const label = `${KIND_LABEL[t.kind] || ''} self-test`.trim();
+    if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed on ${driveName(d)} (${host.name})`, message: `${done?.text || ''}${done?.lba != null ? ` First error at LBA ${done.lba}.` : ''}`.trim() });
+    else if (status === 'passed') await emit('test_passed', { level: 'positive', drive: d, host, title: `${label} passed on ${driveName(d)} (${host.name})` });
+    else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} on ${driveName(d)} (${host.name}) was stopped`, message: done?.text || '' });
+  }
+  // The drive's own log: record entries we haven't seen (all of them the first time we see the drive).
+  const known = await db.all('SELECT kind, hours FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
+  const has = new Set(known.map((k) => `${k.kind}|${k.hours}`));
+  const top = known.reduce((a, k) => Math.max(a, k.hours), -1);
+  for (const x of tests.log.slice(0, 50).reverse()) {
+    if (x.result === 'running' || x.hours == null || has.has(`${x.kind}|${x.hours}`)) continue;
+    if (!isNew && x.hours <= top) continue;
+    has.add(`${x.kind}|${x.hours}`);
+    await db.run('INSERT INTO tests(id, drive_id, kind, source, requested_at, finished_at, status, message, hours, lba) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      [newId('t_'), d.id, x.kind, 'drive', null, null, x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted', x.text, x.hours, x.lba]);
+  }
+  const last = await db.get("SELECT kind, status, finished_at, hours FROM tests WHERE drive_id = ? AND status IN ('passed','failed','aborted') ORDER BY COALESCE(hours, -1) DESC, COALESCE(finished_at, 0) DESC LIMIT 1", [d.id]);
+  await db.run('UPDATE drives SET last_test = ? WHERE id = ?', [last ? JSON.stringify(last) : null, d.id]);
+  return stillOpen;
+}
+
+// ---- reading ----------------------------------------------------------------------------------------
+export async function listDrives({ includeArchived = false } = {}) {
+  const rows = await db.all(`SELECT d.*, h.name AS host_name FROM drives d JOIN hosts h ON h.id = d.host_id ${includeArchived ? '' : 'WHERE d.archived = 0'} ORDER BY h.name, d.device`);
+  return rows.map((d) => publicDrive(d));
+}
+
+export async function getDrive(id) {
+  const d = await db.get('SELECT d.*, h.name AS host_name FROM drives d JOIN hosts h ON h.id = d.host_id WHERE d.id = ?', [id]);
+  return publicDrive(d);
+}
+
+// The full graded view of the latest report (attributes with their status and descriptions).
+export async function driveDetail(id) {
+  const d = await db.get('SELECT * FROM drives WHERE id = ?', [id]);
+  if (!d) return null;
+  const raw = await db.get('SELECT ts, json FROM drive_raw WHERE drive_id = ?', [id]);
+  const info = parseJson(raw?.json, null);
+  if (!info) return { attributes: [], tests: { log: [] }, reasons: [] };
+  const p = await prefs();
+  const r = assess(info, { rules: { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct }, baseline: await baselineFor(id), ignored: parseJson(d.ignored, []) });
+  return { ts: raw.ts, attributes: r.attributes, reasons: r.reasons, identity: r.identity, metrics: r.metrics };
+}
+
+export async function counts() {
+  const rows = await db.all('SELECT grade, COUNT(*) AS n FROM drives WHERE archived = 0 AND missing = 0 GROUP BY grade');
+  const c = { healthy: 0, replace_soon: 0, unhealthy: 0 };
+  for (const r of rows) if (r.grade in c) c[r.grade] = r.n;
+  const missing = (await db.get('SELECT COUNT(*) AS n FROM drives WHERE archived = 0 AND missing = 1')).n;
+  const running = (await db.get('SELECT COUNT(*) AS n FROM drives WHERE archived = 0 AND test_running = 1')).n;
+  return { ...c, missing, running, total: c.healthy + c.replace_soon + c.unhealthy + missing };
+}
+
+// Daily check: warranties ending within the warning window (one event per drive and end date).
+export async function warrantyCheck() {
+  const p = await prefs();
+  if (!p.warrantyWarnDays) return;
+  const drives = await db.all('SELECT d.*, h.name AS host_name FROM drives d JOIN hosts h ON h.id = d.host_id WHERE d.archived = 0');
+  const today = new Date().toISOString().slice(0, 10);
+  const until = new Date(Date.now() + p.warrantyWarnDays * DAY).toISOString().slice(0, 10);
+  for (const d of drives) {
+    const end = d.warranty_until || warrantyEnd(d);
+    if (!end || end < today || end > until) continue;
+    const already = await db.get("SELECT id FROM events WHERE kind = 'warranty' AND drive_id = ? AND message LIKE ?", [d.id, `%${end}%`]);
+    if (already) continue;
+    await emit('warranty', { level: 'warning', drive: d, title: `Warranty for ${driveName(d)} (${d.host_name}) ends soon`, message: `The warranty ends on ${end}.${d.serial ? ` Serial ${d.serial}.` : ''}${d.seller ? ` Bought from ${d.seller}.` : ''}` });
+  }
+}
+
+export async function prune() {
+  const p = await prefs();
+  if (p.readingsDays > 0) await db.run('DELETE FROM readings WHERE ts < ?', [Date.now() - p.readingsDays * DAY]);
+  if (p.tempsDays > 0) await db.run('DELETE FROM temps WHERE ts < ?', [Date.now() - p.tempsDays * DAY]);
+  if (p.auditDays > 0) await db.run('DELETE FROM audit WHERE ts < ?', [Date.now() - p.auditDays * DAY]);
+  await db.run('DELETE FROM events WHERE ts < ?', [Date.now() - 365 * DAY]);
+  await db.run("DELETE FROM commands WHERE status IN ('done','error') AND created_at < ?", [Date.now() - 30 * DAY]);
+  log.debug('pruned old history');
+}

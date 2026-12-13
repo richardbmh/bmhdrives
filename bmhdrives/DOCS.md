@@ -1,0 +1,35 @@
+# BmhDrives
+
+Drive health for every machine you own: SMART readings and history, a clear grade for each drive (**Healthy**, **Replace Soon** or **Unhealthy**), self-tests you can start or schedule, warranty dates, and alerts. It reads this Home Assistant machine's drives on its own; other machines (NAS, Proxmox, TrueNAS, Unraid, Windows, Docker) run the small BmhDrives agent.
+
+## First start
+
+1. Turn off **Protection Mode** in the **Info** tab, so BmhDrives can read this machine's drives.
+2. Start the app and open it from the sidebar (**Drives**). The first Home Assistant user to open it becomes the BmhDrives administrator.
+3. Home Assistant finds BmhDrives on its own: accept it under **Settings → Devices & services**. Each drive becomes a device with its health, temperature and self-test buttons, and each schedule becomes a switch.
+
+## Add other machines
+
+In BmhDrives, open **Add Agent**, pick what the machine runs (Linux and Proxmox, macOS, Windows, Docker, TrueNAS SCALE, Unraid or Home Assistant), copy the one command and paste it on the machine. It appears with its drives a few seconds later. Agents connect to this app on port **8097**, so that port must be reachable from them (it's open by default; the address is this machine's IP, such as `http://192.168.1.10:8097`).
+
+## Options
+
+| Option | |
+|---|---|
+| `ingress_sso` | Sign Home Assistant users in to BmhDrives automatically when opened from the sidebar. |
+| `local_drives` | Read this machine's own drives. Turn off if only agents should report. |
+| `extra_devices` | Drives the scan can't find, such as drives behind a RAID card. One per entry, as `device:type`: `/dev/sda:megaraid,0`, `/dev/sg1:cciss,0`. |
+| `admin_password` | Only for direct access on port 8097 before any user exists: the password of the first `admin` user. |
+| `log_level` | `debug` shows every reading and command. |
+
+## How grades work
+
+- **Unhealthy**: the drive's own SMART check failed, a critical attribute is past its failure threshold or at a value where 10% or more of drives fail within a year, the last self-test failed, or an NVMe drive reports media errors or a critical warning. Back it up and replace it.
+- **Replace Soon**: not failing yet, but close: reallocated or pending sectors are growing, a non-critical attribute is at a value where 20% or more of drives fail within a year (Backblaze data), an SSD has used 90% of its rated life, the drive is running too hot, or it's older than the age you set.
+- **Healthy**: none of the above.
+
+Each drive's page says exactly which readings caused its grade. An attribute that's wrong for a particular drive model can be ignored on that drive.
+
+## Credits
+
+BmhDrives builds on [Scrutiny](https://github.com/AnalogJ/scrutiny) by Jason Kulatunga (MIT license): its SMART attribute descriptions and its failure rates from Backblaze's published drive data.

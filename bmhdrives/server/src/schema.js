@@ -1,0 +1,80 @@
+// Tables. Times are milliseconds since 1970; dates the owner types are 'YYYY-MM-DD' text.
+export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT, email TEXT, role TEXT NOT NULL,
+    pw_salt TEXT, pw_hash TEXT, ha_user_id TEXT UNIQUE, must_change INTEGER DEFAULT 0, disabled INTEGER DEFAULT 0,
+    theme TEXT, photo TEXT, created_at INTEGER, last_login_at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER, expires_at INTEGER, ip TEXT, user_agent TEXT, via TEXT)`,
+  `CREATE TABLE IF NOT EXISTS api_keys (
+    id TEXT PRIMARY KEY, name TEXT, prefix TEXT, key_hash TEXT UNIQUE, scope TEXT, created_by TEXT,
+    created_at INTEGER, last_used_at INTEGER, revoked INTEGER DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS audit (
+    id TEXT PRIMARY KEY, ts INTEGER, user_id TEXT, username TEXT, ip TEXT, action TEXT,
+    entity_type TEXT, entity_id TEXT, summary TEXT, changes TEXT)`,
+  `CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts)`,
+
+  // A machine that reports drives: this server itself (local = 1) or one running the agent.
+  `CREATE TABLE IF NOT EXISTS hosts (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, local INTEGER DEFAULT 0, key_hash TEXT UNIQUE, key_prefix TEXT,
+    hostname TEXT, platform TEXT, os TEXT, arch TEXT, agent_version TEXT, smartctl TEXT, ip TEXT,
+    system TEXT, storage TEXT, options TEXT, error TEXT,
+    last_seen INTEGER, last_report INTEGER, offline INTEGER DEFAULT 0, disabled INTEGER DEFAULT 0, created_at INTEGER)`,
+
+  `CREATE TABLE IF NOT EXISTS drives (
+    id TEXT PRIMARY KEY, host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, dkey TEXT NOT NULL,
+    device TEXT, dev_type TEXT, protocol TEXT, type TEXT, model TEXT, family TEXT, vendor TEXT, serial TEXT, wwn TEXT,
+    firmware TEXT, capacity INTEGER, rpm INTEGER, form_factor TEXT, interface TEXT,
+    grade TEXT, grade_since INTEGER, reasons TEXT, smart_passed INTEGER,
+    temp REAL, temp_max REAL, power_on_hours INTEGER, power_cycles INTEGER, bytes_read INTEGER, bytes_written INTEGER,
+    wear_pct REAL, spare_pct REAL,
+    test_running INTEGER DEFAULT 0, test_remaining INTEGER, test_kind TEXT, last_test TEXT,
+    first_seen INTEGER, last_seen INTEGER, missing INTEGER DEFAULT 0, asleep INTEGER DEFAULT 0, error TEXT,
+    label TEXT, location TEXT, notes TEXT, purchased_on TEXT, purchase_price REAL, seller TEXT,
+    warranty_months INTEGER, warranty_until TEXT, ignored TEXT, archived INTEGER DEFAULT 0,
+    UNIQUE(host_id, dkey))`,
+  // Latest full smartctl output per drive (the Raw Output view).
+  `CREATE TABLE IF NOT EXISTS drive_raw (drive_id TEXT PRIMARY KEY REFERENCES drives(id) ON DELETE CASCADE, ts INTEGER, json TEXT)`,
+  // Attribute history: kept when something changed, and at most hourly otherwise.
+  `CREATE TABLE IF NOT EXISTS readings (
+    drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE, ts INTEGER NOT NULL, grade TEXT,
+    power_on_hours INTEGER, attrs TEXT, PRIMARY KEY(drive_id, ts))`,
+  `CREATE TABLE IF NOT EXISTS temps (drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE, ts INTEGER NOT NULL, temp REAL, PRIMARY KEY(drive_id, ts))`,
+
+  `CREATE TABLE IF NOT EXISTS tests (
+    id TEXT PRIMARY KEY, drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE, kind TEXT, source TEXT,
+    schedule_id TEXT, requested_by TEXT, requested_at INTEGER, started_at INTEGER, finished_at INTEGER,
+    status TEXT, message TEXT, hours INTEGER, lba INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS tests_drive ON tests(drive_id, requested_at)`,
+  // Work waiting for a host: start or stop a self-test, report now.
+  `CREATE TABLE IF NOT EXISTS commands (
+    id TEXT PRIMARY KEY, host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, drive_id TEXT, test_id TEXT,
+    action TEXT, args TEXT, status TEXT, created_at INTEGER, sent_at INTEGER, done_at INTEGER, result TEXT)`,
+  `CREATE INDEX IF NOT EXISTS commands_host ON commands(host_id, status)`,
+
+  `CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY, name TEXT, enabled INTEGER DEFAULT 1, kind TEXT, frequency TEXT, weekday INTEGER, monthday INTEGER,
+    time TEXT, targets TEXT, last_run INTEGER, next_run INTEGER, created_at INTEGER)`,
+
+  `CREATE TABLE IF NOT EXISTS channels (
+    id TEXT PRIMARY KEY, name TEXT, kind TEXT, enabled INTEGER DEFAULT 1, config TEXT, events TEXT,
+    last_sent INTEGER, last_error TEXT, created_at INTEGER)`,
+  // What happened (shown under Alerts, sent to channels, read by Home Assistant).
+  `CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY, ts INTEGER, kind TEXT, level TEXT, drive_id TEXT, host_id TEXT, title TEXT, message TEXT, sent TEXT)`,
+  `CREATE INDEX IF NOT EXISTS events_ts ON events(ts)`,
+];
+
+export const MIGRATIONS = [
+  // Agents that set themselves up with the setup token are matched by their machine's id, so
+  // running the command again (or restarting a container) keeps the same host. layout: the bays.
+  ['0001-enroll-and-bays', [
+    'ALTER TABLE hosts ADD COLUMN machine_id TEXT',
+    'ALTER TABLE hosts ADD COLUMN layout TEXT',
+    'CREATE UNIQUE INDEX IF NOT EXISTS hosts_machine ON hosts(machine_id) WHERE machine_id IS NOT NULL',
+  ]],
+  // What the drive's self-test log looked like when a test was asked for: any change is its result.
+  ['0002-test-baseline', ['ALTER TABLE tests ADD COLUMN baseline TEXT']],
+];

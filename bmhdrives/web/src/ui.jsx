@@ -1,0 +1,361 @@
+// Shared building blocks: form controls, modal, formatting, photos.
+import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
+import { createContext } from 'preact';
+import { useContext } from 'preact/hooks';
+import { Icon } from './icons.jsx';
+import { api, onLive } from './api.js';
+
+export const AppCtx = createContext({});
+export const useApp = () => useContext(AppCtx);
+
+// ---- data loading -----------------------------------------------------------------------------
+export function useLoad(fn, deps = [], { every, live } = {}) {
+  const [state, setState] = useState({ data: null, error: '', loading: true });
+  const seq = useRef(0);
+  // Only the newest request may update the screen: a slow, older answer is dropped.
+  const reload = useCallback(() => {
+    const n = ++seq.current;
+    return fn()
+      .then((data) => { if (n === seq.current) setState({ data, error: '', loading: false }); })
+      .catch((e) => { if (n === seq.current) setState((s) => ({ ...s, error: e.message, loading: false })); });
+  }, deps);
+  useEffect(() => () => { seq.current++; }, []);
+  useEffect(() => {
+    reload();
+    if (!every) return undefined;
+    const t = setInterval(() => document.visibilityState === 'visible' && reload(), every);
+    return () => clearInterval(t);
+  }, [reload]);
+  // live: a list of kinds ('drives', 'tests', 'schedules', 'events') or true for any: reload as soon
+  // as the server says one of them changed.
+  useEffect(() => {
+    if (!live) return undefined;
+    let timer = 0;
+    const off = onLive((m) => {
+      if (Array.isArray(live) && !m.kinds?.some((k) => live.includes(k))) return;
+      clearTimeout(timer); timer = setTimeout(() => document.visibilityState === 'visible' && reload(), 250);
+    });
+    return () => { off(); clearTimeout(timer); };
+  }, [reload]);
+  return { ...state, reload };
+}
+
+// ---- formatting ---------------------------------------------------------------------------------
+const nf = (d, min = 0) => new Intl.NumberFormat(undefined, { maximumFractionDigits: d, minimumFractionDigits: min });
+// Display only: a true minus sign (−) reads better than a hyphen next to tabular digits.
+export const fmt = (n, d = 0, min = 0) => (n == null || !Number.isFinite(Number(n)) ? '—' : nf(d, min).format(Number(n)).replace(/^-/, '−'));
+// Dates: "Dec 9", with the year only when it isn't this year.
+const thisYear = (d) => d.getFullYear() === new Date().getFullYear();
+export const dateStr = (s) => {
+  if (!s) return '—';
+  const d = new Date(typeof s === 'number' ? s : `${s}T12:00:00`);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: thisYear(d) ? undefined : 'numeric' });
+};
+export const dateTime = (ts) => {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: thisYear(d) ? undefined : 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+export const timeStr = (ts) => (ts ? new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
+export const monthLabel = (k, long) => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, long ? { month: 'long', year: 'numeric' } : { month: 'short' }); };
+// Relative times, in sentence case: "just now", "5 min ago", "3 hr ago", "2 days ago".
+export function ago(ts) {
+  if (!ts) return 'never';
+  const s = Math.round((Date.now() - ts) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} hr ago`;
+  const d = Math.round(s / 86400);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+// Durations: "32 min", "1 hr 15 min", "3 hr".
+export function duration(ms) {
+  if (ms == null || ms < 0) return '—';
+  const m = Math.round(ms / 60000);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export const toLocalInput = (ts) => { if (!ts) return ''; const d = new Date(ts); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+// Title Case for stored keys shown to people (oil_change → Oil Change), keeping known acronyms.
+const ACRONYMS = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe', ata: 'ATA', scsi: 'SCSI', sata: 'SATA', smart: 'SMART', zfs: 'ZFS', raid: 'RAID', smtp: 'SMTP', api: 'API' };
+export const title = (s) => String(s || '').replace(/_/g, ' ').replace(/[A-Za-z]+/g, (w) => ACRONYMS[w.toLowerCase()] || w[0].toUpperCase() + w.slice(1));
+
+// ---- controls ------------------------------------------------------------------------------------
+let uid = 0;
+export function Field({ label, help, children, class: cls = '' }) {
+  const [id] = useState(() => `f${++uid}`);
+  return (
+    <div class={`field ${cls}`}>
+      {label && <label for={id}>{label}</label>}
+      {typeof children === 'function' ? children(id) : children}
+      {help && <p class="help">{help}</p>}
+    </div>
+  );
+}
+
+export function Text({ value, onInput, ...rest }) {
+  return <input class="input" value={value ?? ''} onInput={(e) => onInput(e.currentTarget.value)} {...rest} />;
+}
+
+// Numbers keep what's typed as text, so in-between states like "0." or "0.0" survive while
+// typing; the parent gets a number (or null) and only overwrites the text when it really changes.
+// Sensor values as people read them: times as dates, numbers rounded sensibly, SHOUTING states calmed.
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+// A value and its unit: a space before units, none before % or °.
+export const withUnit = (s, u) => (u ? `${s}${/^(%|°)/.test(u) ? '' : ' '}${u}` : s);
+
+export function readable(value, kind, unit) {
+  if (value == null || value === '') return '—';
+  if (kind === 'gps' && typeof value === 'object') return `${Number(value.lat).toFixed(4)}, ${Number(value.lon).toFixed(4)}`;
+  const str = String(value);
+  if (ISO_TIME.test(str) && !Number.isNaN(Date.parse(str))) {
+    const d = new Date(str);
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  const n = typeof value === 'number' ? value : (/^-?\d+(\.\d+)?$/.test(str.trim()) ? Number(str) : null);
+  if (n != null && Number.isFinite(n)) {
+    const a = Math.abs(n);
+    const d = a === 0 ? 0 : a < 1 ? 3 : a < 10 ? 2 : a < 1000 ? 1 : 0;
+    return withUnit(fmt(n, d), unit);
+  }
+  return title(str.replace(/_/g, ' ').toLowerCase());
+}
+
+export function Num({ value, onInput, unit, ...rest }) {
+  const [text, setText] = useState(value == null ? '' : String(value));
+  useEffect(() => {
+    const typed = text.trim() === '' ? null : Number(text.replace(',', '.'));
+    if ((value ?? null) !== typed) setText(value == null ? '' : String(value));
+  }, [value]);
+  const change = (e) => {
+    const t = e.currentTarget.value;
+    setText(t);
+    const n = t.trim() === '' ? null : Number(t.replace(',', '.'));
+    if (n === null || Number.isFinite(n)) onInput(n);
+  };
+  const el = <input class="input" type="text" inputMode="decimal" autoComplete="off" value={text} onInput={change} {...rest} />;
+  return unit ? <div class="input-unit">{el}<span>{unit}</span></div> : el;
+}
+
+export function Select({ value, onChange, options, empty, ...rest }) {
+  return (
+    <select class="input" value={value ?? ''} onChange={(e) => onChange(e.currentTarget.value || null)} {...rest}>
+      {empty !== undefined && <option value="">{empty}</option>}
+      {options.map((o) => (typeof o === 'string' ? <option key={o} value={o}>{title(o)}</option> : <option key={o.value} value={o.value}>{o.label}</option>))}
+    </select>
+  );
+}
+
+export function Toggle({ checked, onChange, label }) {
+  return <button type="button" class="toggle" role="switch" aria-checked={Boolean(checked)} aria-label={label} onClick={() => onChange(!checked)} />;
+}
+
+export function SwitchRow({ title: t, desc, checked, onChange }) {
+  return (
+    <div class="switch-row">
+      <strong>{t}</strong>
+      {desc && <span>{desc}</span>}
+      <Toggle checked={checked} onChange={onChange} label={t} />
+    </div>
+  );
+}
+
+export function Seg({ value, onChange, options, label }) {
+  return (
+    <div class="seg" role="group" aria-label={label}>
+      {options.map((o) => <button type="button" key={o.value} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>)}
+    </div>
+  );
+}
+
+export function Pill({ tone, children, icon }) {
+  return <span class={`pill ${tone || ''}`}>{icon && <Icon name={icon} size={13} />}{children}</span>;
+}
+
+export function Empty({ icon = 'drive', title: t, children, action }) {
+  return (
+    <div class="empty">
+      <Icon name={icon} size={28} />
+      {t && <strong>{t}</strong>}
+      {children && <span>{children}</span>}
+      {action}
+    </div>
+  );
+}
+
+export function Section({ title: t, desc, children }) {
+  return (
+    <section class="section">
+      <header><h2>{t}</h2>{desc && <p>{desc}</p>}</header>
+      <div class="box">{children}</div>
+    </section>
+  );
+}
+
+// ---- modal ---------------------------------------------------------------------------------------
+// Dialogs can stack (a lightbox over a record, a shop form over a service). Escape closes only the
+// top one, and the page stays locked until the last one closes.
+const layers = [];
+function useLayer(onClose) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const me = {};
+    layers.push(me);
+    const esc = (e) => { if (e.key === 'Escape' && layers[layers.length - 1] === me) { e.preventDefault(); close.current(); } };
+    addEventListener('keydown', esc);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      removeEventListener('keydown', esc);
+      layers.splice(layers.indexOf(me), 1);
+      if (!layers.length) document.body.style.overflow = '';
+    };
+  }, []);
+}
+
+export function Modal({ title: t, onClose, children, foot, wide }) {
+  const ref = useRef();
+  useLayer(onClose);
+  useEffect(() => {
+    const prev = document.activeElement;
+    // Focus the first field only for a blank form on a desktop; otherwise focus the dialog itself,
+    // so opening an existing record doesn't select a field or pop up a phone keyboard.
+    const first = ref.current?.querySelector('input:not([type=hidden]):not([type=checkbox]),select,textarea');
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (first && !touch && !first.value) first.focus({ preventScroll: true });
+    else ref.current?.focus({ preventScroll: true });
+    return () => prev?.focus?.();
+  }, []);
+  return (
+    <div class="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div class={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={t} ref={ref} tabIndex={-1}>
+        <div class="modal-head"><h2>{t}</h2><button class="btn quiet icon-only x-close" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
+        <div class="modal-body">{children}</div>
+        {foot && <div class="modal-foot">{foot}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function confirmAsk(message) {
+  return window.confirm(message);
+}
+
+// ---- toasts -------------------------------------------------------------------------------------
+let pushToast = () => {};
+export const toast = (msg, tone = '') => pushToast({ msg, tone, id: Math.random() });
+export function Toasts() {
+  const [list, setList] = useState([]);
+  useEffect(() => { pushToast = (t) => { setList((l) => [...l, t]); setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3800); }; }, []);
+  return (
+    <div style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 80, display: 'grid', gap: 8 }} aria-live="polite">
+      {list.map((t) => <div key={t.id} class={`pill ${t.tone}`} style={{ height: 'auto', padding: '10px 16px', fontSize: 14, boxShadow: 'var(--shadow)' }}>{t.msg}</div>)}
+    </div>
+  );
+}
+
+// ---- gauges ---------------------------------------------------------------------------------------
+export function Ring({ value, size = 76, stroke = 8, label, color, text }) {
+  const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
+  const v = value == null ? 0 : Math.max(0, Math.min(100, value));
+  const col = color || (v <= 20 ? 'var(--negative)' : v <= 40 ? 'var(--warning)' : 'var(--s3)');
+  return (
+    <div class="ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--raised)" stroke-width={stroke} />
+        {value != null && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={col} stroke-width={stroke} stroke-linecap="round" stroke-dasharray={`${(v / 100) * c} ${c}`} />}
+      </svg>
+      <div class="val"><strong>{text ?? (value == null ? '—' : `${Math.round(v)}%`)}</strong>{label && <span>{label}</span>}</div>
+    </div>
+  );
+}
+
+export function Bar({ value, max = 100, color }) {
+  const v = value == null ? 0 : Math.max(0, Math.min(1, value / max));
+  return <div class="bar" role="meter" aria-valuenow={value} aria-valuemax={max}><i style={{ width: `${v * 100}%`, '--c': color }} /></div>;
+}
+
+const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+export const Avatar = ({ name, photo, size = 32 }) => (
+  <span class="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.38), borderRadius: Math.round(size * 0.31) }} aria-hidden="true">
+    {photo ? <img src={photo} alt="" /> : initials(name)}
+  </span>
+);
+
+// A picture from the device, cut to a square and made small (as in BmhTalk).
+export function pickPhoto() {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*';
+    input.oncancel = () => resolve(null);
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (!f) return resolve(null);
+      const img = new Image();
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const c = document.createElement('canvas');
+        c.width = c.height = 192;
+        c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 192, 192);
+        URL.revokeObjectURL(img.src);
+        resolve(c.toDataURL('image/jpeg', 0.86));
+      };
+      img.onerror = () => { URL.revokeObjectURL(img.src); reject(new Error('That file isn’t a picture. Choose a JPEG or PNG.')); };
+      img.src = URL.createObjectURL(f);
+    };
+    input.click();
+  });
+}
+
+// ---- drives -------------------------------------------------------------------------------------------
+export const GRADE = {
+  healthy: { label: 'Healthy', tone: 'positive', icon: 'check', color: 'var(--positive)' },
+  replace_soon: { label: 'Replace Soon', tone: 'warning', icon: 'alert', color: 'var(--warning)' },
+  unhealthy: { label: 'Unhealthy', tone: 'negative', icon: 'alert', color: 'var(--negative)' },
+};
+
+// Health, with an icon so it never relies on colour alone. Missing and asleep come first.
+export function GradePill({ d }) {
+  if (!d) return null;
+  if (d.missing) return <Pill tone="negative" icon="close">Missing</Pill>;
+  if (d.test_running) return <Pill tone="info" icon="pulse">Testing{d.test_remaining != null ? ` · ${100 - d.test_remaining}%` : ''}</Pill>;
+  const g = GRADE[d.grade];
+  if (!g) return <Pill icon="clock">{d.asleep ? 'Asleep' : 'Waiting'}</Pill>;
+  return <Pill tone={g.tone} icon={g.icon}>{g.label}</Pill>;
+}
+
+export function bytes(n, d = 1) {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
+  let i = 0; let v = Number(n);
+  while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
+  return `${fmt(v, v >= 100 || i === 0 ? 0 : d)} ${u[i]}`;
+}
+// Power-on time as people say it: "3 yr 2 mo", "5 mo", "12 days", "7 hr".
+export function age(hours) {
+  if (hours == null) return '—';
+  if (hours < 48) return `${fmt(hours)} hr`;
+  const days = hours / 24;
+  if (days < 60) return `${Math.floor(days)} days`;
+  const months = Math.floor(days / 30.44);
+  const y = Math.floor(months / 12); const m = months % 12;
+  return y ? `${y} yr${m ? ` ${m} mo` : ''}` : `${m} mo`;
+}
+export const temp = (c, unit = 'C') => (c == null ? '—' : unit === 'F' ? `${fmt(c * 9 / 5 + 32)}°F` : `${fmt(c)}°C`);
+export const TYPE_LABEL = { hdd: 'Hard Drive', ssd: 'SSD', nvme: 'NVMe SSD' };
+export const PLATFORM = { linux: 'Linux', proxmox: 'Proxmox', truenas: 'TrueNAS', unraid: 'Unraid', windows: 'Windows', macos: 'macOS', homeassistant: 'Home Assistant', darwin: 'macOS', win32: 'Windows' };
+export const daysUntil = (date) => (date ? Math.ceil((new Date(`${date}T12:00:00`) - Date.now()) / 86400000) : null);
+
+export function Copy({ text, label = 'Copy' }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1600); }
+    catch { toast('Couldn’t copy. Select the text and copy it yourself.', 'negative'); }
+  };
+  return <button type="button" class="btn small" onClick={copy}><Icon name={done ? 'check' : 'copy'} size={15} />{done ? 'Copied' : label}</button>;
+}
+
+export function CodeBlock({ code }) {
+  return <div class="code"><pre>{code}</pre><Copy text={code} /></div>;
+}

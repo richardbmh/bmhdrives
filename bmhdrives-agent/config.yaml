@@ -1,0 +1,28 @@
+name: BmhDrives Agent
+version: "0.2.0"
+slug: bmhdrives_agent
+description: Reports this Home Assistant machine's drives to a BmhDrives server running somewhere else.
+url: https://github.com/richardbmh/bmhdrives
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+# Raw access to the drives for SMART readings and self-tests. Turn off Protection Mode in the
+# Info tab.
+full_access: true
+udev: true
+privileged:
+  - SYS_ADMIN
+  - SYS_RAWIO
+options:
+  server_url: ""
+  setup_token: ""
+  log_level: info
+schema:
+  server_url: url
+  setup_token: password?
+  agent_key: password?
+  name: str?
+  log_level: list(debug|info|warn|error)
