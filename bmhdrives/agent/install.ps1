@@ -97,6 +97,26 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest | Out-Null
 Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
 Start-ScheduledTask -TaskName $task
+
+# Wait until the agent has really joined BmhDrives (it keeps its key once it has), so a problem
+# shows here instead of a "Done" for an agent that isn't reporting.
+Say 'Waiting for the agent to reach BmhDrives'
+$log = Join-Path $Dir 'agent.log'; $keyFile = Join-Path $Dir 'state\agent-key'
+$joined = $false
+for ($i = 0; $i -lt 45; $i++) {
+  Start-Sleep -Seconds 1
+  if ((Test-Path $keyFile) -or ((Test-Path $log) -and (Select-String -Path $log -Pattern 'reported \d+ drive' -Quiet))) { $joined = $true; break }
+}
+if (-not $joined) {
+  $info = Get-ScheduledTaskInfo -TaskName $task -ErrorAction SilentlyContinue
+  Write-Host ''
+  Write-Host "The agent is installed but hasn't reached BmhDrives at $Url yet." -ForegroundColor Yellow
+  Write-Host "Task 'BmhDrives Agent': $((Get-ScheduledTask -TaskName $task).State), last result $($info.LastTaskResult)."
+  if (Test-Path $log) { Write-Host 'The end of its log:'; Get-Content $log -Tail 15 | ForEach-Object { Write-Host "    $_" } }
+  else { Write-Host "It hasn't written a log yet. Node.js: $node" }
+  Write-Host 'Send this to whoever runs BmhDrives, or check the address and that Windows Firewall lets Node.js connect out.'
+  exit 1
+}
 Say "Done. The BmhDrives agent is running; this PC shows as Reporting in BmhDrives within a minute."
 Write-Host "    Log: $Dir\agent.log"
 Write-Host "    Remove: the command is under 'Remove the agent from a machine' on BmhDrives' Add Agent page."
