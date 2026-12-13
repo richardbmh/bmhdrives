@@ -112,6 +112,7 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
       <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} placeholder={`${f.kind === 'long' ? 'Long' : 'Short'} test, ${f.frequency}`} />}</Field>
       <div class="field"><span class="label">Test</span><Seg value={f.kind} onChange={set('kind')} label="Test" options={[{ value: 'short', label: 'Short (about 2 min)' }, { value: 'long', label: 'Long (hours)' }]} /></div>
       <div class="field"><span class="label">How Often</span><Seg value={f.frequency} onChange={set('frequency')} label="How Often" options={[{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }]} /></div>
+      {f.kind === 'long' && f.frequency !== 'monthly' && <div class="notice warning">A long test reads the whole drive for hours. Once a month is plenty; more often adds wear and heat for little gain.</div>}
       <div class="form-grid">
         {f.frequency === 'monthly' && <Field label="Day Of The Month">{(id) => <Select id={id} value={f.monthMode} onChange={set('monthMode')} options={[{ value: 'first', label: 'First weekday of the month' }, { value: 'date', label: 'A date' }]} />}</Field>}
         {f.frequency === 'monthly' && f.monthMode === 'date' && <Field label="Date">{(id) => <Select id={id} value={String(f.monthday ?? 1)} onChange={set('monthday')} options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: ord(i + 1) }))} />}</Field>}

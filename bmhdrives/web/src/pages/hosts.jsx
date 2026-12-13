@@ -147,7 +147,7 @@ function HostSettings({ h, onChange }) {
           <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} />}</Field>
           <Field label="Report Every" help="Empty uses the default from Settings">{(id) => <Num id={id} value={f.interval_min} onInput={set('interval_min')} unit="min" />}</Field>
         </div>
-        <SwitchRow title="Leave Sleeping Drives Asleep" desc="Skip drives that are spun down instead of waking them. Their last readings stay." checked={f.standby ?? false} onChange={set('standby')} />
+        <SwitchRow title="Leave Sleeping Drives Asleep" desc="Better for hard drives: each wake-up is wear. Sleeping drives are read when they wake, and at least once a day." checked={f.standby ?? h.standby_default ?? true} onChange={set('standby')} />
         <SwitchRow title="Pools, RAID And Volumes" desc="Also report ZFS pools, Linux RAID and how full each volume is." checked={f.storage} onChange={set('storage')} />
         <Field label="Extra Drives" help="One per line, for drives the scan can’t find (behind a RAID card): /dev/sda:megaraid,0">{(id) => <textarea id={id} class="input mono" value={f.extra} onInput={(e) => set('extra')(e.currentTarget.value)} />}</Field>
         <Field label="Skip These Drives" help="One device per line, such as /dev/sdz">{(id) => <textarea id={id} class="input mono" value={f.exclude} onInput={(e) => set('exclude')(e.currentTarget.value)} />}</Field>

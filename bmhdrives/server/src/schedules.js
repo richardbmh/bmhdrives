@@ -1,6 +1,6 @@
 // Self-test schedules: "a long test on every drive on the first Sunday of the month at 02:00".
 // Times are the server's local time (the TZ setting in Docker; Home Assistant sets it for the app).
-import { db, newId, parseJson } from './db.js';
+import { db, newId, parseJson, prefs } from './db.js';
 import { HttpError } from './http.js';
 import { requestTest } from './hosts.js';
 import { publicDrive } from './drives.js';
@@ -84,7 +84,13 @@ export async function targetDrives(targets) {
 export async function runSchedule(s, by = 'schedule') {
   const drives = await targetDrives(publicSchedule(s).targets);
   let started = 0; const skipped = [];
+  const p = await prefs();
   for (const d of drives) {
+    // Spare drives that a test could push further: one already failing gets no scheduled long test
+    // (back it up first; a test can still be started by hand), and a hot drive waits for the next run.
+    const limit = d.type === 'hdd' ? p.tempLimitHdd : p.tempLimitSsd;
+    if (s.kind === 'long' && d.grade === 'unhealthy') { skipped.push(`${d.name}: Unhealthy, so no scheduled long test. Back it up first.`); continue; }
+    if (d.temp != null && limit && d.temp >= limit) { skipped.push(`${d.name}: running hot (${d.temp} °C), so it waits for the next run.`); continue; }
     try { await requestTest(d, s.kind, { by, scheduleId: s.id }); started++; } catch (e) { skipped.push(`${d.name}: ${e.message}`); }
   }
   await db.run('UPDATE schedules SET last_run = ?, next_run = ? WHERE id = ?', [Date.now(), s.enabled ? nextRun(publicSchedule(s)) : null, s.id]);

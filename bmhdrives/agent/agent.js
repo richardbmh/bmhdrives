@@ -124,7 +124,7 @@ async function keyRefused() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let options = { extra: [], exclude: [], storage: true, standby: false };
+let options = { extra: [], exclude: [], storage: true, standby: true };
 let nextReport = 0;
 let reportNow = null; // resolves the report loop's wait early
 let stopping = false;
@@ -152,11 +152,13 @@ const pause = async (e) => {
   return e.status === 401 || e.status === 403 ? 300000 : 30000;
 };
 
+let freshScan = false; // Read Now: list the drives again
 async function report() {
   const started = Date.now();
   let r;
+  const fresh = freshScan; freshScan = false;
   try {
-    r = await collect({ extra: options.extra || [], exclude: options.exclude || [], standby: Boolean(options.standby), withStorage: options.storage !== false });
+    r = await collect({ extra: options.extra || [], exclude: options.exclude || [], standby: Boolean(options.standby), withStorage: options.storage !== false, fresh });
   } catch (e) {
     r = { drives: [], error: e.message };
     log.warn(`reading drives failed: ${e.message}`);
@@ -183,7 +185,7 @@ async function run(c) {
   const a = c.args || {};
   if (c.action === 'test') { await startTest(a.device, a.kind); return `Started a ${a.kind} self-test on ${a.device?.name}`; }
   if (c.action === 'abort') { await abortTest(a.device); return `Stopped the self-test on ${a.device?.name}`; }
-  if (c.action === 'report') return 'Reading now';
+  if (c.action === 'report') { freshScan = true; return 'Reading now'; }
   throw new Error(`Unknown command “${c.action}”. Update the agent.`);
 }
 

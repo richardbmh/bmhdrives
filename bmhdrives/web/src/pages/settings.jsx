@@ -39,7 +39,7 @@ function Prefs({ s, onSaved }) {
           <Field label="Read Every">{(id) => <Num id={id} value={f.intervalMin} onInput={set('intervalMin')} unit="min" />}</Field>
           <Field label="Host Not Reporting After" help="0 means three missed readings">{(id) => <Num id={id} value={f.offlineAfterMin} onInput={set('offlineAfterMin')} unit="min" />}</Field>
         </div>
-        <SwitchRow title="Leave Sleeping Drives Asleep" desc="The default for new hosts. Readings of a sleeping drive are skipped, so it isn’t woken up." checked={f.standby} onChange={set('standby')} />
+        <SwitchRow title="Leave Sleeping Drives Asleep" desc="The default for hosts. Better for hard drives: each wake-up is wear. Sleeping drives are read when they wake, and at least once a day." checked={f.standby} onChange={set('standby')} />
       </Section>
       <Section title="Keep History" desc="Older history is deleted each night. 0 keeps it forever.">
         <div class="form-grid">

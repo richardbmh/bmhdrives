@@ -203,11 +203,28 @@ export async function storage() {
 }
 
 // One full report: every drive, the host, and (optionally) storage.
-export async function collect({ extra = [], standby = false, withStorage = true, exclude = [] } = {}) {
+// With sleeping drives left asleep: listing the drives opens each one, which wakes some models, so
+// the list is kept for a few hours (fresh: list them again, for Read Now). And a drive that has
+// slept through every reading is still read once a day, so a failing drive isn't missed.
+const SCAN_KEEP_MS = 6 * 3600 * 1000;
+const READ_AT_LEAST_MS = 24 * 3600 * 1000;
+let scanCache = null;
+const lastRead = new Map();
+
+export async function collect({ extra = [], standby = false, withStorage = true, exclude = [], fresh = false } = {}) {
   const started = Date.now();
-  const devices = (await scan(extra)).filter((d) => !exclude.includes(d.name));
+  const key = JSON.stringify(extra);
+  let found;
+  if (standby && !fresh && scanCache?.key === key && started - scanCache.at < SCAN_KEEP_MS) found = scanCache.devices;
+  else { found = await scan(extra); scanCache = { key, at: started, devices: found }; }
+  const devices = found.filter((d) => !exclude.includes(d.name));
   const drives = [];
-  for (const d of devices) drives.push(await readDrive(d, { standby })); // one at a time: kinder to busy controllers
+  for (const d of devices) { // one at a time: kinder to busy controllers
+    const due = Date.now() - (lastRead.get(d.name) || 0) > READ_AT_LEAST_MS;
+    const r = await readDrive(d, { standby: standby && !due });
+    if (r.smart) lastRead.set(d.name, Date.now());
+    drives.push(r);
+  }
   return {
     collected_at: Date.now(),
     took_ms: Date.now() - started,

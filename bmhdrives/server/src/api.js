@@ -263,7 +263,7 @@ router.get('/api/hosts', auth, async () => ({ hosts: await listHosts(), local_dr
 router.get('/api/hosts/:id', auth, async (req) => {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
-  return { host: publicHost(h, { interval: await intervalFor(h) }), drives: (await listDrives({ includeArchived: true })).filter((d) => d.host_id === h.id) };
+  return { host: publicHost(h, { interval: await intervalFor(h), standby_default: (await prefs()).standby }), drives: (await listDrives({ includeArchived: true })).filter((d) => d.host_id === h.id) };
 });
 router.post('/api/hosts', role('admin'), async (req) => {
   const b = await readJson(req);

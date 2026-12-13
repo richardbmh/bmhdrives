@@ -229,7 +229,7 @@ export async function localHost() {
   return h;
 }
 
-export async function collectLocal() {
+export async function collectLocal({ fresh = false } = {}) {
   if (localRunning) return;
   localRunning = true;
   let next = 15 * 60;
@@ -240,7 +240,7 @@ export async function collectLocal() {
     const standby = o.standby ?? (await prefs()).standby;
     let report;
     try {
-      report = await collector.collect({ extra: [...config.extraDevices, ...o.extra], exclude: o.exclude, standby, withStorage: o.storage });
+      report = await collector.collect({ extra: [...config.extraDevices, ...o.extra], exclude: o.exclude, standby, withStorage: o.storage, fresh });
       report.scan_ok = true;
     } catch (e) {
       report = { drives: [], system: collector.system(), error: e.message };
@@ -265,8 +265,9 @@ function scheduleLocal(seconds) {
 async function runLocalCommands() {
   const h = await localHost();
   const rows = await db.all("SELECT * FROM commands WHERE host_id = ? AND status = 'pending' ORDER BY created_at", [h.id]);
-  let report = false;
+  let report = false; let fresh = false;
   for (const c of rows) {
+    if (c.action === 'report') fresh = true;
     await db.run("UPDATE commands SET status = 'sent', sent_at = ? WHERE id = ?", [Date.now(), c.id]);
     const a = parseJson(c.args, {});
     try {
@@ -278,7 +279,7 @@ async function runLocalCommands() {
     }
     report = true;
   }
-  if (report) setTimeout(() => collectLocal(), 5000);
+  if (report) setTimeout(() => collectLocal({ fresh }), 5000);
 }
 
 export function startLocal() {

@@ -49,6 +49,7 @@ export function Drive({ id, tab }) {
 function TestButtons({ d, onDone }) {
   const [busy, setBusy] = useState(false);
   const start = async (kind) => {
+    if (kind === 'long' && d.grade === 'unhealthy' && !confirmAsk('This drive is Unhealthy. A long test reads every part of it for hours, which can push a failing drive further. Back up its data first. Start the long test anyway?')) return;
     setBusy(true);
     try { await api(`api/drives/${d.id}/test`, { method: 'POST', body: { kind } }); toast(`${kind === 'long' ? 'Long' : 'Short'} self-test started`, 'positive'); onDone(); }
     catch (e) { toast(e.message, 'negative'); } finally { setBusy(false); }

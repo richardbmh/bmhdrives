@@ -121,7 +121,7 @@ export function InstallSteps({ system, url, token }) {
   if (system === 'unraid') return (
     <ol class="steps">
       {step(1, <><p>Open the Unraid terminal (top right, <strong>&gt;_</strong>) and paste:</p><CodeBlock code={docker} /></>)}
-      {step(2, <p class="muted">It appears under <strong>Docker</strong> and starts with the array. Turn on “Leave Sleeping Drives Asleep” on its host page so parked disks stay asleep.</p>)}
+      {step(2, <p class="muted">It appears under <strong>Docker</strong> and starts with the array. Parked disks stay asleep: BmhDrives reads them when they wake, and at least once a day.</p>)}
     </ol>
   );
   return (

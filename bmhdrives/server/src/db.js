@@ -80,7 +80,7 @@ export const DEFAULT_PREFS = {
   maxAgeYears: 0,
   nvmeWearPct: 90,
   intervalMin: 15,        // how often hosts report (agents follow the server's value)
-  standby: false,         // leave sleeping drives asleep (skip them until they wake)
+  standby: true,          // leave sleeping drives asleep (read them when awake, and at least once a day)
   readingsDays: 730,      // attribute history kept
   tempsDays: 365,         // temperature history kept
   auditDays: 0,           // 0 keeps everything

@@ -193,6 +193,18 @@ test('bays: drives are placed, bad slots are dropped, and alerts say which bay',
   assert.match(ev.message, /Location: Bay 0 of /);
 });
 
+test('drive care: scheduled long tests skip unhealthy drives; sleeping drives are left asleep by default', async () => {
+  assert.equal((await call('/api/settings', { token: admin })).data.prefs?.standby ?? true, true);
+  const drives = (await call('/api/drives', { token: admin })).data.drives;
+  const sick = drives.find((d) => d.grade === 'unhealthy' && d.tests_supported !== false);
+  assert.ok(sick, 'the sample data has an unhealthy drive');
+  const s = (await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Care check', kind: 'long', frequency: 'monthly', weekday: 0, time: '01:00', targets: { drives: [sick.id] }, enabled: false } })).data.schedule;
+  const r = await call(`/api/schedules/${s.id}/run`, { method: 'POST', token: admin });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.started, 0);
+  assert.match(r.data.skipped.join(' '), /Unhealthy, so no scheduled long test/);
+});
+
 test('the agent copies of the collector are identical', () => {
   execFileSync(process.execPath, [path.join(root, 'tools/sync-collector.mjs'), '--check']);
 });
