@@ -103,7 +103,7 @@ function Storage({ st }) {
         <div class="panel-head"><h2>Pools And Arrays</h2></div>
         {pools.map((p) => (
           <div class="usage" key={p.name}>
-            <span><span class="main">{p.name} <span class="faint">{p.kind}</span></span><span class="sub muted" style={{ display: 'block', fontSize: 13 }}>{p.members?.map((m) => m.path.replace('/dev/disk/by-id/', '')).join(', ')}{p.progress ? ` · rebuilding ${p.progress}%` : ''}{p.scan ? ` · ${p.scan}` : ''}</span></span>
+            <span><span class="main">{p.name} <span class="faint">{p.kind}</span></span><span class="sub muted" style={{ display: 'block', fontSize: 13 }}>{[p.members?.map((m) => m.path.replace('/dev/disk/by-id/', '')).join(', '), p.progress ? `rebuilding ${p.progress}%` : '', p.scan].filter(Boolean).join(' · ')}</span></span>
             {p.size ? <Bar value={p.used || 0} max={p.size} color={p.used / p.size > 0.9 ? 'var(--negative)' : 'var(--accent)'} /> : <span />}
             <span class="right"><Pill tone={/online|healthy|active|clean/.test(p.health || p.state) ? 'positive' : 'negative'}>{(p.health || p.state || '').toUpperCase()}</Pill></span>
           </div>

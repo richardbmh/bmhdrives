@@ -1,0 +1,43 @@
+// Screenshots of a running BmhDrives (start one with tools/demo.mjs), with headless Chrome over the
+// DevTools protocol. Set CHROME to the browser's path when it isn't in the usual macOS place.
+// Each route may end in |Button Text (click it first) and @width; THEME=light, MAXH=pixels,
+// HOST_MAP=name to open the app under a made-up host name that points at this computer.
+// node tools/screenshots.mjs <base> <session token> <outdir> <route>...
+import { spawn } from 'node:child_process';
+import { writeFileSync, mkdirSync } from 'node:fs';
+const [base, token, out, ...routes] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const chrome = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${out}/profile`, '--window-size=1360,1000', '--hide-scrollbars', ...(process.env.HOST_MAP ? [`--host-resolver-rules=MAP ${process.env.HOST_MAP} 127.0.0.1`] : []), 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let target;
+for (let i = 0; i < 50 && !target; i++) { await sleep(200); try { target = (await (await fetch('http://127.0.0.1:9333/json')).json()).find((t) => t.type === 'page'); } catch { /* starting */ } }
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let seq = 0; const waiting = new Map(); const logs = [];
+ws.addEventListener('message', (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+  if (m.method === 'Runtime.exceptionThrown') logs.push('EXC ' + JSON.stringify(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+  if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) logs.push(m.params.type + ' ' + m.params.args.map((a) => a.value ?? a.description).join(' '));
+});
+const send = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+await send('Runtime.enable'); await send('Page.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
+await send('Page.navigate', { url: base + '/' }); await sleep(800);
+await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'dark'}')` });
+for (const r of routes) {
+  const [spec, w] = r.split('@');
+  const [route, click] = spec.split('|');
+  const width = Number(w) || 1360;
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 600 });
+  await send('Page.navigate', { url: `${base}/?r=${Math.random()}#${route}` }); await sleep(1800);
+  if (click) { await send('Runtime.evaluate', { expression: `[...document.querySelectorAll('button,a')].find((b) => b.textContent.trim() === ${JSON.stringify(click)})?.click()` }); await sleep(700); }
+  const { result } = await send('Page.getLayoutMetrics');
+  const h = Number(process.env.MAXH) || Math.min(4000, Math.ceil(result.cssContentSize?.height || 1000));
+  const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height: h, scale: 1 }, captureBeyondViewport: true });
+  const name = (spec.replace(/\W+/g, '_') || 'home') + (w ? `_${w}` : '') + '.png';
+  writeFileSync(`${out}/${name}`, Buffer.from(shot.result.data, 'base64'));
+  console.log('saved', name, h);
+}
+console.log(logs.join('\n') || 'no console errors');
+ws.close(); chrome.kill();

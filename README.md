@@ -4,18 +4,173 @@
 
 **Drive health for every host you own, by [Bmh Smart Systems LLC](https://smartbmh.com/).**
 
-BmhDrives reads the SMART data of every hard drive, SSD and NVMe drive on your network, and turns it into a clear grade: **Healthy**, **Replace Soon** or **Unhealthy**, with the reasons in plain words. It keeps each drive's history, runs short and long self-tests when you ask or on a schedule, tracks warranties, and notifications you through Home Assistant, email, Discord, Telegram or a webhook. In Home Assistant, every drive is a device with sensors and self-test buttons, and every schedule is a switch.
+BmhDrives reads the SMART data of every hard drive, SSD and NVMe drive on your network and grades each one: **Healthy**, **Replace Soon** or **Unhealthy**, with the reasons in plain words. It keeps each drive's history, runs short and long self-tests when you ask or on a schedule, shows each drive in the bay it sits in, and tracks warranties. Notifications go out through Home Assistant, email, Discord, Telegram or a webhook. In Home Assistant, every drive is a device with sensors and self-test buttons, and every schedule is a switch.
 
-It builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutiny) (see [Credits](#credits)) and adds:
+It runs as a Home Assistant app, as a Docker container, or with Node.js. Small agents report from these systems:
 
-- **Replace Soon.** A grade for drives that aren't failing yet but are close: sectors being reallocated now, SSDs near the end of their rated life, drives running hot, and attributes in the range where many drives fail within a year. Fewer false alarms than a raw threshold: a single odd reading on a brand-new drive is a note, not a warning.
-- **Self-tests from anywhere.** Start or stop a short or long self-test from BmhDrives or Home Assistant, watch its progress, and see its result in the drive's history. Schedule them (daily, weekly, or every 1 to 12 months on a date or the first chosen weekday) for all drives, chosen hosts, kinds of drive or single drives. Recommended: a short self-test weekly or monthly, and a long self-test every 3 to 4 months, since a long self-test reads the whole drive and adds wear.
+- Linux, Proxmox VE, TrueNAS SCALE and Unraid
+- Windows and macOS
+- Docker and Home Assistant
+
+<p align="center"><img src="docs/screenshot-drives.png" alt="The Drives page: 14 drives on 5 hosts, two of them needing attention" width="900"></p>
+
+<p align="center"><sub>The screenshots come from the demo in <a href="#try-the-demo"><code>tools/demo.mjs</code></a>. Its hosts, drives and serial numbers are made up.</sub></p>
+
+## Contents
+
+- [Why BmhDrives](#why-bmhdrives)
+- [A tour](#a-tour)
+- [How it fits together](#how-it-fits-together)
+- [Install the server](#install-the-server)
+- [Add hosts](#add-hosts)
+- [Encryption](#encryption)
+- [Keep agents up to date](#keep-agents-up-to-date)
+- [Drive care and recommended settings](#drive-care-and-recommended-settings)
+- [Self-tests and schedules](#self-tests-and-schedules)
+- [Grades](#grades)
+- [Bays](#bays)
+- [Warranty and drive details](#warranty-and-drive-details)
+- [Notifications](#notifications)
+- [Home Assistant](#home-assistant)
+- [Users and roles](#users-and-roles)
+- [Backup and restore](#backup-and-restore)
+- [Security](#security)
+- [Settings reference](#settings-reference)
+- [Troubleshooting](#troubleshooting)
+- [Remove an agent, or BmhDrives](#remove-an-agent-or-bmhdrives)
+- [Development](#development)
+- [Support, credits and license](#support)
+
+## Why BmhDrives
+
+BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutiny) (see [Credits](#credits)) and adds:
+
+- **A Replace Soon grade.** It flags drives that aren't failing yet but are getting close:
+  - sectors being reallocated right now
+  - SSDs near the end of their rated life
+  - drives running hot
+  - attributes in the range where many drives fail within a year
+
+  It raises fewer false alarms than a raw threshold. One odd reading on a brand-new drive is a note, not a warning.
+- **Reasons, not numbers.** Every grade lists why, for example *Reallocated Sectors Count: 8 more replaced sectors in 30 days (8 total)*, and what to do next.
+- **Self-tests from anywhere.** Start or stop a short or long self-test from BmhDrives or Home Assistant. Watch its progress and see its result in the drive's history. Schedule self-tests daily, weekly, or every 1 to 12 months, for all drives, chosen hosts, kinds of drive or single drives.
+- **Easy on your drives.**
+  - Sleeping drives are left asleep.
+  - A scheduled self-test can wait until a hard drive spins up on its own.
+  - The About page checks your settings against the recommendations.
+- **Bays.** Draw each host as it looks: a desktop NAS, a rack server or a PC. Each bay lights up with its drive's health, and notifications say which tray to pull.
+- **Warranty and ownership.** Each drive keeps its purchase date, seller, price, warranty, location and notes. You get a reminder before the warranty ends.
+- **Pools, RAID and volumes.** Each host shows its ZFS pools, its Linux RAID arrays and how full each volume is.
 - **No agent on the server's own host.** The BmhDrives server reads its own drives directly.
-- **Agents that need no open port.** Agents connect out to BmhDrives and pick up commands by long-polling, so nothing listens on the hosts with the drives.
-- **Warranty and ownership.** Purchase date, seller, price, warranty end, location (bay, slot) and notes per drive, with a reminder before the warranty ends.
-- **Pools, RAID and volumes.** ZFS pools, Linux RAID arrays and how full each volume is, per host.
+- **Agents that need no open port.** Agents connect out to BmhDrives and long-poll for commands, so nothing listens on the hosts with the drives.
+- **Encrypted agents with one-click updates.** Agent connections are encrypted and pinned to the server's key by default. Updates are one click and are checked against checksums.
+- **Backup and restore.** Download one file, encrypted if you like, and keep daily backups. Restoring needs no restart.
 
-<p align="center"><img src="docs/screenshot-drives.png" alt="All drives, with the drives that need attention" width="800"></p>
+## A tour
+
+### Drives
+
+The home page first tells you whether any drive needs attention:
+
+- **The summary row** counts drives by grade, plus any self-tests running now.
+- **Needs Attention** lists every drive that isn't Healthy, with its first reason.
+- **All Drives** can be searched, and filtered to Needs Attention, HDD, SSD or NVMe. Each row shows the drive's host, health, temperature, power-on time, size and last self-test.
+
+Further down are your hosts' **Bays** and the **Recent Notifications**. The page updates live as reports come in, so there's nothing to refresh. **Read All Now** asks every host for a fresh reading.
+
+### A drive
+
+<p align="center"><img src="docs/screenshot-drive.png" alt="An Unhealthy drive: why, its temperature history, and its wear and errors over time" width="900"></p>
+
+A drive's page has six tabs:
+
+- **Overview** shows the grade with every reason, the temperature (and the highest seen), power-on time, power cycles and the drive's own SMART health check. It also has two charts:
+  - **Temperature** over a day, week, month or year.
+  - **Wear And Errors**: reallocated, pending and uncorrectable sectors, and cable errors. These readings most often come before a failure. Flat lines are good.
+- **Attributes** lists every SMART attribute with its value, normalized value, worst value and threshold. Each attribute also shows a status (**OK**, **Watch** or **Failing**) and the failure rate that Backblaze's drive statistics show for that value. Select an attribute for its history and its meaning. Any attribute can be ignored on one drive, for models that report it oddly.
+- **Self-Tests** has the drive's own self-test log and every self-test BmhDrives ran: when it ran, who or which schedule started it, and the result.
+- **Details & Warranty** has the name, location, purchase date, seller, price, warranty and notes.
+- **Notifications** lists everything that happened to this drive.
+- **Raw Output** has the full `smartctl` JSON, so you can see exactly what the drive reported.
+
+**Run Short Self-Test**, **Run Long Self-Test** and **Read Now** are on every drive's page, for operators and administrators.
+
+<p align="center"><img src="docs/screenshot-attributes.png" alt="SMART attributes with status, normalized values, thresholds and failure rates" width="900"></p>
+
+### A host and its bays
+
+<p align="center"><img src="docs/screenshot-host.png" alt="A TrueNAS host: its six bays and two M.2 slots lit by drive health, and its drives with warranty status" width="900"></p>
+
+A host's page has these sections:
+
+- **Header**: whether the host is reporting, plus its system, CPU, memory, reading interval and uptime.
+- **Bays**: its chassis, drawn as it looks.
+- **Drives**: every drive on the host, with its warranty.
+- **Pools And Arrays**: ZFS pools and Linux RAID arrays, with their health and last scrub.
+- **Agent**: the agent's connection, version and memory, and how long its last reading took.
+- **Host Settings**: reading options for this host only. They include how often to read, extra drives behind a RAID card, and drives to skip.
+
+### Agents
+
+<p align="center"><img src="docs/screenshot-agents.png" alt="The Agents page: five agents, four encrypted, one waiting for an update" width="900"></p>
+
+**Agents** lists every host's agent. For each agent it shows:
+
+- whether it's connected and when it was last seen
+- whether its connection is **Encrypted**
+- its version and how many drives it reports
+
+**Update** and **Update All** bring agents up to this server's version. The **Encryption** panel shows the server's certificate and key pin, and how many agents still use plain HTTP.
+
+### Add Agent
+
+<p align="center"><img src="docs/screenshot-add-agent.png" alt="Add Agent: pick the system, copy one command" width="900"></p>
+
+Pick what the host runs, then copy the one command shown and paste it on that host. The host appears under **See it here** a few seconds later. See [Add hosts](#add-hosts).
+
+### Schedules
+
+<p align="center"><img src="docs/screenshot-schedules.png" alt="Three self-test schedules: weekly short, quarterly long, and a daily one turned off" width="900"></p>
+
+Each schedule shows its drives, its next and last run, a **Run Now** button and an on/off switch. The switch is also a Home Assistant switch.
+
+<p align="center"><img src="docs/screenshot-add-schedule.png" alt="Add Schedule: short or long, daily, weekly or monthly, all drives or chosen ones" width="700"></p>
+
+### Notifications
+
+<p align="center"><img src="docs/screenshot-notifications.png" alt="Notification channels and history" width="900"></p>
+
+**Channels** lists where notifications go, what each channel sends, and whether its last message got through. **History** keeps every notification: what happened, what to do, and where the drive is.
+
+### About and drive care
+
+<p align="center"><img src="docs/screenshot-about.png" alt="About: what BmhDrives does to your drives, and your settings against the recommended ones" width="900"></p>
+
+**About And Drive Care** is linked from the footer and the profile menu. It lists everything BmhDrives does to your drives, what each costs, and what BmhDrives never does. It also checks your settings against the recommendations (see [Drive care](#drive-care-and-recommended-settings)).
+
+### Settings
+
+<p align="center"><img src="docs/screenshot-settings.png" alt="Settings: readings, sleeping drives and history" width="900"></p>
+
+Settings has these sections:
+
+- health rules
+- reading defaults and sleeping drives
+- how long history is kept
+- the Home Assistant connection
+- API keys
+- [backups](#backup-and-restore)
+
+### Light theme and phones
+
+<table>
+<tr>
+<td width="70%"><img src="docs/screenshot-light.png" alt="The Drives page in the light theme"></td>
+<td width="30%"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone"></td>
+</tr>
+</table>
+
+Switch between light and dark in the footer. The choice is saved in this browser. On a phone, tables become cards and the navigation folds into a menu.
 
 ## How it fits together
 
@@ -29,25 +184,35 @@ It builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutin
                                                                                      └───────────────────────┘
 ```
 
-This repository holds:
+- **The server** (`bmhdrives/`) is a Node.js app with a SQLite database and a Preact web app. It grades drives, keeps their history, runs schedules, sends notifications and serves the web app. It also reads the drives of the machine it runs on.
+- **Agents** run `smartctl` on each host every 15 minutes (adjustable) and send the results to the server. They pick up commands by long-polling, so the host needs no open port. Commands are: read now, start or stop a self-test, and update. While a self-test runs, the agent reports every minute.
+- **The Home Assistant integration** (`custom_components/bmhdrives/`) reads the server's API. It turns drives into devices, sensors, buttons and switches, and turns notifications into events.
 
-| Folder | |
+| Folder | Contents |
 |---|---|
-| `bmhdrives/` | The server and web app. A Home Assistant app, or a Docker container on its own. |
-| `bmhdrives/agent/` | The agent, its Dockerfile, and the Linux and Windows installers (the server hands these out). |
+| `bmhdrives/` | The server and web app. Runs as a Home Assistant app or on its own as a Docker container. |
+| `bmhdrives/agent/` | The agent, its Dockerfile, and the installers for Linux, macOS and Windows. The server hands these out. |
 | `bmhdrives-agent/` | The agent as a Home Assistant app, for a Home Assistant host reporting to a BmhDrives server elsewhere. |
 | `custom_components/bmhdrives/` | The Home Assistant integration. |
+| `tools/` | The demo, the screenshot tool, a fake `smartctl` for testing, and build helpers. |
+| `tests/` | Server tests and real `smartctl` samples (ATA, SATA SSD, NVMe, SAS and failing drives). |
+| `docs/` | The logo, the screenshots and the wording guide. |
 
 ## Install the server
 
 ### Option 1: Home Assistant app (recommended with Home Assistant)
 
 1. In Home Assistant, open **Settings → Apps → App Store**, then **⋮ → Repositories**, and add `https://github.com/richardbmh/bmhdrives`.
-2. Install **BmhDrives**. In its **Info** tab, turn off **Protection Mode** (reading drives needs raw access), then start it.
-3. Open **Drives** in the sidebar. The first Home Assistant user to open it becomes the administrator.
-4. Home Assistant offers the integration under **Settings → Devices & services → Discovered**. Select **Add**: no key to copy.
+2. Install **BmhDrives**. In its **Info** tab, turn off **Protection Mode**, because reading drives needs raw access. Then start the app.
+3. Open **Drives** in the sidebar. Home Assistant signs you in, so there's no password. The first Home Assistant user to open BmhDrives becomes its administrator. Everyone after that joins as a viewer, and an administrator can change their role.
+4. Home Assistant offers the integration under **Settings → Devices & services → Discovered**. Select **Add**. There's no key to copy.
 
-The integration is installed with HACS (**HACS → ⋮ → Custom repositories**, add this repository as an *Integration*), or by copying `custom_components/bmhdrives` into Home Assistant's `config/custom_components/` and restarting.
+Install the integration in one of two ways:
+
+- **With HACS**: open **HACS → ⋮ → Custom repositories** and add this repository as an *Integration*.
+- **By hand**: copy `custom_components/bmhdrives` into Home Assistant's `config/custom_components/`, then restart Home Assistant.
+
+Home Assistant's own backups include the BmhDrives app and its data.
 
 ### Option 2: Docker, without Home Assistant
 
@@ -58,53 +223,466 @@ docker compose up -d
 docker compose logs bmhdrives | grep "setup code"
 ```
 
-Open `http://THIS-MACHINE:8097`, enter the 8-digit setup code from the log, and create the administrator account.
+Open `http://THIS-MACHINE:8097`, enter the 8-digit setup code from the log, and create the administrator account. Or set `ADMIN_PASSWORD` before the first start: that creates the user `admin` with that password, and asks you to change it at the first sign-in.
 
-The container reads the host's own drives, so it runs with `--privileged` and `/dev` mounted. If it shouldn't, remove those lines from `docker-compose.yml` and set `LOCAL_DRIVES=off`.
+The container reads the host's own drives, so it runs with `--privileged` and with `/dev` mounted. If it shouldn't read them, remove those lines from `docker-compose.yml` and set `LOCAL_DRIVES=off`. The database, the HTTPS key and the daily backups are in the `data` folder next to `docker-compose.yml`.
 
-To connect Home Assistant to a BmhDrives server running in Docker, create an API key in BmhDrives (**Settings → API Keys**, access *View And Run Self-Tests*), then add the BmhDrives integration in Home Assistant with the server's address and that key.
+To connect Home Assistant to a BmhDrives server running in Docker:
+
+1. In BmhDrives, create an API key under **Settings → API Keys**, with access *View And Run Self-Tests*.
+2. In Home Assistant, add the BmhDrives integration with the server's address and that key.
+
+To update, run `git pull && docker compose up -d --build`.
 
 ### Option 3: Node.js directly
 
-Node.js 22.13 or newer and smartmontools 7 or newer:
+This needs Node.js 22.13 or newer and smartmontools 7 or newer:
 
 ```sh
 cd bmhdrives/web && npm ci && npx vite build
 cd ../server && npm ci --omit=dev && sudo npm start
 ```
 
-## Add hosts (agents)
+`sudo` is needed only to read this machine's own drives. With `LOCAL_DRIVES=off`, any user can run it.
 
-Open **Agents → Add Agent** (administrators). Pick what the host runs (each system has its logo), copy the one command shown, and paste it on that host. The command carries the server's address, a **Enrollment Token** (`bde_…`) and, with HTTPS on (the default), the **key pin** of BmhDrives' certificate. The agent uses the token once to add itself as a host and gets its own key. A few seconds later the host and its drives appear on the same page.
+### First steps
+
+1. **Add your other hosts** under **Agents → Add Agent**. See [Add hosts](#add-hosts).
+2. **Add self-test schedules.** While **Schedules** is empty, it offers **Add Recommended Schedules**: a weekly short self-test and a long self-test every 3 months.
+3. **Add a notification channel** under **Notifications → Add Channel**. **Save And Send Test** checks that it works.
+4. **Draw your bays** on each host's page with **Edit Bays**. This is optional, but notifications then say which tray to pull.
+5. **Fill in warranties** on each drive's **Details & Warranty** tab to get a reminder before one ends.
+6. **Download a backup** under **Settings → Backup And Restore**. Keep it somewhere other than this server.
+7. **Open About And Drive Care** in the footer to check your settings against the recommendations.
+
+## Add hosts
+
+Administrators add hosts under **Agents → Add Agent**:
+
+1. Pick what the host runs.
+2. Copy the one command shown.
+3. Paste it on that host.
+
+The command carries three things:
+
+- the server's address
+- an **Enrollment Token** (`bde_…`)
+- the **key pin** of BmhDrives' certificate, when HTTPS is on (the default)
+
+The agent uses the token once to add itself as a host, and gets its own **Agent Key** (`bda_…`). A few seconds later the host and its drives appear on the same page.
 
 | Platform | How |
 |---|---|
-| Linux, Proxmox VE | As root (on Proxmox, in the node's **Shell**): `curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install.sh \| BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh`. It installs smartmontools if needed, uses Node.js 22+ or downloads a private copy (checked against its published checksum), and runs the `bmhdrives-agent` systemd service. |
-| macOS | In Terminal, as yourself: the same line with `install-macos.sh`. It installs smartmontools with Homebrew, downloads Node.js if needed (checksum checked), and runs the agent at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests; USB drives need an enclosure that passes SMART through. |
-| Windows | In Windows PowerShell as administrator: the line from the page. It accepts the download only from the server with BmhDrives' certificate, installs smartmontools and Node.js with winget, and runs the agent at startup. |
-| Docker, Unraid | `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/os-release:/etc/host-os-release:ro -v /etc/hostname:/etc/host-hostname:ro -v bmhdrives-agent:/state -e BMHDRIVES_URL=https://SERVER:8443 -e BMHDRIVES_PIN=sha256//… -e BMHDRIVES_ENROLL=bde_… ghcr.io/richardbmh/bmhdrives-agent`. Keep the `/state` volume: it holds the agent's key. |
-| TrueNAS SCALE | A custom app with the same image (the page gives the YAML). |
-| Home Assistant | Install the **BmhDrives Agent** app and enter the address, pin and Enrollment Token. |
+| **Linux, Proxmox VE** | Run this as root. On Proxmox, use the node's **Shell**:<br>`curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install.sh \| BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh`<br>The script installs smartmontools if needed. It uses Node.js 22 or newer if installed, or downloads a private copy and checks it against its published checksum. The agent runs as the `bmhdrives-agent` service (systemd, or OpenRC on Alpine). In a Proxmox cluster, run it once on each node. |
+| **macOS** | Run the same line with `install-macos.sh` in Terminal, as yourself. The script installs smartmontools with Homebrew and downloads Node.js if needed, checking its checksum. The agent runs at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests. USB drives need an enclosure that passes SMART through. |
+| **Windows** | Run the line from the page in Windows PowerShell as administrator. It downloads the agent only from a server that has BmhDrives' certificate. It installs smartmontools and Node.js with winget and runs the agent at startup with Task Scheduler. Needs Windows 10 or 11, or Windows Server 2019 or newer. |
+| **Docker, Unraid** | `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/os-release:/etc/host-os-release:ro -v /etc/hostname:/etc/host-hostname:ro -v bmhdrives-agent:/state -e BMHDRIVES_URL=https://SERVER:8443 -e BMHDRIVES_PIN=sha256//… -e BMHDRIVES_ENROLL=bde_… ghcr.io/richardbmh/bmhdrives-agent`<br>Keep the `/state` volume. It holds the agent's key. |
+| **TrueNAS SCALE** | A custom app with the same image. The page gives the YAML to paste under **Apps → Discover Apps → ⋮ → Install via YAML**. |
+| **Home Assistant** | Install the **BmhDrives Agent** app from this repository. Enter the address, pin and Enrollment Token. |
 
-Running a command again on the same host reconnects it (with a new key), so there are no duplicates. After setting up your hosts you can make a new Enrollment Token, or turn it off, on the Add Agent page; hosts already set up keep working. A host's own key (`BMHDRIVES_KEY=bda_…`, from the host's page) still works in place of the Enrollment Token.
+Good to know:
 
-The agent only connects out to BmhDrives. It reads drives with `smartctl`, and runs or stops a self-test when asked. Drives behind RAID cards can be added per host (for example `/dev/sda:megaraid,0`), and sleeping drives are left asleep.
+- **No duplicates.** Running a command again on the same host reconnects it with a new key.
+- **You can replace or turn off the Enrollment Token** on the Add Agent page once your hosts are set up. Hosts already set up keep working.
+- **A host's own key also works.** Use `BMHDRIVES_KEY=bda_…`, from the host's page, in place of the Enrollment Token.
+- **The agent only connects out.** It reads drives with `smartctl`, and starts or stops a self-test when asked. It never writes to a drive.
+- **Drives behind a RAID card** can be added on the host's page under **Extra Drives**, for example `/dev/sda:megaraid,0`.
+- **Drives you don't want** can be left out under **Skip These Drives** on the host's page.
 
-### Encryption
+## Encryption
 
-BmhDrives serves HTTPS on port **8443** with its own certificate, made on first start and kept in the data folder. The install commands carry the certificate's key pin (`sha256//…`, the form curl uses), and the agent checks it on every connection: its reports, commands and downloads are encrypted, and it talks only to the server holding that key, so nobody on the network can read the traffic or pose as BmhDrives. An agent given the wrong pin refuses the server before sending anything, its Enrollment Token included. Port 8097 stays plain HTTP for the web app; you can open the app over HTTPS on 8443 too (your browser asks you to trust the certificate once).
+BmhDrives serves HTTPS on port **8443** with its own certificate. It makes the certificate on first start and keeps it in the data folder. The install commands carry the certificate's key pin (`sha256//…`, the form curl uses), and the agent checks it on every connection. The result:
 
-Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** on the Agents page: plain-HTTP reports and agent downloads are then refused. To use your own certificate instead, set `TLS_CERT` and `TLS_KEY`; agents then check it against the system's certificate authorities and no pin is used.
+- The agent's reports, commands and downloads are encrypted.
+- The agent talks only to the server that holds that key. Nobody on the network can read the traffic or pose as BmhDrives.
+- An agent given the wrong pin refuses the server before sending anything, including its Enrollment Token.
 
-### The Agents page
+Port 8097 stays plain HTTP for the web app. You can also open the app over HTTPS on 8443; your browser asks you once to trust the certificate.
 
-**Agents** lists every host with its agent: whether it's connected and when it was last seen, whether its connection is encrypted, its version, and its drives. A host's page shows the same agent in more detail: its address, how long it has run and what keeps it running (systemd, launchd, Docker, Task Scheduler), its memory, its Node.js and smartctl versions, and how long its last reading took.
+Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** on the Agents page. BmhDrives then refuses plain-HTTP reports and agent downloads.
 
-**Update** sends the agent this server's version. The agent downloads each file, checks it against the checksum the server sent, replaces its files only when all of them match, and restarts. An agent on plain HTTP is moved to HTTPS by the same button: it tries the new address and pin first and keeps the old one if that fails. **Update All** does every agent that needs it. Agents from 0.2.0 can't update themselves: run the new install command on them once. The Home Assistant agent app updates through Home Assistant.
+To use your own certificate, set `TLS_CERT` and `TLS_KEY`. Agents then check the certificate against the system's certificate authorities instead of a pin. To add names such as `nas.home.lan` to BmhDrives' own certificate, set `TLS_NAMES`.
 
-## Remove an agent
+## Keep agents up to date
 
-Each command stops the agent and deletes everything it installed and kept: the service, its files, its key and its log. They're also on the **Add Agent** page and on each host's page, under *Remove the agent*. Afterwards, delete the host on its page in BmhDrives to remove its drives and history there too.
+A host's page shows its agent in detail:
+
+- its address
+- how long it has been running
+- what keeps it running: systemd, OpenRC, launchd, Docker or Task Scheduler
+- its memory use
+- its Node.js and smartctl versions
+- how long its last reading took
+
+**Update** sends the agent this server's version. The agent then:
+
+1. downloads each file
+2. checks each one against the checksum the server sent
+3. replaces its files only if all of them match
+4. restarts
+
+If the agent uses plain HTTP, the same button moves it to HTTPS. The agent tries the new address and pin first, and keeps the old ones if that fails.
+
+**Update All** updates every agent that needs it. Agents from 0.2.0 can't update themselves, so run the new install command on those hosts once. The Home Assistant agent app and the Docker image update the usual way for their platform.
+
+## Drive care and recommended settings
+
+Reading SMART data doesn't wear a drive: it only asks the drive for its own health report. A few other things BmhDrives does have a cost, so it keeps them rare:
+
+| What BmhDrives does | Effect on the drive |
+|---|---|
+| Reading SMART data | None. Nothing is written. |
+| Listing drives | Can wake a drive, so it runs only as often as **Look For New Drives Every**. |
+| Waking a sleeping drive | One spin-up, which wears a hard drive. **Leave Sleeping Drives Asleep** keeps this rare. |
+| Short self-test | Light: about 2 minutes of reading inside the drive. |
+| Long self-test | Heavy: it reads the whole drive for hours, which adds heat and wear. Every 3 to 4 months is enough. |
+
+BmhDrives never does any of these:
+
+- write to a drive or change its data
+- change drive settings: power, cache or firmware
+- run a self-test unless you or a schedule start one
+- start a long self-test on an Unhealthy drive without asking first
+- wake a sleeping hard drive for a scheduled self-test, while **Run Self-Tests Only While Spinning** is on
+
+The About page checks each of these settings against yours:
+
+| Setting | Recommended | Default |
+|---|---|---|
+| Read Every | 15–60 minutes | 15 minutes |
+| Leave Sleeping Drives Asleep | On | On |
+| Look For New Drives Every | 6 hours or more | 6 hours |
+| Wake A Sleeping Drive Every | 24 hours, or never | 24 hours |
+| Run Self-Tests Only While Spinning | On | On |
+| Short self-test | Weekly or monthly | Not scheduled |
+| Long self-test | Every 3–4 months (3 or 4 times a year) | Not scheduled |
+| Hard Drive Heat Limit | 55 °C | 55 °C |
+| SSD Heat Limit | 70 °C | 70 °C |
+| SSD Life Used Limit | 90% | 90% |
+
+### Sleeping drives
+
+**Leave Sleeping Drives Asleep** is on by default. A drive that has spun down is skipped and read the next time it's awake.
+
+- **Look For New Drives Every** (6 hours) sets how often the list of drives is refreshed, because listing drives can wake them. **Read Now** always refreshes the list.
+- **Wake A Sleeping Drive Every** (24 hours) makes sure a drive that is always asleep still gets checked.
+- **Read Hard Drives Only While Spinning** sets that to never, so a sleeping drive is never woken to be read.
+
+Each host can change these settings on its own page, for example for a backup NAS whose disks sleep all week.
+
+## Self-tests and schedules
+
+| | Short self-test | Long self-test |
+|---|---|---|
+| What it does | Checks the drive's electronics and reads a sample of the surface | Reads every sector of the drive |
+| How long | About 2 minutes | Several hours; the drive gives its own estimate |
+| Wear | Light | Heavy: heat and hours of reading |
+| How often | Weekly or monthly | Every 3–4 months |
+
+Start a self-test from a drive's page, or with the buttons in Home Assistant. You can watch its progress and stop it from either place.
+
+- While the test runs, the drive shows **Testing** and its progress, and its host reports every minute.
+- The result goes to the drive's **Self-Tests** tab.
+- A failed self-test makes the drive **Unhealthy** and sends a notification.
+
+**Schedules** (operators and administrators) run self-tests for you. Each schedule has:
+
+- **A kind:** short or long.
+- **A frequency:** daily, weekly or monthly. A monthly schedule can repeat every 1 to 12 months, on a date or on the first chosen weekday. For example: *Every 3 months on the first Saturday at 01:00*.
+- **Drives:** all drives, or chosen hosts, kinds of drive (HDD, SSD, NVMe) or single drives.
+- **A switch** to turn it on or off, in BmhDrives and in Home Assistant.
+
+The form warns you when a long self-test would run more often than every 3 months.
+
+**Run Self-Tests Only While Spinning** is on by default. With it on, a scheduled self-test on a sleeping hard drive waits for the drive to spin up on its own:
+
+1. The drive shows **Waits For Spin-Up**.
+2. The test starts at the first reading that finds the drive awake.
+3. If the drive doesn't wake within 7 days, the test is cancelled.
+
+You can also cancel the test yourself on the drive's page. A self-test you start by hand always runs right away. A drive that is already testing is skipped, so schedules never stack.
+
+## Grades
+
+**Unhealthy**: back up the data and replace the drive. A drive is Unhealthy when:
+
+- the drive's own SMART health check failed
+- a critical attribute is below the maker's failure limit now
+- the last self-test failed
+- an NVMe drive reports media errors, a critical warning, spare space below its limit, or Life Used at 100%
+- a critical attribute is at a value where 10% or more of drives fail within a year
+
+**Replace Soon**: plan a replacement. A drive is Replace Soon when:
+
+- more sectors were reallocated in the last 30 days, or a critical attribute with no published failure rate counts reallocated or pending sectors
+- an attribute was below its failure limit in the past
+- an SSD's Life Used is 90% or more (adjustable)
+- spare space is within 10 points of its limit
+- there are new SATA cable errors in the last 30 days (often just a loose or faulty cable)
+- a non-critical attribute is at a value where 20% or more of drives fail within a year
+- it's hotter than the heat limit: 55 °C for hard drives, 70 °C for SSDs (adjustable)
+- it's older than the age limit (off by default)
+
+**Healthy**: none of the above.
+
+Some values only mark the attribute as **Watch**, without changing the grade:
+
+- a value where 10% to 20% of drives fail within a year
+- a value no drive in the statistics had, often because a vendor packs several counters into one number
+
+Any attribute can be ignored on one drive.
+
+The failure rates come from Backblaze's drive statistics, as collected by Scrutiny. Grades are worked out again at every reading. A drive that recovers, for example when cable errors stop, goes back to Healthy, and you can be notified of that too.
+
+## Bays
+
+On a host's page, **Edit Bays** draws the host as it looks:
+
+1. Pick a preset (a desktop NAS with 2 to 8 bays, a 1U to 4U rack, or a PC), or set up the bays yourself:
+   - number of bays and bays per row
+   - upright or flat trays, 3.5″ or 2.5″
+   - numbering
+   - M.2 slots for NVMe drives
+2. Click each bay and choose the drive in it. Check the serial number on the drive's label. Or use **Fill Empty Bays In Order**.
+
+Each bay's light shows its drive's health:
+
+| Light | Meaning |
+|---|---|
+| Green | Healthy |
+| Amber | Replace Soon |
+| Red, blinking | Unhealthy, or missing |
+| Blue | Self-test running |
+| Off | Empty bay |
+
+Every host with bays appears on the Drives page, and a drive's page names its bay. Notifications about a drive end with its location, for example *Location: Bay 4 of garage-nas.* The Home Assistant Health sensor has a `bay` attribute, so a notification can say which tray to pull.
+
+## Warranty and drive details
+
+Each drive's **Details & Warranty** tab holds:
+
+- a **name** such as *Tank A*, shown instead of the model everywhere
+- a **location**
+- the **purchase date**, **seller** and **price**
+- the **warranty**, in months or as an end date
+- **notes**
+
+The host's drive table shows when each warranty ends. A drive gets an amber badge with the days left when its warranty ends within the **Warranty Reminder** (30 days by default). A **Warranty** notification is sent once at that point.
+
+## Notifications
+
+Administrators add channels under **Notifications → Add Channel**:
+
+| Channel | What you need |
+|---|---|
+| **Home Assistant** | A notify action such as `notify.mobile_app_pixel_9`, or `persistent_notification`. It uses the connection under **Settings → Home Assistant**, which the Home Assistant app sets up for you. |
+| **Email** | The mail server, port, security (TLS, STARTTLS or none), sign-in, and the From and To addresses. |
+| **Discord** | A channel's webhook URL. |
+| **Telegram** | A bot token from @BotFather, and a chat ID or `@channel`. |
+| **Webhook** | Any URL. It receives a JSON `POST`. With a secret set, each request carries `X-BmhDrives-Signature: sha256=<HMAC-SHA256 of the body>`. |
+
+Each channel chooses what it sends. These are on by default for a new channel:
+
+| Notification | On by default |
+|---|---|
+| A drive's health gets worse | Yes |
+| A drive is healthy again | |
+| A self-test fails | Yes |
+| A self-test passes | |
+| A host stops reporting | Yes |
+| A host is back | |
+| A new host is set up | |
+| An agent is updated, or its update fails | |
+| A drive goes missing | Yes |
+| A new drive is found | |
+| A warranty is about to end | Yes |
+| A daily backup fails | Yes |
+
+Each notification has three parts:
+
+- **a title** that says what happened, for example *Old Archive on garage-nas: Unhealthy*
+- **the reasons**
+- **what to do**, plus the drive's location if its bays are set up
+
+Notifications that arrive together are sent as one message, so a host coming back with ten drives doesn't send ten. **Save And Send Test** checks a channel, and each channel shows when it last sent or why it failed. A host that stops reporting is noticed after three missed readings, or after **Host Not Reporting After** minutes if you set it.
+
+## Home Assistant
+
+The integration is set up automatically with the app, or with an API key otherwise. It adds the following.
+
+**For each drive**, a device under its host, with:
+
+- **Health** (`Healthy`, `Replace Soon` or `Unhealthy`), with the reasons and the bay as attributes
+- **Needs attention**: on when the drive is Replace Soon, Unhealthy or missing
+- **Temperature** and **Power-on time** (hours)
+- **Life used** and **Data written** (SSDs)
+- **Last self-test**, when it finished, and **Self-test progress**
+- buttons: **Run short self-test**, **Run long self-test** and **Stop self-test**
+
+**For each host**: **Agent connection** (Connected or Disconnected) and **Drives on host**.
+
+**For BmhDrives itself**: **Total drives** and **Drives needing attention**.
+
+**For each schedule**: a switch.
+
+**Health** gives the grade. **Needs attention** gives the same thing as on/off, for simple automations. Entity IDs didn't change when these names did, so existing automations keep working.
+
+Every new notification is also fired as an event, whether or not a Home Assistant channel is set up:
+
+- `bmhdrives_grade_worse`, `bmhdrives_grade_better`
+- `bmhdrives_test_failed`, `bmhdrives_test_passed`
+- `bmhdrives_host_offline`, `bmhdrives_host_back`, `bmhdrives_host_new` (when turned on)
+- `bmhdrives_drive_missing`, `bmhdrives_drive_new`
+- `bmhdrives_warranty`, `bmhdrives_agent_update`, `bmhdrives_backup_failed`
+
+Each event carries `title`, `message`, `level` (`critical`, `warning`, `positive` or `info`), `drive_id` and `host_id`. For example, this automation flashes a light and sends a message to a phone when a drive's health gets worse:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: bmhdrives_grade_worse
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.office
+    data:
+      flash: long
+      color_name: red
+  - action: notify.mobile_app_pixel_9
+    data:
+      title: "{{ trigger.event.data.title }}"
+      message: "{{ trigger.event.data.message }}"
+```
+
+## Users and roles
+
+Administrators manage users under **Users** in the profile menu.
+
+| Role | Can |
+|---|---|
+| **Viewer** | View drives, hosts, self-tests, schedules and notifications. |
+| **Operator** | Everything a viewer can, plus run and stop self-tests, read drives now, and edit drive details and schedules. |
+| **Administrator** | Everything, including hosts, agents, bays, notification channels, settings, API keys, backups and users. |
+
+Every user can change their own name and password under **Account**.
+
+## Backup and restore
+
+<p align="center"><img src="docs/screenshot-backup.png" alt="Backup And Restore in Settings" width="900"></p>
+
+Administrators find these under **Settings → Backup And Restore**:
+
+- **Download Backup** saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
+  - A password (at least 8 characters) encrypts the file with AES-256-GCM.
+  - Without a password, anyone with the file can read the saved passwords and tokens in it.
+  - A lost password can't be recovered.
+- **Daily backups** are saved in the data folder under `backups/`.
+  - **Keep Daily Backups** sets how many are kept (7 by default; 0 turns them off).
+  - They sit on the same disk as BmhDrives, so download one now and then.
+  - A failed daily backup sends a notification.
+  - **Save Backup Now** makes one right away.
+- **Restore** works from the list or from **Restore From File**:
+  1. It checks the file first: format, password, database integrity and version.
+  2. It saves the current data as a **Before Restore** backup.
+  3. It swaps in the backup without a restart.
+
+  An older backup is brought up to date. The HTTPS key is restored too, so agents set up before the backup keep connecting.
+- As a Home Assistant app, BmhDrives is also included in Home Assistant's own backups.
+
+## Security
+
+**Signing in**
+- Creating the first account needs the setup code from the server log. The exceptions are creating it from the server itself, or setting `ADMIN_PASSWORD`.
+- Passwords are hashed with scrypt.
+- Failed sign-ins are throttled per address and per account.
+
+**Codes, tokens and keys**
+
+| Secret | Format | What it allows |
+|---|---|---|
+| Setup Code | 8 digits | Creating the first administrator. It's shown only in the server log. |
+| Enrollment Token | `bde_…` | Adding or reconnecting a host, and nothing else. It's checked in constant time, failed tries are throttled, and it can be replaced or turned off. |
+| Agent Key | `bda_…` | Only its own host's agent endpoints. It's made when the agent joins, and can be replaced on the host's page. |
+| API Key | `bdk_…` | Read only, or *View And Run Self-Tests*. For the Home Assistant integration and scripts. |
+
+All of them are stored as hashes and can be revoked.
+
+**Agents and drives**
+- Device names are checked strictly, then passed to `smartctl` as separate arguments, never through a shell.
+- Agents talk to the server over HTTPS with a pinned key (see [Encryption](#encryption)). The server can refuse plain-HTTP agents.
+- Agent updates are checked file by file against SHA-256 checksums before any file is replaced.
+
+**Behind a reverse proxy**
+- Set `TRUST_PROXY=1`. Sign-in throttling then sees the real client address, and `X-Forwarded-Proto` counts as HTTPS.
+
+**Backups**
+- Saved backups are readable only by the server's user (mode 600). Downloads can be encrypted; see [Backup and restore](#backup-and-restore).
+
+## Settings reference
+
+### Environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `HTTP_PORT` | `8097` | The web app and plain-HTTP agents. |
+| `HTTPS_PORT` | `8443` | HTTPS with BmhDrives' own certificate. `0` turns it off. |
+| `TLS_CERT`, `TLS_KEY` | | Your own certificate and key (PEM), used instead. |
+| `TLS_NAMES` | | Extra names for BmhDrives' own certificate, such as `nas.home.lan`. |
+| `DATA_DIR` | `./data` (`/data` in Docker) | The database, the HTTPS key and daily backups. |
+| `LOCAL_DRIVES` | `on` | `off` if this server shouldn't read its own drives. |
+| `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`, such as `/dev/sda:megaraid,0; /dev/sda:megaraid,1`. |
+| `ADMIN_PASSWORD` | | Creates the `admin` user at the first start. |
+| `SMARTCTL` | `smartctl` | The path to smartctl. |
+| `TRUST_PROXY` | off | Reads the client address from `X-Forwarded-For`. |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
+
+### In the app (Settings)
+
+| Setting | Default | Description |
+|---|---|---|
+| Temperature Unit | °C | °C or °F, used everywhere. |
+| Hard Drive Heat Limit / SSD Heat Limit | 55 °C / 70 °C | A hotter drive is Replace Soon. |
+| SSD Life Used Limit | 90% | The share of its rated writes an SSD has used. |
+| Age Limit | 0 (off) | Years of power-on time after which a drive is Replace Soon. |
+| Warranty Reminder | 30 days | 0 turns it off. |
+| Read Every | 15 min | Each host can change it. |
+| Host Not Reporting After | 0 | 0 means after three missed readings. |
+| Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
+| Read Hard Drives Only While Spinning | Off | A sleeping drive is never woken to be read. |
+| Run Self-Tests Only While Spinning | On | A scheduled self-test waits for a sleeping hard drive to spin up. |
+| Look For New Drives Every | 6 hours | |
+| Wake A Sleeping Drive Every | 24 hours | |
+| Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |
+| Keep Daily Backups | 7 | 0 turns daily backups off. |
+
+## Troubleshooting
+
+**A drive is missing from a host.**
+- Drives behind a RAID card or in a USB enclosure may not show up in the scan. Add them under **Extra Drives** on the host's page with their `smartctl` type, such as `/dev/sda:megaraid,0` or `/dev/sdb:sat`.
+- Some USB enclosures don't pass SMART through at all.
+
+**The Home Assistant app shows no drives.**
+- Turn off **Protection Mode** in the app's **Info** tab, then restart the app.
+
+**A host shows Disconnected.**
+- Check that the agent is running: `systemctl status bmhdrives-agent` on Linux, or in Task Scheduler on Windows.
+- Check that the host can reach the server's address and port.
+- Read the agent's log: `/var/log/bmhdrives-agent.log` on Linux and macOS, `%ProgramData%\BmhDrives\Agent\agent.log` on Windows.
+
+**An agent shows Not Encrypted.**
+- Select **Update** on the Agents page to move the agent to HTTPS.
+- Or run the install command from **Add Agent** again on that host.
+
+**Agents stopped connecting after the server was reinstalled.**
+- The server made a new HTTPS key, so the pin changed. Restore a backup to bring the old key back, or run the new install command on each host.
+
+**A scheduled self-test doesn't start.**
+- With **Run Self-Tests Only While Spinning** on, a scheduled self-test on a sleeping hard drive waits for the drive to spin up, and the drive shows **Waits For Spin-Up**. Start a self-test by hand to run it right away.
+- Apple's internal SSDs can't run self-tests.
+
+## Remove an agent, or BmhDrives
+
+Each command below stops the agent and deletes everything it installed and kept: the service, its files, its key and its log. The same commands are on the **Add Agent** page and on each host's page, under *Remove the agent*. Afterwards, delete the host on its page in BmhDrives to remove its drives and history there too.
 
 **Linux, Proxmox VE.** On the host, as root:
 
@@ -112,15 +690,15 @@ Each command stops the agent and deletes everything it installed and kept: the s
 systemctl disable --now bmhdrives-agent 2>/dev/null; rm -f /etc/systemd/system/bmhdrives-agent.service; systemctl daemon-reload 2>/dev/null; rc-service bmhdrives-agent stop 2>/dev/null; rc-update del bmhdrives-agent 2>/dev/null; rm -f /etc/init.d/bmhdrives-agent; pkill -f "[/]opt/bmhdrives-agent/agent[.]js"; rm -rf /opt/bmhdrives-agent /var/lib/bmhdrives-agent /etc/bmhdrives-agent.env /var/log/bmhdrives-agent.log; echo "BmhDrives agent removed"
 ```
 
-smartmontools stays installed. To remove it too, use your package manager (apt remove smartmontools, for example).
+smartmontools stays installed. To remove it too, use your package manager, for example `apt remove smartmontools`.
 
-**macOS.** In Terminal, as yourself (it asks for your password):
+**macOS.** In Terminal, as yourself. It asks for your password:
 
 ```sh
 sudo launchctl bootout system/com.bmhsmart.bmhdrives-agent 2>/dev/null; sudo rm -rf /Library/LaunchDaemons/com.bmhsmart.bmhdrives-agent.plist /usr/local/bmhdrives-agent /var/log/bmhdrives-agent.log && echo "BmhDrives agent removed"
 ```
 
-smartmontools stays installed. To remove it too: brew uninstall smartmontools
+smartmontools stays installed. To remove it too: `brew uninstall smartmontools`
 
 **Windows.** In PowerShell as administrator:
 
@@ -128,7 +706,7 @@ smartmontools stays installed. To remove it too: brew uninstall smartmontools
 Stop-ScheduledTask -TaskName 'BmhDrives Agent' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'BmhDrives Agent' -Confirm:$false -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -like '*BmhDrives\Agent*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Remove-Item -Recurse -Force "$env:ProgramData\BmhDrives" -ErrorAction SilentlyContinue; 'BmhDrives agent removed'
 ```
 
-smartmontools and Node.js stay installed. To remove them too: winget uninstall smartmontools.smartmontools; winget uninstall OpenJS.NodeJS.LTS
+smartmontools and Node.js stay installed. To remove them too: `winget uninstall smartmontools.smartmontools; winget uninstall OpenJS.NodeJS.LTS`
 
 **Docker, Unraid.** On the host:
 
@@ -136,106 +714,70 @@ smartmontools and Node.js stay installed. To remove them too: winget uninstall s
 docker rm -f bmhdrives-agent; docker volume rm bmhdrives-agent; docker rmi ghcr.io/richardbmh/bmhdrives-agent:latest
 ```
 
-With Docker Compose: docker compose down -v in its folder.
+With Docker Compose, run `docker compose down -v` in its folder instead.
 
-**TrueNAS SCALE.** In TrueNAS, open Apps, select bmhdrives-agent and choose Delete. Then, in System → Shell:
+**TrueNAS SCALE.** In TrueNAS, open **Apps**, select **bmhdrives-agent** and choose **Delete**. Then run this in **System → Shell**:
 
 ```sh
 sudo docker volume ls -q | grep bmhdrives-agent | xargs -r sudo docker volume rm
 ```
 
-**Home Assistant.** In Home Assistant, open Settings → Apps → BmhDrives Agent and choose Uninstall. Turn on “Also permanently delete this app’s data” when it’s offered.
+**Home Assistant.** Open **Settings → Apps → BmhDrives Agent** and choose **Uninstall**. Turn on *Also permanently delete this app's data* when it's offered.
 
-To remove BmhDrives itself: with Docker, `docker compose down` in its folder, then delete the `data` folder; in Home Assistant, uninstall the BmhDrives app (and remove the BmhDrives integration).
-
-## Bays
-
-<p align="center"><img src="docs/screenshot-bays.png" alt="A host's bays, each lit by its drive's health" width="800"></p>
-
-On a host's page, **Edit Bays** draws the host as it looks: pick a preset (desktop NAS with 2 to 8 bays, 1U to 4U racks, a PC) or set the bays, bays per row, upright or flat trays, 3.5″ or 2.5″, numbering, and M.2 slots for NVMe drives. Then click each bay and choose the drive in it (check the serial on the drive's label), or **Fill Empty Bays In Order**.
-
-Each bay's light shows its drive's health: green Healthy, amber Replace Soon, red (blinking) Unhealthy or missing, blue while a self-test runs. The dashboard shows every host with bays, and a drive's page names its bay. Notifications about a drive end with its location (*Location: Bay 2 of NAS.*), and the Home Assistant Health sensor has a `bay` attribute, so a notification can say which tray to pull.
-
-## Grades
-
-**Unhealthy**: back up the data and replace the drive.
-- The drive's own SMART health check failed
-- A critical attribute is below the maker's failure limit now
-- The last self-test failed
-- NVMe: media errors, a critical warning, spare space below its limit, or Life Used at 100%
-- A critical attribute is at a value where 10% or more of drives fail within a year
-
-**Replace Soon**: plan a replacement.
-- Reallocated or pending sectors above 0 on a critical attribute, or more reallocated sectors in the last 30 days
-- An attribute was below its failure limit in the past
-- SSD Life Used at 90% or more (adjustable)
-- Spare space within 10 points of its limit
-- New SATA cable errors in the last 30 days
-- A non-critical attribute at a value where 20% or more of drives fail within a year
-- Hotter than the heat limit: 55 °C for hard drives, 70 °C for SSDs (adjustable)
-- Older than the age limit (off by default)
-
-**Healthy**: none of the above.
-
-Any attribute can be ignored on one drive, for models that report it oddly.
-
-## Home Assistant
-
-Each drive is a device under its host, with:
-
-- **Health** (`Healthy`, `Replace Soon`, `Unhealthy`; the reasons and the bay are attributes), **Needs attention** (on when the drive is Replace Soon, Unhealthy or missing), **Temperature**, **Power-on time** (hours), **Life used** and **Data written** (SSDs), **Last self-test** and when it finished, **Self-test progress**
-- **Run short self-test**, **Run long self-test** and **Stop self-test** buttons
-
-Each host has **Agent connection** (Connected or Disconnected) and **Drives on host**; the BmhDrives device has **Total drives** and **Drives needing attention**. **Health** gives the grade; **Needs attention** is the same thing as on/off, for simple automations. Entity IDs didn't change with these names, so existing automations keep working. Each self-test schedule is a switch. New notifications are fired as events (`bmhdrives_grade_worse`, `bmhdrives_grade_better`, `bmhdrives_test_failed`, `bmhdrives_test_passed`, `bmhdrives_host_offline`, `bmhdrives_host_back`, `bmhdrives_drive_missing`, `bmhdrives_drive_new`, `bmhdrives_warranty`; `bmhdrives_host_new` too when turned on) for automations.
-
-## Backup and restore
-
-**Settings → Backup And Restore** (administrators):
-
-- **Download Backup** makes one `.bmhbak` file with every setting, host, drive and its history, user, channel and the server's own HTTPS key. Give it a password (at least 8 characters) to encrypt it with AES-256-GCM. Without one, anyone with the file can read saved passwords and tokens. A lost password can't be recovered.
-- **Daily backups** are saved in the data folder (`backups/`), 7 kept by default (**Keep Daily Backups**, 0 turns them off). They sit on the same disk as BmhDrives, so download one now and then. A failed daily backup sends a notification.
-- **Restore** checks the file first (format, password, database integrity, version), saves the current data as a **Before Restore** backup, then swaps the backup in without a restart. An older backup is brought up to date. Restoring the HTTPS key from the backup keeps agents set up before it connected.
-- As a Home Assistant app, Home Assistant's own backups include BmhDrives too.
-
-## Security
-
-- The first account needs the setup code printed in the server log, unless it's created from the server itself; or set `ADMIN_PASSWORD` to create `admin` at the first start (it must then be changed at first sign-in).
-- Roles: **Viewer** views drives, hosts, self-tests and notifications. **Operator** also runs self-tests and edits drive details and schedules. **Administrator** also manages hosts, agents, notifications, settings and users.
-- The Enrollment Token (`bde_…`) can only add a host or reconnect one; it is checked in constant time, failed tries are throttled, and it can be replaced or turned off. Agent keys (`bda_…`) work only for their own host's agent endpoints. API keys (`bdk_…`) are read-only or *View And Run Self-Tests*. Keys are stored as hashes and can be revoked.
-- Device names reach `smartctl` as separate arguments with no shell, and only after a strict check.
-- Agents talk to the server over HTTPS with a pinned key (see *Encryption*); the server can refuse plain-HTTP agents. Agent updates are checked file by file against SHA-256 checksums before anything is replaced.
-- Behind a reverse proxy, set `TRUST_PROXY=1` so sign-in throttling sees the real client address (and `X-Forwarded-Proto` counts as HTTPS).
-
-## Settings
-
-| Environment variable | Default | |
-|---|---|---|
-| `HTTP_PORT` | `8097` | |
-| `HTTPS_PORT` | `8443` | HTTPS with BmhDrives' own certificate. `0` turns it off. |
-| `TLS_CERT`, `TLS_KEY` | | Your own certificate and key (PEM) instead. |
-| `TLS_NAMES` | | Extra names for BmhDrives' own certificate, such as `nas.home.lan`. |
-| `DATA_DIR` | `./data` (`/data` in Docker) | The SQLite database. |
-| `LOCAL_DRIVES` | `on` | `off` if this server shouldn't read its own drives. |
-| `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`: `/dev/sda:megaraid,0; /dev/sda:megaraid,1` |
-| `ADMIN_PASSWORD` | | Creates the `admin` user at the first start. |
-| `SMARTCTL` | `smartctl` | Path to smartctl. |
-| `TRUST_PROXY` | off | Read the client address from `X-Forwarded-For`. |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-
-Health rules, how often hosts read their drives, and how long history is kept are under **Settings** in the app. With **Leave Sleeping Drives Asleep** on (the default), a spun-down drive is skipped and read the next time it's awake; **Look For New Drives Every** (6 hours) limits how often the drive list is refreshed, since listing can wake drives, and **Wake A Sleeping Drive Every** (24 hours) makes sure an always-sleeping drive is still checked. **Read Hard Drives Only While Spinning** never wakes a drive to read it. **Run Self-Tests Only While Spinning** (on by default) makes a scheduled self-test on a sleeping hard drive wait until the drive spins up on its own, for up to 7 days; a self-test you start by hand runs right away. Each host can change the reading settings on its own page. **About And Drive Care** checks your settings against these recommendations.
+**BmhDrives itself.**
+- With Docker: run `docker compose down` in its folder, then delete the `data` folder.
+- In Home Assistant: uninstall the BmhDrives app, then remove the BmhDrives integration.
 
 ## Development
 
 ```sh
-cd bmhdrives/server && npm ci && npm test   # grading engine and end-to-end server tests
-node tools/sync-collector.mjs               # after changing server/src/collector.js
+cd bmhdrives/server && npm ci && npm test     # grading engine and end-to-end server tests
+cd bmhdrives/web && npm ci && npx vite build  # the web app (the server serves web/dist)
+node tools/sync-collector.mjs                 # after changing server/src/collector.js
 ```
 
-`tools/fake-smartctl.mjs` stands in for smartctl with real drive data (`SMARTCTL=tools/fake-smartctl.mjs`), including self-tests that pass or fail, so everything can be tried without real drives.
+`tools/fake-smartctl.mjs` stands in for smartctl with real drive data (`SMARTCTL=tools/fake-smartctl.mjs`). Its self-tests can pass or fail, so you can try everything without real drives.
+
+### Try the demo
+
+```sh
+node tools/demo.mjs
+```
+
+The demo starts a throwaway BmhDrives on `http://localhost:8197`, with HTTPS on 8543. It uses a temporary data folder and reads none of your drives. It sets up five made-up hosts:
+
+| Host | System | Drives |
+|---|---|---|
+| garage-nas | TrueNAS | Six drives in drawn bays: one failing, one wearing out |
+| pve-01 | Proxmox | An NVMe drive, a SATA SSD and a SAS drive |
+| media-server | Ubuntu | Two drives, on an agent that needs an update |
+| studio-mac | macOS | Its internal Apple SSD |
+| office-pc | Windows | An NVMe drive and a hard drive |
+
+It also adds:
+
+- a month of temperature and wear history
+- self-test results
+- schedules
+- users
+- notification channels
+- a backup
+
+Sign in as `admin` with the password `demo-password-1`. Press Ctrl-C to stop the demo and delete its data. With `--seed-only`, it prints a session token and exits.
+
+To retake this README's screenshots from a running demo, you need Google Chrome, or set `CHROME` to the browser's path:
+
+```sh
+HOST_MAP=bmhdrives.home.lan node tools/screenshots.mjs http://bmhdrives.home.lan:8197 <session token> /tmp/shots / /agents /schedules /about
+```
+
+## Support
+
+BmhDrives is free. If it saved a drive, or your data, you can [buy me a coffee](https://buymeacoffee.com/richardbmh). The link is also in the app's footer.
 
 ## Credits
 
-BmhDrives builds on [Scrutiny](https://github.com/AnalogJ/scrutiny) by Jason Kulatunga (MIT license): its SMART attribute descriptions, its failure-rate thresholds from [Backblaze's drive statistics](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), and its smartctl test data. See [NOTICE](NOTICE).
+BmhDrives builds on [Scrutiny](https://github.com/AnalogJ/scrutiny) by Jason Kulatunga (MIT license). It uses Scrutiny's SMART attribute descriptions, its failure-rate thresholds from [Backblaze's drive statistics](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), and its smartctl test data. See [NOTICE](NOTICE).
 
 ## License
 
