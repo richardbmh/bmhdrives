@@ -58,7 +58,7 @@ docker compose up -d
 docker compose logs bmhdrives | grep "setup code"
 ```
 
-Open `http://THIS-MACHINE:8097`, enter the 8-digit setup code from the log, and create the administrator account. (From the machine itself, at `http://localhost:8097`, no code is needed.)
+Open `http://THIS-MACHINE:8097`, enter the 8-digit setup code from the log, and create the administrator account.
 
 The container reads the machine's own drives, so it runs with `--privileged` and `/dev` mounted. If it shouldn't, remove those lines from `docker-compose.yml` and set `LOCAL_DRIVES=off`.
 

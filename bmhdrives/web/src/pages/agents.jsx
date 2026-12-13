@@ -23,8 +23,8 @@ export function serverGuess(meta) {
 
 export function InstallSteps({ system, url, token }) {
   const IMAGE = 'ghcr.io/richardbmh/bmhdrives-agent:latest';
-  const docker = `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged \\\n  -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/hostname:/etc/host-hostname:ro \\\n  -v bmhdrives-agent:/state \\\n  -e BMHDRIVES_URL=${url} \\\n  -e BMHDRIVES_ENROLL=${token} \\\n  ${IMAGE}`;
-  const compose = `services:\n  bmhdrives-agent:\n    image: ${IMAGE}\n    container_name: bmhdrives-agent\n    restart: unless-stopped\n    privileged: true\n    volumes:\n      - /dev:/dev:ro\n      - /run/udev:/run/udev:ro\n      - /etc/hostname:/etc/host-hostname:ro\n      - bmhdrives-agent:/state\n    environment:\n      BMHDRIVES_URL: ${url}\n      BMHDRIVES_ENROLL: ${token}\nvolumes:\n  bmhdrives-agent:`;
+  const docker = `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged \\\n  -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/hostname:/etc/host-hostname:ro \\\n  -v /etc/os-release:/etc/host-os-release:ro -v bmhdrives-agent:/state \\\n  -e BMHDRIVES_URL=${url} \\\n  -e BMHDRIVES_ENROLL=${token} \\\n  ${IMAGE}`;
+  const compose = `services:\n  bmhdrives-agent:\n    image: ${IMAGE}\n    container_name: bmhdrives-agent\n    restart: unless-stopped\n    privileged: true\n    volumes:\n      - /dev:/dev:ro\n      - /run/udev:/run/udev:ro\n      - /etc/hostname:/etc/host-hostname:ro\n      - /etc/os-release:/etc/host-os-release:ro\n      - bmhdrives-agent:/state\n    environment:\n      BMHDRIVES_URL: ${url}\n      BMHDRIVES_ENROLL: ${token}\nvolumes:\n  bmhdrives-agent:`;
   const step = (n, body) => <li key={n}>{body}</li>;
   if (system === 'linux') return (
     <ol class="steps">

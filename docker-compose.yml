@@ -13,6 +13,9 @@ services:
       - ./data:/data
       - /dev:/dev:ro
       - /run/udev:/run/udev:ro
+      # Show this machine's name and system instead of the container's.
+      - /etc/hostname:/etc/host-hostname:ro
+      - /etc/os-release:/etc/host-os-release:ro
     ports:
       - "8097:8097"
     environment:
