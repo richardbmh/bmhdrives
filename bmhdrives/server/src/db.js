@@ -1,5 +1,6 @@
 // SQLite through Node's built-in driver: no setup, one file in the data folder.
 // One connection; a transaction holds every other query until it finishes.
+import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from './config.js';
@@ -8,9 +9,11 @@ import { logger } from './log.js';
 
 const log = logger('db');
 export let db = null;
+let DatabaseSync = null;
 
 export async function openDb(file = path.join(config.dataDir, 'bmhdrives.db')) {
-  const { DatabaseSync } = await import('node:sqlite');
+  // Loaded once; afterwards a reopen replaces db without yielding, so no query sees it closed.
+  if (!DatabaseSync) ({ DatabaseSync } = await import('node:sqlite'));
   const raw = new DatabaseSync(file);
   raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   const norm = (p) => p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? Number(v) : v));
@@ -37,6 +40,8 @@ export async function openDb(file = path.join(config.dataDir, 'bmhdrives.db')) {
       } finally { open = null; done(); }
     },
     async close() { raw.close(); },
+    // Close, run fn (sync), and start openDb before anything else can query the closed handle.
+    async swap(fn) { await idle(); raw.close(); fn(); return openDb(file); },
   };
   await db.tx(async (t) => {
     for (const s of SCHEMA) await t.exec(s);
@@ -56,6 +61,17 @@ export async function openDb(file = path.join(config.dataDir, 'bmhdrives.db')) {
 export const newId = (prefix = '') => prefix + crypto.randomBytes(9).toString('base64url');
 export const sha256 = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 export const parseJson = (s, fallback = null) => { if (s == null) return fallback; try { return JSON.parse(s); } catch { return fallback; } };
+
+// Swap the live database for a checked copy (a restore). Waits for any transaction, then closes,
+// replaces and reopens without yielding in between; migrations bring an older backup up to date.
+export async function replaceDb(fromFile) {
+  const file = db.file;
+  await db.swap(() => {
+    for (const x of ['-wal', '-shm']) fs.rmSync(file + x, { force: true });
+    fs.renameSync(fromFile, file);
+    cache.clear();
+  });
+}
 
 // ---- settings (key/value JSON) ----------------------------------------------------------------
 const cache = new Map();
@@ -89,6 +105,7 @@ export const DEFAULT_PREFS = {
   auditDays: 0,           // 0 keeps everything
   offlineAfterMin: 0,     // 0 = three missed reports
   warrantyWarnDays: 30,
+  backupKeep: 7,          // daily backups kept in DATA_DIR/backups (0: no daily backups)
 };
 
 export async function prefs() {

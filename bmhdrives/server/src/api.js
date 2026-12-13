@@ -19,6 +19,9 @@ import { publicChannel, cleanChannel, sendTest, KINDS as CHANNEL_KINDS } from '.
 import { EVENT_KINDS, bus } from './events.js';
 import { integrationState } from './integration.js';
 import { newId } from './db.js';
+import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir } from './backup.js';
+import { readBody } from './http.js';
+import fs from 'node:fs';
 
 export const router = new Router();
 const auth = async (req) => { await authenticate(req); };
@@ -481,13 +484,63 @@ router.delete('/api/channels/:id', role('admin'), async (req) => {
 });
 
 // ---- settings -----------------------------------------------------------------------------------------
+// ---- backup and restore (admin) ----------------------------------------------------------------
+const sendBackup = (res, name, file) => {
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${name}"`, 'Content-Length': file.length, 'Cache-Control': 'no-store' });
+  res.end(file);
+};
+router.get('/api/backups', role('admin'), async () => ({ backups: listBackups(), keep: (await prefs()).backupKeep, folder: backupDir(), addon: config.isAddon }));
+// Download a new backup now (optionally with a password). Not kept on the server.
+router.post('/api/backups/download', role('admin'), async (req, res) => {
+  const b = await readJson(req);
+  const password = String(b.password || '');
+  if (password && password.length < 8) throw new HttpError(400, 'Use a password of at least 8 characters, or leave it empty.');
+  const out = await manualBackup(password);
+  await audit({ req, action: 'backup.download', summary: `Downloaded a backup${password ? ' with a password' : ''}` });
+  sendBackup(res, out.name, out.file);
+});
+// Save a backup on the server now.
+router.post('/api/backups', role('admin'), async (req) => {
+  const name = saveBackup(await makeBackup({ reason: 'manual' }));
+  await audit({ req, action: 'backup.create', summary: `Saved backup ${name}` });
+  return { name };
+});
+router.get('/api/backups/:name', role('admin'), async (req, res) => {
+  const full = backupPath(req.params.name);
+  await audit({ req, action: 'backup.download', summary: `Downloaded ${req.params.name}` });
+  sendBackup(res, req.params.name, fs.readFileSync(full));
+});
+router.delete('/api/backups/:name', role('admin'), async (req) => {
+  fs.rmSync(backupPath(req.params.name));
+  await audit({ req, action: 'backup.delete', summary: `Deleted backup ${req.params.name}` });
+  return { ok: true };
+});
+const afterRestore = async (req, out, from) => {
+  // The restored database has its own users and sessions; this audit entry goes into it.
+  await audit({ req, user: null, username: req.user?.username, action: 'backup.restore', summary: `Restored ${from} (made ${new Date(out.head.created_at).toISOString()}, BmhDrives ${out.head.app_version})` });
+  bus.emit('changed', { kinds: ['drives', 'tests', 'events', 'schedules'] });
+  return { restored: true, created_at: out.head.created_at, app_version: out.head.app_version, counts: out.head.counts, key_restored: out.keyRestored };
+};
+router.post('/api/backups/:name/restore', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const out = await restoreBackup(fs.readFileSync(backupPath(req.params.name)), b.password);
+  return afterRestore(req, out, req.params.name);
+});
+// Restore from an uploaded file: the raw bytes, with the password (if any) in a header.
+router.post('/api/restore', role('admin'), async (req) => {
+  const buf = await readBody(req, 1024 ** 3);
+  if (!buf.length) throw new HttpError(400, 'Choose a backup file.');
+  const out = await restoreBackup(buf, req.headers['x-backup-password'] ? decodeURIComponent(String(req.headers['x-backup-password'])) : '');
+  return afterRestore(req, out, 'an uploaded file');
+});
+
 router.get('/api/settings', role('admin'), async () => {
   const ha = await settings.get('ha', {});
   return { prefs: await prefs(), defaults: DEFAULT_PREFS, version: config.version, addon: config.isAddon, ha: { url: ha.url || config.ha.url || '', token_set: Boolean(ha.token || config.ha.token) } };
 });
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
-  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365],
+  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

@@ -20,6 +20,7 @@ export const EVENT_KINDS = {
   drive_missing: { label: 'A drive goes missing', default: true },
   drive_new: { label: 'A new drive is found', default: false },
   warranty: { label: 'A warranty is about to end', default: true },
+  backup_failed: { label: 'A daily backup fails', default: true },
   test: { label: 'Test message', default: true, hidden: true },
 };
 

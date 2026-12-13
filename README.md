@@ -188,6 +188,15 @@ Each drive is a device under its host, with:
 
 Each host has **Agent connection** (Connected or Disconnected) and **Drives on host**; the BmhDrives device has **Total drives** and **Drives needing attention**. **Health** gives the grade; **Needs attention** is the same thing as on/off, for simple automations. Entity IDs didn't change with these names, so existing automations keep working. Each self-test schedule is a switch. New notifications are fired as events (`bmhdrives_grade_worse`, `bmhdrives_grade_better`, `bmhdrives_test_failed`, `bmhdrives_test_passed`, `bmhdrives_host_offline`, `bmhdrives_host_back`, `bmhdrives_drive_missing`, `bmhdrives_drive_new`, `bmhdrives_warranty`; `bmhdrives_host_new` too when turned on) for automations.
 
+## Backup and restore
+
+**Settings → Backup And Restore** (administrators):
+
+- **Download Backup** makes one `.bmhbak` file with every setting, host, drive and its history, user, channel and the server's own HTTPS key. Give it a password (at least 8 characters) to encrypt it with AES-256-GCM. Without one, anyone with the file can read saved passwords and tokens. A lost password can't be recovered.
+- **Daily backups** are saved in the data folder (`backups/`), 7 kept by default (**Keep Daily Backups**, 0 turns them off). They sit on the same disk as BmhDrives, so download one now and then. A failed daily backup sends a notification.
+- **Restore** checks the file first (format, password, database integrity, version), saves the current data as a **Before Restore** backup, then swaps the backup in without a restart. An older backup is brought up to date. Restoring the HTTPS key from the backup keeps agents set up before it connected.
+- As a Home Assistant app, Home Assistant's own backups include BmhDrives too.
+
 ## Security
 
 - The first account needs the setup code printed in the server log, unless it's created from the server itself; or set `ADMIN_PASSWORD` to create `admin` at the first start (it must then be changed at first sign-in).

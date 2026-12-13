@@ -66,6 +66,15 @@ if (config.httpsPort) {
       handle(req, res);
     });
     servers.push(secure);
+    // After a restore brings back this server's old key, serve it without a restart.
+    tlsState.reload = () => {
+      const n = loadTls(config.dataDir);
+      if (n.pin === tlsState.pin) return false;
+      secure.setSecureContext({ cert: n.cert, key: n.key, minVersion: 'TLSv1.2' });
+      Object.assign(tlsState, { pin: n.pin, fingerprint: n.fingerprint, valid_to: n.valid_to, subject: n.subject });
+      log.info(`HTTPS key replaced from a backup, key pin ${n.pin}`);
+      return true;
+    };
     secure.on('error', (e) => log.error(`HTTPS on :${config.httpsPort} is off: ${e.message}`));
     secure.listen(config.httpsPort, () => log.info(`HTTPS on :${config.httpsPort} with ${t.own ? 'your certificate' : 'BmhDrives’ own certificate'}, key pin ${t.pin}`));
   } catch (e) { log.error(`HTTPS is off: ${e.message}`); }
@@ -84,6 +93,12 @@ const every = (ms, fn, first = ms) => { setTimeout(() => { fn(); setInterval(fn,
 every(60000, () => scheduleTick().catch((e) => log.warn(`schedules: ${e.message}`)), 20000);
 every(60000, () => hosts.offlineCheck().catch((e) => log.warn(`offline check: ${e.message}`)), 120000);
 every(6 * 3600000, () => warrantyCheck().catch((e) => log.warn(`warranty check: ${e.message}`)), 5 * 60000);
+const { dailyBackup } = await import('./backup.js');
+const { emit } = await import('./events.js');
+every(3600000, () => dailyBackup().catch((e) => {
+  log.warn(`daily backup: ${e.message}`);
+  emit('backup_failed', { level: 'warning', title: 'Daily backup failed', message: `${e.message}\nCheck free space in the BmhDrives data folder.` }).catch(() => {});
+}), 15 * 60000);
 every(6 * 3600000, () => { prune().catch((e) => log.warn(`housekeeping: ${e.message}`)); pruneSessions().catch(() => {}); }, 10 * 60000);
 
 for (const sig of ['SIGINT', 'SIGTERM']) {

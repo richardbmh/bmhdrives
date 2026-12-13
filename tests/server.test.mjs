@@ -241,3 +241,38 @@ test('HTTPS: an agent with the pin connects encrypted; a wrong pin is refused; H
 test('the agent copies of the collector are identical', () => {
   execFileSync(process.execPath, [path.join(root, 'tools/sync-collector.mjs'), '--check']);
 });
+
+test('backup and restore: a password-protected backup brings the data back; bad files are refused', async () => {
+  const raw = async (p, { method = 'POST', body, headers = {} } = {}) => {
+    const res = await fetch(base + p, { method, headers: { Authorization: `Bearer ${admin}`, ...headers }, body });
+    return { status: res.status, buf: Buffer.from(await res.arrayBuffer()) };
+  };
+  const dl = await raw('/api/backups/download', { body: JSON.stringify({ password: 'backup-pass-1' }), headers: { 'Content-Type': 'application/json' } });
+  assert.equal(dl.status, 200);
+  assert.equal(dl.buf.subarray(0, 8).toString(), 'BMHDBAK1');
+  assert.ok(!dl.buf.includes(Buffer.from('BEGIN PRIVATE KEY')), 'the HTTPS key is encrypted inside the file');
+  const hostsBefore = (await call('/api/hosts', { token: admin })).data.hosts.length;
+  assert.equal((await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Made After Backup' } })).status, 200);
+
+  const up = (buf, pw) => raw('/api/restore', { body: buf, headers: { 'Content-Type': 'application/octet-stream', ...(pw ? { 'X-Backup-Password': pw } : {}) } });
+  assert.equal((await up(dl.buf, 'wrong-password')).status, 400);
+  assert.equal((await up(dl.buf)).status, 400);
+  assert.equal((await up(Buffer.from('not a backup'))).status, 400);
+  const cut = Buffer.from(dl.buf); cut[cut.length - 40] ^= 1;
+  assert.equal((await up(cut, 'backup-pass-1')).status, 400);
+
+  const ok = await up(dl.buf, 'backup-pass-1');
+  assert.equal(ok.status, 200, ok.buf.toString());
+  const hosts = (await call('/api/hosts', { token: admin })).data.hosts;
+  assert.equal(hosts.length, hostsBefore);
+  assert.ok(!hosts.some((h) => h.name === 'Made After Backup'));
+  assert.equal((await call('/api/drives', { token: admin })).status, 200);
+  assert.ok((await fetch(`${base}/health`)).ok);
+  const saved = (await call('/api/backups', { token: admin })).data.backups;
+  assert.ok(saved.some((b) => b.reason === 'before-restore'), 'the data before the restore was saved');
+  // The safety copy restores the host made after the backup.
+  const back = await call(`/api/backups/${saved.find((b) => b.reason === 'before-restore').name}/restore`, { method: 'POST', token: admin, body: {} });
+  assert.equal(back.status, 200, JSON.stringify(back.data));
+  assert.ok((await call('/api/hosts', { token: admin })).data.hosts.some((h) => h.name === 'Made After Backup'));
+  assert.equal((await call('/api/backups/..%2Fbmhdrives.db', { token: admin })).status, 404);
+});

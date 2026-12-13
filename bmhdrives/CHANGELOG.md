@@ -2,6 +2,9 @@
 
 ## 0.3.0
 
+- Backup and restore: download a backup (optionally password-encrypted), daily backups on the server, and restore from a file or a saved backup, with the current data saved first.
+- About And Drive Care page: what BmhDrives does to drives, and your settings checked against the recommended ones.
+- Wording: Alerts are now Notifications, one name per thing (docs/WORDING.md).
 - **HTTPS for agents.** BmhDrives serves HTTPS on port 8443 with its own certificate. Install commands carry its key pin, and agents accept only the server holding that key, so their traffic can't be read or redirected. Optional: refuse agents over plain HTTP. Your own certificate works too (`TLS_CERT`, `TLS_KEY`).
 - **Agents** page (was Add Agent): every agent's connection, encryption, version and last contact; **Update** and **Update All** update agents remotely (each file checked against its checksum) and move plain-HTTP agents to HTTPS. A host's page shows its agent in detail.
 - Logos for each system: Proxmox, macOS, Windows, Ubuntu, Debian, Fedora, Arch, Alpine, Raspberry Pi, TrueNAS, Unraid, Docker, Home Assistant.

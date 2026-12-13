@@ -1,8 +1,8 @@
 // Settings (admin): health rules, readings, retention, Home Assistant connection, API keys.
 import { useState } from 'preact/hooks';
-import { api } from '../api.js';
+import { api, download } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy } from '../ui.jsx';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime } from '../ui.jsx';
 
 export function Settings() {
   const { reloadMeta } = useApp();
@@ -14,6 +14,7 @@ export function Settings() {
       <Prefs s={q.data} onSaved={() => { q.reload(); reloadMeta(); }} />
       <HomeAssistant s={q.data} onSaved={q.reload} />
       <ApiKeys />
+      <Backups />
     </>
   );
 }
@@ -127,5 +128,122 @@ function ApiKeys() {
         </Modal>
       )}
     </Section>
+  );
+}
+
+// ---- backup and restore ----------------------------------------------------------------------------
+const REASON = { daily: 'Daily', manual: 'Saved', 'before-restore': 'Before Restore' };
+
+function Backups() {
+  const q = useLoad(() => api('api/backups'), []);
+  const [keep, setKeep] = useState(null);
+  const [dl, setDl] = useState(false);
+  const [restore, setRestore] = useState(null); // 'file' or a saved backup
+  const [done, setDone] = useState(null);
+  if (!q.data) return null;
+  const list = q.data.backups;
+  const k = keep ?? q.data.keep;
+  const saveKeep = async () => { try { await api('api/settings/prefs', { method: 'PUT', body: { backupKeep: k } }); toast('Daily backups saved', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
+  const saveNow = async () => { try { await api('api/backups', { method: 'POST' }); toast('Backup saved on this server', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
+  const get = async (b) => { try { await download(`api/backups/${encodeURIComponent(b.name)}`, b.name); } catch (e) { toast(e.message, 'negative'); } };
+  const del = async (b) => {
+    if (!confirmAsk(`Delete the backup from ${dateTime(b.created_at)}? This can’t be undone.`)) return;
+    try { await api(`api/backups/${encodeURIComponent(b.name)}`, { method: 'DELETE' }); toast('Backup deleted'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
+  };
+  return (
+    <Section title="Backup And Restore" desc="A backup holds every setting, host, drive and its history, user, channel and this server’s HTTPS key.">
+      <div class="toolbar">
+        <button class="btn primary" onClick={() => setDl(true)}><Icon name="download" size={16} />Download Backup</button>
+        <button class="btn" onClick={() => setRestore('file')}><Icon name="upload" size={16} />Restore From File</button>
+      </div>
+      {q.data.addon && <p class="muted" style={{ margin: 0 }}>Home Assistant backups include BmhDrives too.</p>}
+      <div class="form-grid">
+        <Field label="Keep Daily Backups" help="Saved each night on this server. 0 turns them off">{(id) => <Num id={id} value={k} onInput={setKeep} unit="days" />}</Field>
+      </div>
+      <div class="toolbar">
+        <button class="btn small" disabled={k === q.data.keep} onClick={saveKeep}>Save Daily Backups</button>
+        <button class="btn small" onClick={saveNow}><Icon name="archive" size={15} />Save Backup Now</button>
+      </div>
+      {list.length > 0 && <div class="notice">Saved backups are on the same disk as BmhDrives. Download one now and then, so a failed disk doesn’t take them too.</div>}
+      {!list.length ? <p class="faint" style={{ margin: 0 }}>No saved backups yet. The first daily backup is made within an hour.</p> : (
+        <table class="rows">
+          <thead><tr><th>Made</th><th>Kind</th><th class="right hide-sm">Size</th><th class="hide-sm">Contents</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>{list.map((b) => (
+            <tr key={b.name}>
+              <td><span class="main">{dateTime(b.created_at)}</span><span class="sub">{ago(b.created_at)}{b.app_version ? ` · BmhDrives ${b.app_version}` : ''}</span></td>
+              <td><Pill tone={b.reason === 'before-restore' ? 'info' : ''}>{REASON[b.reason]}</Pill></td>
+              <td class="right num hide-sm">{bytes(b.size, 1)}</td>
+              <td class="muted hide-sm">{b.counts ? `${b.counts.hosts} hosts, ${b.counts.drives} drives` : '—'}</td>
+              <td class="right row-actions">
+                <button class="btn small quiet" onClick={() => get(b)}><Icon name="download" size={15} />Download</button>
+                <button class="btn small" onClick={() => setRestore(b)}>Restore</button>
+                <button class="btn small quiet icon-only" onClick={() => del(b)} aria-label={`Delete backup from ${dateTime(b.created_at)}`}><Icon name="trash" size={15} /></button>
+              </td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      {dl && <DownloadBackup onClose={() => setDl(false)} />}
+      {restore && <RestoreBackup from={restore} onClose={() => setRestore(null)} onDone={(r) => { setRestore(null); setDone(r); }} />}
+      {done && (
+        <Modal title="Backup Restored" onClose={() => location.reload()} foot={<button class="btn primary" onClick={() => location.reload()}>Reload BmhDrives</button>}>
+          <p style={{ margin: 0 }}>BmhDrives now has the data from {dateTime(done.created_at)}{done.counts ? `: ${done.counts.hosts} hosts, ${done.counts.drives} drives` : ''}.</p>
+          <p class="muted" style={{ margin: 0 }}>Sign in with an account from the backup if you’re asked to. The data from before the restore is saved as a Before Restore backup.</p>
+          {done.key_restored && <div class="notice warning">The HTTPS key from the backup is back in use. Reinstall any agent set up after this backup.</div>}
+        </Modal>
+      )}
+    </Section>
+  );
+}
+
+function DownloadBackup({ onClose }) {
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async () => {
+    setBusy(true); setErr('');
+    try { await download('api/backups/download', 'bmhdrives.bmhbak', { method: 'POST', body: { password: pw } }); toast('Backup downloaded', 'positive'); onClose(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Download Backup" onClose={onClose} foot={<>
+      <span class="grow">{err && <span class="error-text">{err}</span>}</span>
+      <button class="btn" onClick={onClose}>Cancel</button>
+      <button class="btn primary" disabled={busy || (pw.length > 0 && pw.length < 8)} onClick={go}>{busy ? 'Making Backup…' : 'Download Backup'}</button>
+    </>}>
+      <Field label="Password (Optional)" help="At least 8 characters. Without one, anyone with the file can read saved passwords and tokens. A lost password can’t be recovered">
+        {(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="new-password" />}
+      </Field>
+    </Modal>
+  );
+}
+
+function RestoreBackup({ from, onClose, onDone }) {
+  const [file, setFile] = useState(null);
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const saved = from !== 'file';
+  const go = async () => {
+    if (!confirmAsk('Replace everything in BmhDrives with this backup? The current data is saved first as a Before Restore backup.')) return;
+    setBusy(true); setErr('');
+    try {
+      const r = saved
+        ? await api(`api/backups/${encodeURIComponent(from.name)}/restore`, { method: 'POST', body: { password: pw } })
+        : await api('api/restore', { method: 'POST', raw: file, headers: { 'Content-Type': 'application/octet-stream', ...(pw ? { 'X-Backup-Password': encodeURIComponent(pw) } : {}) } });
+      onDone(r);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Restore Backup" onClose={busy ? () => {} : onClose} foot={<>
+      <span class="grow">{err && <span class="error-text">{err}</span>}</span>
+      <button class="btn" disabled={busy} onClick={onClose}>Cancel</button>
+      <button class="btn danger" disabled={busy || (!saved && !file)} onClick={go}>{busy ? 'Restoring…' : 'Restore Backup'}</button>
+    </>}>
+      <div class="notice warning">Restoring replaces every setting, host, drive, user and its history with the backup’s. The current data is saved first.</div>
+      {saved ? <p style={{ margin: 0 }}>Backup from <strong>{dateTime(from.created_at)}</strong>{from.counts ? `: ${from.counts.hosts} hosts, ${from.counts.drives} drives` : ''}.</p>
+        : <Field label="Backup File" help="A .bmhbak file downloaded from BmhDrives">{(id) => <input id={id} class="input" type="file" accept=".bmhbak" onChange={(e) => setFile(e.currentTarget.files[0] || null)} />}</Field>}
+      {(!saved || from.encrypted) && <Field label={saved ? 'Password' : 'Password (If It Has One)'}>{(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="off" />}</Field>}
+    </Modal>
   );
 }

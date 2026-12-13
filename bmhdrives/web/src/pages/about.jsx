@@ -5,7 +5,7 @@ import { Icon } from '../icons.jsx';
 import { useApp, useLoad, Section, Pill } from '../ui.jsx';
 
 // The Buy Me a Coffee page. Empty hides the link.
-export const SUPPORT_URL = '';
+export const SUPPORT_URL = 'https://buymeacoffee.com/richardbmh';
 
 // What each action costs the drive.
 const EFFECTS = [
