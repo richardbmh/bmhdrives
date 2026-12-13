@@ -540,7 +540,7 @@ router.get('/api/settings', role('admin'), async () => {
 });
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
-  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
+  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), testsWhenSpinning: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

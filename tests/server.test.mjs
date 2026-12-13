@@ -25,7 +25,7 @@ const until = async (fn, ms = 20000) => { const end = Date.now() + ms; for (;;) 
 before(async () => {
   server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
     cwd: path.join(root, 'bmhdrives/server'),
-    env: { ...process.env, HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '' },
+    env: { ...process.env, HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', SCHEDULE_TICK_MS: '500', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '' },
     stdio: 'ignore',
   });
   await until(async () => (await fetch(`${base}/health`).catch(() => null))?.ok);
@@ -275,4 +275,47 @@ test('backup and restore: a password-protected backup brings the data back; bad 
   assert.equal(back.status, 200, JSON.stringify(back.data));
   assert.ok((await call('/api/hosts', { token: admin })).data.hosts.some((h) => h.name === 'Made After Backup'));
   assert.equal((await call('/api/backups/..%2Fbmhdrives.db', { token: admin })).status, 404);
+});
+
+test('schedules: every 3 months; a scheduled self-test on a sleeping hard drive waits until it spins up', async () => {
+  // Every 3 months: after a run, the next one is 3 months on.
+  const q = (await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Quarterly', kind: 'long', frequency: 'monthly', every_months: 3, weekday: 6, time: '01:00', targets: { types: ['ssd'] } } })).data.schedule;
+  assert.equal(q.every_months, 3);
+  await call(`/api/schedules/${q.id}/run`, { method: 'POST', token: admin });
+  const after = (await call('/api/schedules', { token: admin })).data.schedules.find((x) => x.id === q.id);
+  const now = new Date();
+  assert.equal(new Date(after.next_run).getMonth(), (now.getMonth() + 3) % 12);
+  await call(`/api/schedules/${q.id}`, { method: 'DELETE', token: admin });
+
+  // A hard drive on an agent host: awake, then asleep.
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Sleepy' } });
+  const key = made.data.key;
+  const report = JSON.parse(execFileSync(process.execPath, ['-e', `
+    process.env.SMARTCTL=${JSON.stringify(path.join(root, 'tools/fake-smartctl.mjs'))};
+    process.env.FAKE_DRIVES='/dev/sda'; process.env.FAKE_STATE=${JSON.stringify(path.join(tmp, 'sleepy.json'))};
+    const c = await import(${JSON.stringify(path.join(root, 'bmhdrives/agent/collector.js'))});
+    console.log(JSON.stringify(await c.collect({ withStorage: false })));`, '--input-type=module'], { encoding: 'utf8' }));
+  const send = (r) => call('/api/agent/report', { method: 'POST', token: key, body: { ...r, agent_version: 'test' } });
+  assert.equal((await send(report)).status, 200);
+  const hdd = (await call(`/api/hosts/${made.data.host.id}`, { token: admin })).data.drives[0];
+  assert.equal(hdd.type, 'hdd');
+  await send({ ...report, drives: [{ device: report.drives[0].device, asleep: true }] });
+  assert.equal((await call(`/api/drives/${hdd.id}`, { token: admin })).data.drive.asleep, true);
+
+  const s = (await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Spin check', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', targets: { drives: [hdd.id] } } })).data.schedule;
+  const { DatabaseSync } = await import('node:sqlite');
+  const d = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
+  d.prepare('UPDATE schedules SET next_run = 1 WHERE id = ?').run(s.id); d.close();
+  const waiting = await until(async () => (await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.find((t) => t.status === 'until_awake'));
+  assert.equal(waiting.kind, 'short');
+  assert.equal((await call('/api/agent/poll?wait=1', { token: key })).data.commands.length, 0, 'the sleeping drive isn’t woken');
+
+  // The drive spins up: the next reading starts the waiting self-test.
+  const polling = call('/api/agent/poll?wait=10', { token: key });
+  await send(report);
+  const got = await polling;
+  assert.equal(got.data.commands[0]?.action, 'test');
+  assert.equal(got.data.commands[0].args.kind, 'short');
+  assert.equal((await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.find((t) => t.id === waiting.id).status, 'queued');
+  await call(`/api/schedules/${s.id}`, { method: 'DELETE', token: admin });
 });

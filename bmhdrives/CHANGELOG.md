@@ -2,6 +2,8 @@
 
 ## 0.3.0
 
+- Schedules repeat every 1 to 12 months; the recommended schedules are a weekly short self-test and a long self-test every 3 months.
+- Run Self-Tests Only While Spinning: a scheduled self-test on a sleeping hard drive waits until it spins up. Read Hard Drives Only While Spinning never wakes a drive to read it.
 - Backup and restore: download a backup (optionally password-encrypted), daily backups on the server, and restore from a file or a saved backup, with the current data saved first.
 - About And Drive Care page: what BmhDrives does to drives, and your settings checked against the recommended ones.
 - Wording: Alerts are now Notifications, one name per thing (docs/WORDING.md).

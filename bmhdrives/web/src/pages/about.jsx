@@ -13,7 +13,7 @@ const EFFECTS = [
   ['Listing drives', 'Can wake a drive', 'info', 'Some drives spin up when listed, so it runs only as often as Look For New Drives Every.'],
   ['Waking a sleeping drive', 'One spin-up', 'info', 'Each spin-up is wear on a hard drive. Leave Sleeping Drives Asleep keeps this rare.'],
   ['Short self-test', 'Light', '', 'About 2 minutes of reading inside the drive.'],
-  ['Long self-test', 'Heavy', 'warning', 'Reads the whole drive for hours: heat and wear. Once a month is enough.'],
+  ['Long self-test', 'Heavy', 'warning', 'Reads the whole drive for hours: heat and wear. Every 3 to 4 months is enough.'],
 ];
 
 const NEVER = [
@@ -21,6 +21,7 @@ const NEVER = [
   'Change drive settings: power, cache or firmware',
   'Run a self-test unless you start one or a schedule does',
   'Start a long self-test on an Unhealthy drive without asking first',
+  'Wake a sleeping hard drive for a scheduled self-test, when Run Self-Tests Only While Spinning is on',
 ];
 
 export function About() {
@@ -28,15 +29,19 @@ export function About() {
   const sch = useLoad(() => api('api/schedules'), []);
   const schedules = sch.data?.schedules || [];
   const on = (kind, freq) => schedules.some((s) => s.enabled && s.kind === kind && (!freq || s.frequency === freq));
-  const longTooOften = schedules.some((s) => s.enabled && s.kind === 'long' && s.frequency !== 'monthly');
+  const months = (s) => (s.frequency === 'monthly' ? s.every_months || 1 : s.frequency === 'weekly' ? 0.25 : 0.03);
+  const longs = schedules.filter((s) => s.enabled && s.kind === 'long');
+  const longEvery = longs.length ? Math.min(...longs.map(months)) : null;
+  const shortDaily = schedules.some((s) => s.enabled && s.kind === 'short' && s.frequency === 'daily');
   const p = prefs || {};
   const rows = [
     ['Read Every', '15–60 minutes', p.intervalMin != null ? `${p.intervalMin} minutes` : '—', p.intervalMin >= 10],
     ['Leave Sleeping Drives Asleep', 'On', p.standby ? 'On' : 'Off', Boolean(p.standby)],
     ['Look For New Drives Every', '6 hours or more', p.standby ? `${p.scanHours} hours` : 'Every reading', p.standby && p.scanHours >= 6],
-    ['Wake A Sleeping Drive Every', '24 hours, or 0 = never', p.standby ? (p.wakeHours ? `${p.wakeHours} hours` : 'Never') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
-    ['Short Self-Test', 'Weekly', on('short') ? 'Scheduled' : 'Not scheduled', on('short')],
-    ['Long Self-Test', 'Monthly', on('long') ? (longTooOften ? 'More than monthly' : 'Monthly') : 'Not scheduled', on('long') && !longTooOften],
+    ['Wake A Sleeping Drive', 'Every 24 hours, or never', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Never (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
+    ['Run Self-Tests Only While Spinning', 'On', p.standby && p.testsWhenSpinning ? 'On' : 'Off', Boolean(p.standby && p.testsWhenSpinning)],
+    ['Short Self-Test', 'Weekly or monthly', on('short') ? (shortDaily ? 'Daily' : 'Scheduled') : 'Not scheduled', on('short') && !shortDaily],
+    ['Long Self-Test', 'Every 3–4 months', longEvery == null ? 'Not scheduled' : longEvery >= 1 ? (longEvery === 1 ? 'Monthly' : `Every ${longEvery} months`) : 'More than monthly', longEvery != null && longEvery >= 3 && longEvery <= 4],
     ['Hard Drive Heat Limit', '55°C', `${p.tempLimitHdd}°C`, p.tempLimitHdd <= 55],
     ['SSD Heat Limit', '70°C', `${p.tempLimitSsd}°C`, p.tempLimitSsd <= 70],
     ['SSD Life Used Limit', '90%', `${p.nvmeWearPct}%`, p.nvmeWearPct <= 90],

@@ -90,7 +90,7 @@ hosts.startLocal();
 announceToHomeAssistant();
 
 const every = (ms, fn, first = ms) => { setTimeout(() => { fn(); setInterval(fn, ms); }, first); };
-every(60000, () => scheduleTick().catch((e) => log.warn(`schedules: ${e.message}`)), 20000);
+every(Number(process.env.SCHEDULE_TICK_MS) || 60000, () => scheduleTick().catch((e) => log.warn(`schedules: ${e.message}`)), 20000);
 every(60000, () => hosts.offlineCheck().catch((e) => log.warn(`offline check: ${e.message}`)), 120000);
 every(6 * 3600000, () => warrantyCheck().catch((e) => log.warn(`warranty check: ${e.message}`)), 5 * 60000);
 const { dailyBackup } = await import('./backup.js');

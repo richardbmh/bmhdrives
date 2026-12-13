@@ -221,25 +221,43 @@ export async function lastUpdates() {
 }
 
 // Starts a self-test (or queues it for the drive's host). Returns the test row.
-export async function requestTest(drive, kind, { by = 'system', scheduleId = null } = {}) {
+export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false } = {}) {
   if (!['short', 'long', 'conveyance'].includes(kind)) throw new HttpError(400, 'Choose a short or long test.');
   if (drive.missing) throw new HttpError(409, 'This drive is missing from its host, so it can’t be tested.');
   if (drive.test_running) throw new HttpError(409, 'A self-test is already running on this drive. Wait for it to finish or stop it.');
   if (drive.tests_supported === 0 || drive.tests_supported === false) throw new HttpError(409, 'This drive doesn’t support self-tests. Its health is still read with every report.');
-  const busy = await db.get("SELECT id FROM tests WHERE drive_id = ? AND status IN ('queued','running')", [drive.id]);
+  const busy = await db.get("SELECT id FROM tests WHERE drive_id = ? AND status IN ('queued','running','until_awake')", [drive.id]);
   if (busy) throw new HttpError(409, 'A self-test is already waiting or running on this drive.');
   const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [drive.id]);
   const baseline = raw ? testLogSignature(selfTests(parseJson(raw.json, {})).log) : null;
-  const t = { id: newId('t_'), drive_id: drive.id, kind, source: scheduleId ? 'schedule' : 'manual', schedule_id: scheduleId, requested_by: by, requested_at: Date.now(), status: 'queued', hours: drive.power_on_hours ?? null };
+  const t = { id: newId('t_'), drive_id: drive.id, kind, source: scheduleId ? 'schedule' : 'manual', schedule_id: scheduleId, requested_by: by, requested_at: Date.now(), status: untilAwake ? 'until_awake' : 'queued', hours: drive.power_on_hours ?? null };
   await db.run('INSERT INTO tests(id, drive_id, kind, source, schedule_id, requested_by, requested_at, status, hours, baseline) VALUES(?,?,?,?,?,?,?,?,?,?)',
     [t.id, t.drive_id, t.kind, t.source, t.schedule_id, t.requested_by, t.requested_at, t.status, t.hours, baseline]);
-  await queueCommand(drive.host_id, { action: 'test', drive, testId: t.id, args: { device: { name: drive.device, type: drive.dev_type }, kind } });
+  if (!untilAwake) await queueCommand(drive.host_id, { action: 'test', drive, testId: t.id, args: { device: { name: drive.device, type: drive.dev_type }, kind } });
   bus.emit('changed', { kinds: ['tests'], drive: drive.id });
   return t;
 }
 
+// Self-tests that waited for a sleeping drive start once a reading finds it spinning.
+export async function startWaitingTests(hostId) {
+  const waiting = await db.all("SELECT t.id AS test_id, t.kind, d.* FROM tests t JOIN drives d ON d.id = t.drive_id WHERE t.status = 'until_awake' AND d.host_id = ? AND d.asleep = 0 AND d.missing = 0", [hostId]);
+  for (const w of waiting) {
+    const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [w.id]);
+    const baseline = raw ? testLogSignature(selfTests(parseJson(raw.json, {})).log) : null;
+    await db.run("UPDATE tests SET status = 'queued', baseline = ?, hours = COALESCE(?, hours) WHERE id = ? AND status = 'until_awake'", [baseline, w.power_on_hours ?? null, w.test_id]);
+    await queueCommand(hostId, { action: 'test', drive: w, testId: w.test_id, args: { device: { name: w.device, type: w.dev_type }, kind: w.kind } });
+    log.info(`${driveName(w)} is spinning: starting its waiting ${w.kind} self-test`);
+  }
+  if (waiting.length) bus.emit('changed', { kinds: ['tests'], host: hostId });
+}
+
 export async function abortTest(drive, by = 'system') {
-  const t = await db.get("SELECT * FROM tests WHERE drive_id = ? AND status IN ('queued','running') ORDER BY requested_at DESC LIMIT 1", [drive.id]);
+  const t = await db.get("SELECT * FROM tests WHERE drive_id = ? AND status IN ('queued','running','until_awake') ORDER BY requested_at DESC LIMIT 1", [drive.id]);
+  if (t?.status === 'until_awake') {
+    await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Cancelled while waiting for the drive to spin up.' WHERE id = ?", [Date.now(), t.id]);
+    bus.emit('changed', { kinds: ['tests'], drive: drive.id });
+    return;
+  }
   if (t?.status === 'queued') {
     await db.run("UPDATE commands SET status = 'error', result = 'Cancelled' WHERE test_id = ? AND status = 'pending'", [t.id]);
     await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Cancelled before it started.' WHERE id = ?", [Date.now(), t.id]);

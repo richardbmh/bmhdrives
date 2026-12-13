@@ -41,12 +41,14 @@ function Prefs({ s, onSaved }) {
           <Field label="Host Not Reporting After" help="0 = after three missed readings">{(id) => <Num id={id} value={f.offlineAfterMin} onInput={set('offlineAfterMin')} unit="min" />}</Field>
         </div>
         <SwitchRow title="Leave Sleeping Drives Asleep" desc="Skips a sleeping drive and reads it when it next wakes. Saves wear." checked={f.standby} onChange={set('standby')} />
-        {f.standby && (
+        {f.standby && <>
+          <SwitchRow title="Read Hard Drives Only While Spinning" desc="On: a sleeping drive is never woken to be read." checked={f.wakeHours === 0} onChange={(v) => setF({ ...f, wakeHours: v ? 0 : 24 })} />
+          <SwitchRow title="Run Self-Tests Only While Spinning" desc="On: a scheduled self-test on a sleeping hard drive waits until it spins up, for up to 7 days." checked={f.testsWhenSpinning} onChange={set('testsWhenSpinning')} />
           <div class="form-grid">
             <Field label="Look For New Drives Every" help="Listing drives can wake them. Read Now always looks.">{(id) => <Num id={id} value={f.scanHours} onInput={set('scanHours')} unit="hours" />}</Field>
-            <Field label="Wake A Sleeping Drive Every" help="So an always-asleep drive is still checked. 0 = never wake it">{(id) => <Num id={id} value={f.wakeHours} onInput={set('wakeHours')} unit="hours" />}</Field>
+            {f.wakeHours !== 0 && <Field label="Wake A Sleeping Drive Every" help="So an always-asleep drive is still checked">{(id) => <Num id={id} value={f.wakeHours} onInput={set('wakeHours')} unit="hours" />}</Field>}
           </div>
-        )}
+        </>}
       </Section>
       <Section title="Keep History" desc="Older history is deleted each night. 0 keeps it forever.">
         <div class="form-grid">

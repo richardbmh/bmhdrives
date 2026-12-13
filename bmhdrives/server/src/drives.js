@@ -117,6 +117,8 @@ export async function ingestReport(host, report) {
       await emit('drive_missing', { level: 'warning', drive: d, host, title: `${driveName(d)} is missing from ${host.name}`, message: 'Not in the last report: removed, failed or renamed.\nCheck the drive and its cable.' });
     }
   }
+  // Drives found spinning start any self-test that was waiting for them.
+  await (await import('./hosts.js')).startWaitingTests(host.id);
   bus.emit('changed', { kinds: ['drives'], host: host.id });
   return { anyRunning };
 }

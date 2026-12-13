@@ -81,4 +81,6 @@ export const MIGRATIONS = [
   ['0003-test-support', ['ALTER TABLE drives ADD COLUMN tests_supported INTEGER']],
   // How each agent connects (secure: over HTTPS) and how it's doing (version, abilities, address).
   ['0004-agent-health', ['ALTER TABLE hosts ADD COLUMN secure INTEGER', 'ALTER TABLE hosts ADD COLUMN agent_info TEXT']],
+  // Monthly schedules can skip months: a long self-test every 3 or 4 months.
+  ['0005-every-months', ['ALTER TABLE schedules ADD COLUMN every_months INTEGER DEFAULT 1']],
 ];

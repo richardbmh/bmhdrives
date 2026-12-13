@@ -9,7 +9,7 @@ BmhDrives reads the SMART data of every hard drive, SSD and NVMe drive on your n
 It builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutiny) (see [Credits](#credits)) and adds:
 
 - **Replace Soon.** A grade for drives that aren't failing yet but are close: sectors being reallocated now, SSDs near the end of their rated life, drives running hot, and attributes in the range where many drives fail within a year. Fewer false alarms than a raw threshold: a single odd reading on a brand-new drive is a note, not a warning.
-- **Self-tests from anywhere.** Start or stop a short or long self-test from BmhDrives or Home Assistant, watch its progress, and see its result in the drive's history. Schedule them (daily, weekly, monthly, or the first Saturday of the month) for all drives, chosen hosts, kinds of drive or single drives.
+- **Self-tests from anywhere.** Start or stop a short or long self-test from BmhDrives or Home Assistant, watch its progress, and see its result in the drive's history. Schedule them (daily, weekly, or every 1 to 12 months on a date or the first chosen weekday) for all drives, chosen hosts, kinds of drive or single drives. Recommended: a short self-test weekly or monthly, and a long self-test every 3 to 4 months, since a long self-test reads the whole drive and adds wear.
 - **No agent on the server's own host.** The BmhDrives server reads its own drives directly.
 - **Agents that need no open port.** Agents connect out to BmhDrives and pick up commands by long-polling, so nothing listens on the hosts with the drives.
 - **Warranty and ownership.** Purchase date, seller, price, warranty end, location (bay, slot) and notes per drive, with a reminder before the warranty ends.
@@ -222,7 +222,7 @@ Each host has **Agent connection** (Connected or Disconnected) and **Drives on h
 | `TRUST_PROXY` | off | Read the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
-Health rules, how often hosts read their drives, and how long history is kept are under **Settings** in the app. With **Leave Sleeping Drives Asleep** on (the default), a spun-down drive is skipped and read the next time it's awake; **Look For New Drives Every** (6 hours) limits how often the drive list is refreshed, since listing can wake drives, and **Wake A Sleeping Drive Every** (24 hours; 0 never) makes sure an always-sleeping drive is still checked. Each host can change all of these on its own page.
+Health rules, how often hosts read their drives, and how long history is kept are under **Settings** in the app. With **Leave Sleeping Drives Asleep** on (the default), a spun-down drive is skipped and read the next time it's awake; **Look For New Drives Every** (6 hours) limits how often the drive list is refreshed, since listing can wake drives, and **Wake A Sleeping Drive Every** (24 hours) makes sure an always-sleeping drive is still checked. **Read Hard Drives Only While Spinning** never wakes a drive to read it. **Run Self-Tests Only While Spinning** (on by default) makes a scheduled self-test on a sleeping hard drive wait until the drive spins up on its own, for up to 7 days; a self-test you start by hand runs right away. Each host can change the reading settings on its own page. **About And Drive Care** checks your settings against these recommendations.
 
 ## Development
 

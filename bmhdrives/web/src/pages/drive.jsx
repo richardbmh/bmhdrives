@@ -203,12 +203,21 @@ function Tests({ d }) {
   const tests = q.data?.tests || [];
   const kind = (t) => ({ short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Other');
   const src = { manual: 'Started in BmhDrives', schedule: 'Scheduled', drive: 'Found in the drive’s log' };
-  const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '' };
+  const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '', until_awake: '' };
+  const { can } = useApp();
+  const waiting = tests.find((t) => t.status === 'until_awake');
+  const cancelWait = async () => { try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Self-test cancelled'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   return (
     <>
       {d.test_running && <RunningTest d={d} />}
       <div class="panel">
         <div class="panel-head"><div><h2>Self-Tests</h2><p>Short: about 2 minutes. Long: reads the whole drive, several hours. The drive stays usable.</p></div></div>
+        {waiting && (
+          <div class="notice toolbar" style={{ justifyContent: 'space-between' }}>
+            <span>A scheduled {kind(waiting).toLowerCase()} self-test waits for this drive to spin up. It starts at the first reading that finds the drive spinning.</span>
+            {can('operator') && <button class="btn small" onClick={cancelWait}>Cancel Self-Test</button>}
+          </div>
+        )}
         {d.tests_supported === false && <div class="notice">This drive doesn’t support self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.</div>}
         {!tests.length ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run Short Self-Test to check the drive in about 2 minutes.</Empty>) : (
           <div class="table-wrap">
@@ -218,7 +227,7 @@ function Tests({ d }) {
                 {tests.map((t) => (
                   <tr key={t.id}>
                     <td><span class="main">{kind(t)}</span><span class="sub">{src[t.source] || t.source}{t.requested_by && t.source !== 'drive' ? ` · ${t.requested_by}` : ''}</span></td>
-                    <td><Pill tone={tone[t.status]}>{titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
+                    <td><Pill tone={tone[t.status]}>{t.status === 'until_awake' ? 'Waits For Spin-Up' : titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
                     <td class="muted">{t.finished_at ? dateTime(t.finished_at) : t.started_at ? `Started ${dateTime(t.started_at)}` : t.requested_at ? dateTime(t.requested_at) : '—'}</td>
                     <td class="right num hide-sm">{t.hours != null ? fmt(t.hours) : '—'}</td>
                     <td class="hide-sm wrap muted">{t.message}{t.lba != null ? ` First error at LBA ${t.lba}.` : ''}</td>

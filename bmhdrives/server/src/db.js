@@ -97,6 +97,7 @@ export const DEFAULT_PREFS = {
   nvmeWearPct: 90,
   intervalMin: 15,        // how often hosts report (agents follow the server's value)
   standby: true,          // leave sleeping drives asleep (read them when awake, and every wakeHours)
+  testsWhenSpinning: true, // with standby: a scheduled self-test on a sleeping hard drive waits for it to spin up
   scanHours: 6,           // with standby: look for new or removed drives this often (listing can wake drives)
   wakeHours: 24,          // with standby: read a drive that slept through every reading this often (0: never)
   agentsHttpsOnly: false, // refuse agents (and agent downloads) over plain HTTP

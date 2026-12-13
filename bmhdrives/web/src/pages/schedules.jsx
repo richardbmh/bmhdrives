@@ -11,8 +11,10 @@ export function describe(s) {
   const at = `at ${s.time}`;
   if (s.frequency === 'daily') return `Every day ${at}`;
   if (s.frequency === 'weekly') return `Every ${DAYS[s.weekday]} ${at}`;
-  if (s.monthday != null) return `Monthly on the ${ord(s.monthday)} ${at}`;
-  return `First ${DAYS[s.weekday]} of every month ${at}`;
+  const n = s.every_months > 1 ? s.every_months : 1;
+  const every = n > 1 ? `Every ${n} months` : 'Monthly';
+  if (s.monthday != null) return `${every} on the ${ord(s.monthday)} ${at}`;
+  return `${every} on the first ${DAYS[s.weekday]} ${at}`;
 }
 
 function targetText(t, hosts) {
@@ -35,7 +37,7 @@ export function Schedules() {
   };
   const runNow = async (s) => {
     if (!confirmAsk(`Start “${s.name}” now? It runs a ${s.kind} self-test on ${targetText(s.targets, hosts).toLowerCase()}.`)) return;
-    try { const r = await api(`api/schedules/${s.id}/run`, { method: 'POST' }); toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.skipped.length ? `, ${r.skipped.length} skipped (busy or missing)` : ''}`, 'positive'); q.reload(); }
+    try { const r = await api(`api/schedules/${s.id}/run`, { method: 'POST' }); toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.waiting ? `, ${r.waiting} waiting for a sleeping drive` : ''}${r.skipped.length ? `, ${r.skipped.length} skipped (busy or missing)` : ''}`, 'positive'); q.reload(); }
     catch (e) { toast(e.message, 'negative'); }
   };
   return (
@@ -47,7 +49,7 @@ export function Schedules() {
       <div class="panel">
         {!schedules.length ? (
           <Empty icon="calendar" title="No Schedules Yet" action={can('operator') ? <button class="btn primary small" onClick={() => addStarter(q.reload)}><Icon name="plus" size={16} />Add Recommended Schedules</button> : null}>
-            A weekly short self-test and a monthly long self-test suit most drives.
+            A weekly short self-test and a long self-test every 3 months suit most drives.
           </Empty>
         ) : (
           <div class="table-wrap">
@@ -79,14 +81,14 @@ export function Schedules() {
 async function addStarter(done) {
   try {
     await api('api/schedules', { method: 'POST', body: { name: 'Weekly Short Self-Test', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', targets: { all: true } } });
-    await api('api/schedules', { method: 'POST', body: { name: 'Monthly Long Self-Test', kind: 'long', frequency: 'monthly', weekday: 6, time: '01:00', targets: { all: true } } });
+    await api('api/schedules', { method: 'POST', body: { name: 'Quarterly Long Self-Test', kind: 'long', frequency: 'monthly', every_months: 3, weekday: 6, time: '01:00', targets: { all: true } } });
     toast('Recommended schedules added', 'positive');
   } catch (e) { toast(e.message, 'negative'); }
   done();
 }
 
 function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
-  const [f, setF] = useState(s ? { ...s, monthMode: s.monthday != null ? 'date' : 'first' } : { name: '', kind: 'short', frequency: 'weekly', weekday: 0, monthday: 1, monthMode: 'first', time: '03:00', targets: { all: true }, enabled: true });
+  const [f, setF] = useState(s ? { ...s, monthMode: s.monthday != null ? 'date' : 'first' } : { name: '', kind: 'short', frequency: 'weekly', weekday: 0, monthday: 1, every_months: 1, monthMode: 'first', time: '03:00', targets: { all: true }, enabled: true });
   const [err, setErr] = useState('');
   const set = (k) => (v) => setF({ ...f, [k]: v });
   const t = f.targets;
@@ -96,7 +98,7 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
     setF({ ...f, targets: { hosts: [], drives: [], types: [], ...t, all: false, [k]: [...cur] } });
   };
   const save = async () => {
-    const body = { ...f, weekday: Number(f.weekday), monthday: f.frequency === 'monthly' && f.monthMode === 'date' ? Number(f.monthday) : null };
+    const body = { ...f, weekday: Number(f.weekday), monthday: f.frequency === 'monthly' && f.monthMode === 'date' ? Number(f.monthday) : null, every_months: f.frequency === 'monthly' ? Number(f.every_months || 1) : 1 };
     try { await api(s ? `api/schedules/${s.id}` : 'api/schedules', { method: s ? 'PUT' : 'POST', body }); toast('Schedule saved', 'positive'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   const del = async () => {
@@ -112,8 +114,10 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
       <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} placeholder={`${f.kind === 'long' ? 'Long' : 'Short'} self-test, ${f.frequency}`} />}</Field>
       <div class="field"><span class="label">Self-Test</span><Seg value={f.kind} onChange={set('kind')} label="Self-Test" options={[{ value: 'short', label: 'Short (about 2 minutes)' }, { value: 'long', label: 'Long (several hours)' }]} /></div>
       <div class="field"><span class="label">How Often</span><Seg value={f.frequency} onChange={set('frequency')} label="How Often" options={[{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }]} /></div>
-      {f.kind === 'long' && f.frequency !== 'monthly' && <div class="notice warning">A long self-test reads the whole drive for hours. Monthly is enough; more often adds wear and heat.</div>}
+      {f.kind === 'long' && (f.frequency !== 'monthly' || Number(f.every_months || 1) < 3) && <div class="notice warning">A long self-test reads the whole drive for hours. Every 3 to 4 months is enough; more often adds wear and heat.</div>}
+      {f.kind === 'short' && f.frequency === 'daily' && <div class="notice">A weekly or monthly short self-test is enough for most drives.</div>}
       <div class="form-grid">
+        {f.frequency === 'monthly' && <Field label="Repeat">{(id) => <Select id={id} value={String(f.every_months || 1)} onChange={set('every_months')} options={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: i ? `Every ${i + 1} months` : 'Every month' }))} />}</Field>}
         {f.frequency === 'monthly' && <Field label="Day Of The Month">{(id) => <Select id={id} value={f.monthMode} onChange={set('monthMode')} options={[{ value: 'first', label: 'First chosen weekday' }, { value: 'date', label: 'A date' }]} />}</Field>}
         {f.frequency === 'monthly' && f.monthMode === 'date' && <Field label="Date">{(id) => <Select id={id} value={String(f.monthday ?? 1)} onChange={set('monthday')} options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: ord(i + 1) }))} />}</Field>}
         {(f.frequency === 'weekly' || (f.frequency === 'monthly' && f.monthMode === 'first')) && <Field label={f.frequency === 'weekly' ? 'Day' : 'Weekday'}>{(id) => <Select id={id} value={String(f.weekday ?? 0)} onChange={set('weekday')} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />}</Field>}
