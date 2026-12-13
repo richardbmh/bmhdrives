@@ -182,3 +182,76 @@ ol.steps li > p { margin: 0 0 8px; }
 .remove-agent[open] > summary { margin-bottom: 10px; }
 .remove-steps { display: grid; gap: 8px; }
 .remove-steps p { margin: 0; }
+
+/* ---- Dashboard: the answer first --------------------------------------------------------------- */
+.verdict { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 17px; font-weight: 500; color: var(--text); letter-spacing: -.005em; }
+.verdict i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--led-healthy, var(--positive)); box-shadow: 0 0 8px color-mix(in srgb, var(--led-healthy, var(--positive)) 60%, transparent); }
+.verdict.replace_soon i { background: var(--warning); box-shadow: 0 0 8px color-mix(in srgb, var(--warning) 60%, transparent); }
+.verdict.unhealthy i { background: var(--negative); box-shadow: 0 0 8px color-mix(in srgb, var(--negative) 60%, transparent); }
+
+/* Bay cards on the dashboard: the machines as they look, large enough to read */
+.enclosures { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.enclosure-card { gap: 14px; padding: 16px 18px 18px; transition: box-shadow .15s, transform .2s var(--spring); }
+.enclosure-card:active { transform: scale(.99); }
+.enc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.enc-top strong { font-weight: 600; }
+.chassis.small.card { padding: 14px 16px; gap: 10px; border-radius: 16px; }
+.chassis.small.card .bay-grid { gap: 6px; }
+.chassis.small.card.desk { --bay-w: 30px; --bay-h: 76px; }
+.chassis.small.card.desk.form-2\.5 { --bay-w: 18px; --bay-h: 60px; }
+.chassis.small.card.rack { --bay-w: 112px; --bay-h: 22px; }
+.chassis.small.card.rack.form-2\.5 { --bay-w: 92px; --bay-h: 18px; }
+
+/* ---- Drive page: one calm panel for the reasons, colour only on the signal ---------------------- */
+.reasons { background: var(--surface); border-radius: var(--radius-card); padding: 6px 18px; gap: 0; }
+.reasons-title { font-size: 15px; font-weight: 600; margin: 12px 0 4px; }
+.reasons .reason { background: none; color: var(--text); border-radius: 0; padding: 11px 0; }
+.reasons .reason + .reason { box-shadow: inset 0 1px 0 var(--border); }
+.reasons .reason.unhealthy .icon { color: var(--negative); }
+.reasons .reason.replace_soon .icon { color: var(--warning); }
+.reasons .reason.healthy .icon { color: var(--positive); }
+.reasons .reason.info .icon { color: var(--info); }
+.reasons .reason.info { color: var(--muted); }
+
+/* The drive's figures: one divided strip across the page */
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); background: var(--surface); border-radius: var(--radius-card); margin-bottom: var(--gap); overflow: hidden; }
+.facts > div { padding: 14px 18px; min-width: 0; box-shadow: -1px 0 0 var(--border); }
+.facts span { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.facts strong { display: block; font-size: 20px; font-weight: 500; letter-spacing: -.01em; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.facts em { display: block; font-style: normal; color: var(--faint); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Motion: respond at once, move from where things are, settle without bounce ------------------ */
+:root { --spring: cubic-bezier(.2, .9, .25, 1); }
+.page > * { animation: page-in .32s var(--spring) both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+.tabs.sliding a[aria-current='page'] { box-shadow: none; }
+.tabs.sliding::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--iw); transform: translateX(var(--ix)); background: var(--text); border-radius: 2px; transition: transform .34s var(--spring), width .34s var(--spring); }
+.tabs a { transition: color .15s; }
+.seg { position: relative; }
+.seg.sliding::before { content: ''; position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--iw); transform: translateX(var(--ix)); background: var(--primary-bg); border-radius: 999px; transition: transform .34s var(--spring), width .34s var(--spring); }
+.seg.sliding button { position: relative; z-index: 1; transition: color .2s; }
+.seg.sliding button[aria-pressed='true'] { background: transparent; }
+.seg button:active { transform: scale(.96); }
+table.rows tr td { transition: background-color .12s; }
+.att-row { transition: background-color .12s; }
+.bay:active { transform: scale(.96); }
+.modal { animation: modal-in .34s var(--spring) both; transform-origin: 50% 40%; }
+@keyframes modal-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .page > *, .modal { animation: fade-in .2s ease both !important; }
+  @keyframes fade-in { from { opacity: 0; } }
+  .tabs.sliding::after, .seg.sliding::before { transition: none; }
+}
+
+/* ---- Phone ---------------------------------------------------------------------------------------- */
+@media (max-width: 600px) {
+  .att-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'pill chev' 'text chev'; row-gap: 6px; padding: 12px 10px; }
+  .att-row > :first-child { grid-area: pill; justify-self: start; }
+  .att-row > :nth-child(2) { grid-area: text; }
+  .att-row > :last-child { grid-area: chev; }
+  .section-row { flex-wrap: wrap; }
+  .section-row h2 { flex: 1 0 100%; }
+  .section-row > :not(h2) { flex-wrap: wrap; }
+  .foot { flex-wrap: wrap; }
+  .verdict { font-size: 16px; }
+}

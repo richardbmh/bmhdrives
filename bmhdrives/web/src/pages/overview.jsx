@@ -16,7 +16,8 @@ export function DriveCell({ d }) {
 }
 
 export function LastTest({ t, supported }) {
-  if (!t) return <span class="faint">{supported === false ? 'Not supported' : 'Never'}</span>;
+  if (supported === false) return <span class="faint">Not supported</span>;
+  if (!t) return <span class="faint">Never</span>;
   const name = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Test';
   const tone = t.status === 'passed' ? 'positive' : t.status === 'failed' ? 'negative' : '';
   return <span><Pill tone={tone} icon={t.status === 'passed' ? 'check' : t.status === 'failed' ? 'alert' : 'close'}>{name} {t.status === 'passed' ? 'Passed' : t.status === 'failed' ? 'Failed' : 'Stopped'}</Pill>{t.finished_at ? <span class="sub">{ago(t.finished_at)}</span> : null}</span>;
@@ -88,7 +89,15 @@ export function Overview() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Drives</h1><p>{o.hosts.length} host{o.hosts.length === 1 ? '' : 's'}, {online} reporting{o.next_schedule ? ` · Next scheduled test ${dateTime(o.next_schedule.next_run)}` : ''}</p></div>
+        <div>
+          <h1>Drives</h1>
+          {c.total > 0 && (() => {
+            const need = c.unhealthy + c.replace_soon + (c.missing || 0);
+            const tone = c.unhealthy || c.missing ? 'unhealthy' : c.replace_soon ? 'replace_soon' : 'healthy';
+            return <p class={`verdict ${tone}`}><i aria-hidden="true" />{need ? `${need} of ${c.total} drive${c.total === 1 ? '' : 's'} need${need === 1 ? 's' : ''} attention` : `All ${c.total} drive${c.total === 1 ? ' is' : 's are'} healthy`}</p>;
+          })()}
+          <p>{o.hosts.length} host{o.hosts.length === 1 ? '' : 's'}, {online} reporting{o.next_schedule ? ` · Next scheduled test ${dateTime(o.next_schedule.next_run)}` : ''}</p>
+        </div>
         {can('operator') && <div class="actions"><button class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</button></div>}
       </div>
       <div class="strip" style={{ '--n': 5 }}>
@@ -123,8 +132,8 @@ export function Overview() {
               const bad = mine.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon').length;
               return (
                 <a class="enclosure-card" key={h.id} href={`#/h/${h.id}`}>
-                  <div class="top"><strong>{h.name}</strong>{bad ? <span class="pill warning">{bad} need attention</span> : <span class="pill positive">All good</span>}</div>
-                  <Chassis layout={h.layout} drives={mine} size="small" title={h.layout.model || null} />
+                  <div class="enc-top"><strong>{h.name}</strong>{bad ? <span class="pill warning">{bad} need attention</span> : <span class="pill positive">All good</span>}</div>
+                  <Chassis layout={h.layout} drives={mine} size="card" title={h.layout.model || null} />
                 </a>
               );
             })}

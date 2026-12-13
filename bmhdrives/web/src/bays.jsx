@@ -55,7 +55,7 @@ function grid(layout) {
   });
 }
 
-// size: 'full' on a host page, 'small' on the dashboard.
+// size: 'full' on a host page, 'card' on the dashboard, 'small' where space is tight.
 export function Chassis({ layout, drives, size = 'full', onPick, picked, title }) {
   const byId = new Map(drives.map((d) => [d.id, d]));
   const { bays, m2 } = layout;
@@ -81,7 +81,7 @@ export function Chassis({ layout, drives, size = 'full', onPick, picked, title }
     );
   };
   return (
-    <div class={`chassis ${size} ${horizontal ? 'rack' : 'desk'} form-${bays.form}`}>
+    <div class={`chassis ${size === 'card' ? 'small card' : size} ${horizontal ? 'rack' : 'desk'} form-${bays.form}`}>
       {title && <div class="chassis-title">{title}</div>}
       {bays.count > 0 && (
         <div class="bay-grid" style={{ '--cols': Math.min(bays.cols, bays.count) }}>

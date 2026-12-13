@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import {
   useApp, useLoad, GradePill, GRADE, Pill, Seg, Field, Text, Num, Modal, toast, confirmAsk, bytes, age, temp, fmt, ago, dateTime, dateStr,
-  TYPE_LABEL, daysUntil, Empty, title as titleCase,
+  TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator,
 } from '../ui.jsx';
 import { LineChart, SERIES } from '../charts.jsx';
 import { EventRow } from './overview.jsx';
@@ -16,6 +16,7 @@ const TABS = [['overview', 'Overview'], ['attributes', 'Attributes'], ['tests', 
 export function Drive({ id, tab }) {
   const { can } = useApp();
   const q = useLoad(() => api(`api/drives/${id}`), [id], { every: 30000, live: ['drives', 'tests'] });
+  const tabsRef = useIndicator(`${tab}|${q.data ? 1 : 0}`);
   if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Drive</strong><span>{q.error}</span><a class="btn" href="#/">Back To Drives</a></div>;
   if (!q.data) return null;
   const { drive: d, host, detail } = q.data;
@@ -33,7 +34,7 @@ export function Drive({ id, tab }) {
         </div>
         {can('operator') && <TestButtons d={d} onDone={q.reload} />}
       </div>
-      <nav class="tabs" aria-label="Drive">
+      <nav class="tabs" aria-label="Drive" ref={tabsRef}>
         {TABS.map(([k, label]) => <a key={k} href={`#/d/${id}/${k}`} aria-current={tab === k ? 'page' : undefined}>{label}{k === 'attributes' && detail.attributes.some((a) => a.status === 'fail' || a.status === 'warn') ? <span class="n">{detail.attributes.filter((a) => a.status === 'fail' || a.status === 'warn').length}</span> : null}</a>)}
       </nav>
       {tab === 'overview' && <Overview d={d} host={host} detail={detail} />}
@@ -66,7 +67,7 @@ function TestButtons({ d, onDone }) {
       {d.test_running
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
         : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Short Test</button>
-          <button class="btn primary" disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Long Test</button></>}
+          <button class={`btn${d.grade === 'unhealthy' ? '' : ' primary'}`} disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Long Test</button></>}
     </div>
   );
 }
@@ -103,13 +104,14 @@ function Overview({ d, host, detail }) {
       {d.missing && <div class="reason unhealthy reasons"><Icon name="alert" /><span>This drive wasn’t in {host?.name || 'its host'}’s last report. It may have been removed, failed or renamed. Last seen {ago(d.last_seen)}.</span></div>}
       {d.asleep && <div class="reason info reasons"><Icon name="clock" /><span>The drive was asleep at the last reading, so it was left alone. These are its readings from {ago(d.last_seen)}.</span></div>}
       {d.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>The last reading failed: {d.error}</span></div>}
-      <div class="reasons">
+      <div class={`reasons${bad.length ? ` grade-${d.grade}` : ''}`}>
+        {bad.length > 0 && <h2 class="reasons-title">{d.grade === 'unhealthy' ? 'Why it’s Unhealthy' : d.grade === 'replace_soon' ? 'Why it should be replaced soon' : 'Worth knowing'}</h2>}
         {bad.length ? bad.map((r, i) => <div class={`reason ${r.level}`} key={i}><Icon name={REASON_ICON[r.level]} /><span>{r.text}</span></div>)
           : d.grade && <div class="reason healthy"><Icon name="check" /><span>Nothing wrong found. {d.grade_since ? `Healthy since ${dateStr(d.grade_since)}.` : ''}</span></div>}
         {info.map((r, i) => <div class="reason info" key={`i${i}`}><Icon name="alert" /><span>{r.text}</span></div>)}
       </div>
-      <div class="tiles" style={{ marginBottom: 'var(--gap)' }}>
-        {tiles.map(([k, v, sub]) => <div class="tile" key={k}><span>{k}</span><strong>{v}</strong>{sub && <span class="faint" style={{ fontSize: 12 }}>{sub}</span>}</div>)}
+      <div class="facts">
+        {tiles.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
       </div>
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
         <div class="panel-head">

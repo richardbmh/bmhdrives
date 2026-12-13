@@ -161,9 +161,32 @@ export function SwitchRow({ title: t, desc, checked, onChange }) {
   );
 }
 
+// A sliding indicator under the selected tab or segment: it moves from where it is to the new
+// choice (interruptible, since it's a CSS transition on transform from the current value).
+export function useIndicator(dep) {
+  const ref = useRef();
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const place = () => {
+      const on = el.querySelector('[aria-current="page"], [aria-pressed="true"]');
+      if (!on) { el.classList.remove('sliding'); return; }
+      el.style.setProperty('--ix', `${on.offsetLeft}px`);
+      el.style.setProperty('--iw', `${on.offsetWidth}px`);
+      if (!el.classList.contains('sliding')) requestAnimationFrame(() => el.classList.add('sliding'));
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [dep]);
+  return ref;
+}
+
 export function Seg({ value, onChange, options, label }) {
+  const ref = useIndicator(value);
   return (
-    <div class="seg" role="group" aria-label={label}>
+    <div class="seg" role="group" aria-label={label} ref={ref}>
       {options.map((o) => <button type="button" key={o.value} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>)}
     </div>
   );
