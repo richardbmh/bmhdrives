@@ -82,17 +82,17 @@ function Overview({ d, host, detail }) {
   const life = m.wear_pct != null ? Math.max(0, 100 - m.wear_pct) : null;
   const tiles = [
     ['Temperature', temp(d.temp, unit), d.temp_max != null ? `Highest seen ${temp(d.temp_max, unit)}` : null],
-    ['Powered On', age(d.power_on_hours), d.power_on_hours != null ? `${fmt(d.power_on_hours)} hours` : null],
+    ['Powered On', d.power_on_hours == null ? '—' : age(d.power_on_hours), d.power_on_hours != null ? `${fmt(d.power_on_hours)} hours` : /^APPLE SSD/i.test(d.model || '') ? 'Apple SSDs don’t report it' : null],
     ['Power Cycles', fmt(d.power_cycles)],
     d.bytes_written != null && ['Data Written', bytes(d.bytes_written)],
     d.bytes_read != null && ['Data Read', bytes(d.bytes_read)],
     life != null && ['Life Left', `${fmt(life)}%`, `${fmt(m.wear_pct)}% of rated writes used`],
-    d.spare_pct != null && ['Spare Space', `${fmt(d.spare_pct)}%`],
+    d.spare_pct != null && ['Spare Blocks Left', `${fmt(d.spare_pct)}%`, 'Reserve the SSD uses to replace worn cells, not free space'],
     ['SMART Self-Check', d.smart_passed == null ? '—' : d.smart_passed ? 'Passed' : 'Failed'],
   ].filter(Boolean);
   // Trend lines that matter for this kind of drive.
   const trend = d.protocol === 'ATA' ? [['5', 'Reallocated Sectors'], ['197', 'Pending Sectors'], ['198', 'Uncorrectable Sectors'], ['199', 'Cable Errors (CRC)']]
-    : d.protocol === 'NVMe' ? [['percentage_used', 'Life Used (%)'], ['media_errors', 'Media Errors'], ['available_spare', 'Spare Space (%)']]
+    : d.protocol === 'NVMe' ? [['percentage_used', 'Life Used (%)'], ['media_errors', 'Media Errors'], ['available_spare', 'Spare Blocks Left (%)']]
       : [['scsi_grown_defect_list', 'Grown Defects'], ['read_total_uncorrected_errors', 'Uncorrected Read Errors']];
   const readings = h.data?.readings || [];
   const series = trend.map(([k, name], i) => ({ name, color: SERIES[i], points: readings.filter((r) => r.attrs[k] != null).map((r) => [r.ts, r.attrs[k]]) })).filter((s) => s.points.length);

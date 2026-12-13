@@ -27,6 +27,12 @@ if ($Url -notmatch '^https?://[A-Za-z0-9_.:/\[\]-]+$') { Fail "Set `$env:BMHDRIV
 if ($Key -notmatch '^bda_[A-Za-z0-9_-]+$' -and $Enroll -notmatch '^bde_[A-Za-z0-9_-]+$') { Fail "Set `$env:BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." }
 if ($Name -and $Name -notmatch '^[A-Za-z0-9_. -]+$') { Fail 'The name has characters that aren''t allowed.' }
 $Url = $Url.TrimEnd('/')
+# Reach BmhDrives before installing anything, and explain the usual mistake: "localhost" is this PC.
+try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri "$Url/agent/package.json" | Out-Null }
+catch {
+  if ($Url -match '^https?://(localhost|127\.|\[::1\])') { Fail "Can't reach BmhDrives at $Url. localhost means this PC; use the address of the computer running BmhDrives instead, such as http://192.168.1.10:8097." }
+  Fail "Can't reach BmhDrives at $Url. Check the address, that BmhDrives is running, and that port 8097 isn't blocked."
+}
 
 function Refresh-Path { $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') }
 

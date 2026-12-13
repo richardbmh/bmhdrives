@@ -137,7 +137,9 @@ export function Agents() {
   const { meta } = useApp();
   const tok = useLoad(() => api('api/enroll'), []);
   const [system, setSystem] = useState(() => (/Windows/.test(navigator.userAgent) ? 'windows' : /Mac OS X/.test(navigator.userAgent) ? 'macos' : 'linux'));
-  const [url, setUrl] = useState(serverGuess(meta));
+  // The address agents use: the one typed here last time, or a guess from how this page was opened.
+  const [url, setUrlState] = useState(() => localStorage.getItem('bmhdrives.agentUrl') || serverGuess(meta));
+  const setUrl = (v) => { setUrlState(v); localStorage.setItem('bmhdrives.agentUrl', v); };
   // Machines that appear (or come back) while this page is open.
   const since = useRef(Date.now());
   const hosts = useLoad(() => api('api/hosts'), [], { every: 4000, live: ['drives'] });
@@ -179,6 +181,9 @@ export function Agents() {
         ) : (
           <>
             <Field label="BmhDrives Address" help="How the machine reaches this server. Use the IP address if names don’t work on your network.">{(id) => <Text id={id} value={url} onInput={setUrl} />}</Field>
+            {/^https?:\/\/(localhost|127\.|\[::1\])/i.test(cleanUrl) && (
+              <div class="notice warning"><strong>localhost</strong> only works for an agent on this same computer. For any other machine, put this computer’s network address here, such as <code>http://192.168.1.10:8097</code>: the address you’d open BmhDrives at from your phone.</div>
+            )}
             <InstallSteps system={system} url={cleanUrl} token={t.token} />
             <details class="remove-agent">
               <summary>Remove the agent from a machine</summary>

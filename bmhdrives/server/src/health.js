@@ -240,9 +240,14 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
     if (metrics.temp == null) metrics.temp = num(L.temperature);
     if (metrics.power_on_hours == null) metrics.power_on_hours = num(L.power_on_hours);
     if (metrics.power_cycles == null) metrics.power_cycles = num(L.power_cycles);
+    // Apple's built-in SSDs report a fixed placeholder for power-on hours (and no busy time), so
+    // those are left out rather than shown as facts.
+    const apple = /^APPLE SSD/i.test(id.model || '');
+    if (apple) metrics.power_on_hours = null;
     for (const [key, meta] of Object.entries(META.nvme)) {
       const v = num(L[key]);
       if (v == null) continue;
+      if (apple && (key === 'power_on_hours' || key === 'controller_busy_time')) continue;
       const row = { id: key, name: meta.name, value: v, worst: null, thresh: null, raw: v, raw_string: String(v), when_failed: '', critical: meta.critical, description: meta.description, unit: key === 'temperature' ? '°C' : key.endsWith('percentage_used') || key === 'available_spare' ? '%' : null, status: 'ok', reason: '', failure_rate: null, display: v, ignored: skip.has(key) };
       attributes.push(row);
       if (row.ignored) continue;

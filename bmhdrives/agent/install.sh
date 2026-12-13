@@ -33,6 +33,13 @@ case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives
 case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." ;; esac
 case "$KEY$ENROLL$NAME" in *[!A-Za-z0-9_.\ -]*) die "The key, token or name has characters that aren't allowed." ;; esac
 command -v curl >/dev/null 2>&1 || die "curl is needed."
+# Reach BmhDrives before installing anything, and explain the usual mistake: "localhost" is this machine.
+if ! curl -fsS -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
+  case "$URL" in
+    *://localhost*|*://127.*|*://\[::1\]*) die "Can't reach BmhDrives at $URL. localhost means this machine; use the address of the computer running BmhDrives instead, such as http://192.168.1.10:8097 (the address you open BmhDrives at from another device)." ;;
+    *) die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that port 8097 isn't blocked." ;;
+  esac
+fi
 
 # ---- smartmontools ----
 if ! command -v smartctl >/dev/null 2>&1; then
