@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- **HTTPS for agents.** BmhDrives serves HTTPS on port 8443 with its own certificate. Install commands carry its key pin, and agents accept only the server holding that key, so their traffic can't be read or redirected. Optional: refuse agents over plain HTTP. Your own certificate works too (`TLS_CERT`, `TLS_KEY`).
+- **Agents** page (was Add Agent): every agent's connection, encryption, version and last contact; **Update** and **Update All** update agents remotely (each file checked against its checksum) and move plain-HTTP agents to HTTPS. A host's page shows its agent in detail.
+- Logos for each system: Proxmox, macOS, Windows, Ubuntu, Debian, Fedora, Arch, Alpine, Raspberry Pi, TrueNAS, Unraid, Docker, Home Assistant.
+- Reading drives: how often to look for new drives and how often to wake a drive that is always asleep (or never) are settings, for all hosts and per host.
+- Proxmox VE is its own choice on Add Agent.
+
 ## 0.2.0
 
 - **Add Agent** page: choose Linux, macOS, Windows, Docker, TrueNAS, Unraid or Home Assistant, copy one command, paste it on the machine, and watch it appear with its drives.

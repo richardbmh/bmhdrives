@@ -255,3 +255,40 @@ table.rows tr td { transition: background-color .12s; }
   .foot { flex-wrap: wrap; }
   .verdict { font-size: 16px; }
 }
+
+/* ---- System logos ---------------------------------------------------------------------------------- */
+.oslogo, .oslogo-tile { display: inline-grid; place-items: center; line-height: 0; }
+.oslogo-svg path { fill: var(--brand); }
+.oslogo-apple .oslogo-svg path { fill: var(--text); }
+/* Deep brand colours are lifted on the dark ground so they stay readable. */
+:root:not([data-theme='light']) .oslogo-debian .oslogo-svg path,
+:root:not([data-theme='light']) .oslogo-alpinelinux .oslogo-svg path,
+:root:not([data-theme='light']) .oslogo-raspberrypi .oslogo-svg path { fill: color-mix(in oklab, var(--brand) 62%, white); }
+.drive-ico.brand-ico { background: var(--raised); }
+.hero-ico.brand-hero { background: var(--surface); }
+.os-pick button .os-logo { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--raised); transition: transform .2s var(--spring); }
+.os-pick button:active .os-logo { transform: scale(.94); }
+.os-pick button[aria-pressed='true'] .os-logo { background: #fff; }
+:root[data-theme='light'] .os-pick button[aria-pressed='true'] .os-logo { background: #fff; }
+.os-pick button[aria-pressed='true'] .oslogo-apple .oslogo-svg path { fill: #000; }
+
+/* ---- Agents ---------------------------------------------------------------------------------------- */
+.enc { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 14px; white-space: nowrap; }
+.enc .icon { color: var(--positive); }
+.cell-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.warn-text { color: var(--pill-warning-ink); }
+.neg-text { color: var(--pill-negative-ink); font-size: 13px; }
+.updating { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.updating .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--info); animation: bay-pulse 1.4s ease-in-out infinite; }
+.agents-table td:last-child { white-space: nowrap; }
+.facts .pin { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.agent-facts strong { font-size: 17px; }
+.agent-facts strong .pill { font-size: 13px; }
+.facts strong .enc { font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .updating .dot { animation: none; } }
+.field + .switch-row, .field + .sw-row { margin-top: 10px; }
+.agent-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.agent-facts > div { box-shadow: -1px 0 0 var(--border), 0 -1px 0 var(--border); }
+.facts strong .pill { display: inline-flex; width: auto; vertical-align: middle; }
+@media (max-width: 700px) { .agent-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.facts strong .enc, .enc { gap: 7px; }

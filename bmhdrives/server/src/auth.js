@@ -222,6 +222,12 @@ export async function createApiKey({ name, scope }, req) {
 }
 
 // ---- audit trail ----------------------------------------------------------------------------
+// Whether the request came over HTTPS (directly, or through a trusted proxy that says so).
+export function isSecure(req) {
+  if (req?.socket?.encrypted) return true;
+  return Boolean(config.trustProxy && String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
+}
+
 export function clientIp(req) {
   if (!req) return null;
   // Behind a trusted proxy, use the address that proxy saw (the last hop it appended); the

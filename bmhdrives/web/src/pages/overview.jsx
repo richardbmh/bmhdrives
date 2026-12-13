@@ -150,7 +150,7 @@ export function Overview() {
       </div>
       <div class="panel">
         {!o.drives.length ? (
-          <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/agents"><Icon name="plus" size={16} />Add Agent</a> : null}>
+          <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a> : null}>
             {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'This server hasn’t found any drives yet. Add an agent on each machine with drives (one command to copy and paste), or give this server access to its drives.'}
           </Empty>
         ) : list.length ? <DriveTable drives={list} /> : <Empty icon="search" title="No Matches">No drives match this search.</Empty>}

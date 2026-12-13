@@ -39,7 +39,13 @@ function Prefs({ s, onSaved }) {
           <Field label="Read Every">{(id) => <Num id={id} value={f.intervalMin} onInput={set('intervalMin')} unit="min" />}</Field>
           <Field label="Host Not Reporting After" help="0 means three missed readings">{(id) => <Num id={id} value={f.offlineAfterMin} onInput={set('offlineAfterMin')} unit="min" />}</Field>
         </div>
-        <SwitchRow title="Leave Sleeping Drives Asleep" desc="The default for hosts. Better for hard drives: each wake-up is wear. Sleeping drives are read when they wake, and at least once a day." checked={f.standby} onChange={set('standby')} />
+        <SwitchRow title="Leave Sleeping Drives Asleep" desc="The default for hosts. Better for hard drives: each wake-up is wear. A sleeping drive is skipped and read the next time it’s awake." checked={f.standby} onChange={set('standby')} />
+        {f.standby && (
+          <div class="form-grid">
+            <Field label="Look For New Drives Every" help="Listing the drives can wake some of them, so it’s done this often. Read Now always looks.">{(id) => <Num id={id} value={f.scanHours} onInput={set('scanHours')} unit="hours" />}</Field>
+            <Field label="Wake A Sleeping Drive Every" help="So a drive that’s always asleep is still checked. 0 never wakes it: it’s read only while awake.">{(id) => <Num id={id} value={f.wakeHours} onInput={set('wakeHours')} unit="hours" />}</Field>
+          </div>
+        )}
       </Section>
       <Section title="Keep History" desc="Older history is deleted each night. 0 keeps it forever.">
         <div class="form-grid">

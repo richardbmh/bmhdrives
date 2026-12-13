@@ -80,7 +80,10 @@ export const DEFAULT_PREFS = {
   maxAgeYears: 0,
   nvmeWearPct: 90,
   intervalMin: 15,        // how often hosts report (agents follow the server's value)
-  standby: true,          // leave sleeping drives asleep (read them when awake, and at least once a day)
+  standby: true,          // leave sleeping drives asleep (read them when awake, and every wakeHours)
+  scanHours: 6,           // with standby: look for new or removed drives this often (listing can wake drives)
+  wakeHours: 24,          // with standby: read a drive that slept through every reading this often (0: never)
+  agentsHttpsOnly: false, // refuse agents (and agent downloads) over plain HTTP
   readingsDays: 730,      // attribute history kept
   tempsDays: 365,         // temperature history kept
   auditDays: 0,           // 0 keeps everything

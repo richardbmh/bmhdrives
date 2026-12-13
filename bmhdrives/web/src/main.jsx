@@ -15,7 +15,7 @@ import { Alerts } from './pages/alerts.jsx';
 import { Settings } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
-import { Agents } from './pages/agents.jsx';
+import { AgentList, AddAgent } from './pages/agents.jsx';
 import { Account } from './pages/account.jsx';
 import { applyTheme, chooseTheme } from './theme.js';
 
@@ -119,7 +119,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention }) {
   const [menu, setMenu] = useState(false);
   useEffect(() => { const on = () => setScrolled(scrollY > 4); addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []);
   useEffect(() => setMenu(false), [route.join('/')]);
-  const nav = [['', 'Drives', attention], ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Alerts'], ...(user.role === 'admin' ? [['agents', 'Add Agent']] : [])];
+  const nav = [['', 'Drives', attention], ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Alerts'], ['agents', 'Agents']];
   const current = route[0] === 'd' ? '' : route[0] === 'h' ? 'hosts' : route[0] || '';
   const saveTheme = (theme) => { setUser({ ...user, theme }); api('api/me', { method: 'PUT', body: { theme } }).catch(() => {}); };
   return (
@@ -200,7 +200,8 @@ function App() {
   else if (!a) page = <Overview />;
   else if (a === 'd' && b) page = <Drive id={b} tab={c || 'overview'} key={b} />;
   else if (a === 'hosts') page = <Hosts />;
-  else if (a === 'agents' && can('admin')) page = <Agents />;
+  else if (a === 'agents' && String(b || '').split('?')[0] === 'add' && can('admin')) page = <AddAgent />;
+  else if (a === 'agents') page = <AgentList />;
   else if (a === 'h' && b) page = <Host id={b} key={b} />;
   else if (a === 'schedules') page = <Schedules />;
   else if (a === 'alerts') page = <Alerts />;

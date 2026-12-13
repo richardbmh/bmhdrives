@@ -20,7 +20,8 @@ ENV NODE_ENV=production \
     DATA_DIR=/data \
     WEB_DIR=/app/web/dist \
     AGENT_DIR=/app/agent \
-    HTTP_PORT=8097
+    HTTP_PORT=8097 \
+    HTTPS_PORT=8443
 WORKDIR /app/server
 COPY --from=deps /app/server/node_modules ./node_modules
 COPY server/package.json ./
@@ -28,7 +29,7 @@ COPY server/src ./src
 COPY agent /app/agent
 COPY --from=web /web/dist /app/web/dist
 RUN sed -i "s/\r$//" /app/agent/install.sh /app/agent/install-macos.sh
-EXPOSE 8097
+EXPOSE 8097 8443
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:${HTTP_PORT}/health >/dev/null || exit 1
 # Runs as root: smartctl needs raw access to the drives. In Docker, give it the drives with
 # --privileged (or --device for each drive plus --cap-add SYS_RAWIO,SYS_ADMIN).

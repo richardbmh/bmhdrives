@@ -4,14 +4,15 @@ import { db, settings, prefs, DEFAULT_PREFS, sha256, parseJson } from './db.js';
 import { config } from './config.js';
 import {
   authenticate, requireRole, login, ingressLogin, endSession, startSession, createUser, userCount,
-  publicUser, passwordFields, verifyPassword, audit, diff, ROLES, createApiKey, clientIp, throttled, fail, isEmail,
+  publicUser, passwordFields, verifyPassword, audit, diff, ROLES, createApiKey, clientIp, throttled, fail, isEmail, isSecure,
   setupCodeRequired, setupAllowed, clearSetupCode,
 } from './auth.js';
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
 import {
   listHosts, publicHost, createHost, newHostKey, agentAuth, receiveReport, poll, commandResult, requestTest, abortTest,
-  requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost,
+  requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost, readingFor, requestUpdate, agentRelease, lastUpdates,
 } from './hosts.js';
+import { tlsState } from './tls.js';
 import { enroll, enrollToken, newEnrollToken, setEnrollEnabled } from './enroll.js';
 import { saveSchedule, setEnabled, publicSchedule, runSchedule, targetDrives } from './schedules.js';
 import { publicChannel, cleanChannel, sendTest, KINDS as CHANNEL_KINDS } from './notify.js';
@@ -259,11 +260,15 @@ router.post('/api/drives/:id/refresh', role('operator'), async (req) => {
 });
 
 // ---- hosts ------------------------------------------------------------------------------------------
-router.get('/api/hosts', auth, async () => ({ hosts: await listHosts(), local_drives: config.localDrives }));
+router.get('/api/hosts', auth, async () => ({
+  hosts: await listHosts(), local_drives: config.localDrives, agent_latest: agentRelease().version, updates: await lastUpdates(),
+  https: { enabled: tlsState.enabled, port: tlsState.port || null, only: (await prefs()).agentsHttpsOnly },
+}));
 router.get('/api/hosts/:id', auth, async (req) => {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
-  return { host: publicHost(h, { interval: await intervalFor(h), standby_default: (await prefs()).standby }), drives: (await listDrives({ includeArchived: true })).filter((d) => d.host_id === h.id) };
+  const p = await prefs();
+  return { host: publicHost(h, { interval: await intervalFor(h), reading: await readingFor(h), standby_default: p.standby, reading_default: { scan_hours: p.scanHours, wake_hours: p.wakeHours } }), drives: (await listDrives({ includeArchived: true })).filter((d) => d.host_id === h.id) };
 });
 router.post('/api/hosts', role('admin'), async (req) => {
   const b = await readJson(req);
@@ -297,9 +302,21 @@ router.put('/api/hosts/:id/layout', role('operator'), async (req) => {
 });
 
 // ---- adding machines with one command (setup token) ----------------------------------------------------
+const tlsInfo = async () => ({
+  enabled: tlsState.enabled, port: tlsState.port || null, pin: tlsState.enabled && !tlsState.own ? tlsState.pin : null, own: Boolean(tlsState.own),
+  fingerprint: tlsState.fingerprint || null, cert_sha256: tlsState.fingerprint ? tlsState.fingerprint.replace(/:/g, '') : null, only: (await prefs()).agentsHttpsOnly,
+});
 router.get('/api/enroll', role('admin'), async () => {
   const t = await enrollToken();
-  return { token: t.token, enabled: t.enabled, created_at: t.created_at };
+  return { token: t.token, enabled: t.enabled, created_at: t.created_at, tls: await tlsInfo(), agent_version: agentRelease().version };
+});
+router.post('/api/hosts/:id/update', role('admin'), async (req) => {
+  const b = await readJson(req).catch(() => ({}));
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  const out = await requestUpdate(h.id, { secure: b.secure !== false });
+  await audit({ req, action: 'host.update', entity_type: 'host', entity_id: h.id, summary: `Asked the agent on ${h.name} to ${[out.version && `update to ${out.version}`, out.url && 'switch to HTTPS'].filter(Boolean).join(' and ')}` });
+  return out;
 });
 router.post('/api/enroll/new', role('admin'), async (req) => {
   const t = await newEnrollToken();
@@ -312,7 +329,17 @@ router.put('/api/enroll', role('admin'), async (req) => {
   await audit({ req, action: 'enroll.update', summary: t.enabled ? 'Turned on adding agents with the setup token' : 'Turned off adding agents with the setup token' });
   return { token: t.token, enabled: t.enabled, created_at: t.created_at };
 });
+// With "agents over HTTPS only" on, plain-HTTP agent traffic is refused before the key is even read.
+export async function agentTransport(req) {
+  if (!isSecure(req) && (await prefs()).agentsHttpsOnly) throw new HttpError(403, 'BmhDrives only accepts agents over HTTPS. Install the agent again with the command from Agents in BmhDrives.');
+}
+router.get('/api/agent/hello', async (req) => {
+  await agentTransport(req);
+  const host = await agentAuth(req);
+  return { ok: true, host: host.name, secure: isSecure(req) };
+});
 router.post('/api/agent/enroll', async (req) => {
+  await agentTransport(req);
   const key = `enroll|${clientIp(req)}`;
   if (throttled(key, 10, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
   const b = await readJson(req);
@@ -349,16 +376,18 @@ router.delete('/api/hosts/:id', role('admin'), async (req) => {
 
 // ---- agent endpoints (agent key) ----------------------------------------------------------------------
 router.post('/api/agent/report', async (req) => {
+  await agentTransport(req);
   const host = await agentAuth(req);
   const { readBody } = await import('./http.js');
   const buf = await readBody(req, 64 * 1024 * 1024);
   let report;
   try { report = JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, 'The report couldn’t be read.'); }
-  return receiveReport(host, report, clientIp(req));
+  return receiveReport(host, report, clientIp(req), isSecure(req));
 });
 router.get('/api/agent/poll', async (req, res) => {
+  await agentTransport(req);
   const host = await agentAuth(req);
-  await touch(host);
+  await touch(host, isSecure(req));
   const wait = Math.min(50, Math.max(0, Number(req.query.get('wait')) || 25));
   let closed = false;
   req.on('close', () => { closed = true; });
@@ -371,6 +400,7 @@ router.get('/api/agent/poll', async (req, res) => {
   return { commands, interval_s: (await intervalFor(host)) * 60 };
 });
 router.post('/api/agent/result', async (req) => {
+  await agentTransport(req);
   const host = await agentAuth(req);
   const b = await readJson(req);
   await commandResult(host, String(b.id || ''), { ok: Boolean(b.ok), message: b.message });
@@ -457,7 +487,7 @@ router.get('/api/settings', role('admin'), async () => {
 });
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
-  intervalMin: [1, 1440], standby: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365],
+  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365],
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

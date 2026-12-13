@@ -1,8 +1,9 @@
 #!/bin/sh
 # Installs or updates the BmhDrives agent on Linux (Debian, Ubuntu, Proxmox VE, Fedora, RHEL,
 # Alpine, Arch, openSUSE, TrueNAS SCALE). Run as root:
-#   curl -fsSL http://SERVER:8097/agent/install.sh | BMHDRIVES_URL=http://SERVER:8097 BMHDRIVES_ENROLL=bde_… sh
-# (the exact line is on Add Agent in BmhDrives). BMHDRIVES_KEY=bda_… works instead of the setup token.
+#   curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install.sh | BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh
+# (the exact line is on Agents in BmhDrives). With BMHDRIVES_PIN every download and all of the agent's
+# traffic is encrypted and accepted only from the server holding that key. BMHDRIVES_KEY=bda_… works instead of the setup token.
 # It installs smartmontools if missing, uses Node.js 22+ if present or puts a private copy in
 # /opt/bmhdrives-agent/node, and runs the agent as the bmhdrives-agent service.
 set -eu
@@ -13,6 +14,7 @@ URL="${BMHDRIVES_URL:-}"
 KEY="${BMHDRIVES_KEY:-}"
 ENROLL="${BMHDRIVES_ENROLL:-}"
 NAME="${BMHDRIVES_NAME:-}"
+PIN="${BMHDRIVES_PIN:-}"
 STATE=/var/lib/bmhdrives-agent
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
@@ -27,18 +29,29 @@ if [ -f "$ENV_FILE" ]; then
     ENROLL=$(sed -n 's/^BMHDRIVES_ENROLL=//p' "$ENV_FILE")
   fi
   [ -n "$NAME" ] || NAME=$(sed -n 's/^BMHDRIVES_NAME=//p' "$ENV_FILE")
+  [ -n "$PIN" ] || [ -n "${BMHDRIVES_URL:-}" ] || PIN=$(sed -n 's/^BMHDRIVES_PIN=//p' "$ENV_FILE")
 fi
 URL=${URL%/}
 case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac
 case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." ;; esac
 case "$KEY$ENROLL$NAME" in *[!A-Za-z0-9_.\ -]*) die "The key, token or name has characters that aren't allowed." ;; esac
+case "$URL" in *[!A-Za-z0-9_.:/\[\]-]*) die "The address has characters that aren't allowed." ;; esac
 command -v curl >/dev/null 2>&1 || die "curl is needed."
+# With a pin, curl accepts only the server holding that key (BmhDrives' own certificate isn't signed
+# by a public authority, so the pin is what makes it trusted).
+CURL="curl -fsSL"
+if [ -n "$PIN" ]; then
+  printf '%s' "$PIN" | grep -Eq '^sha256//[A-Za-z0-9+/]{43}=$' || die "BMHDRIVES_PIN isn't a valid pin. Copy the whole line again from Agents in BmhDrives."
+  case "$URL" in https://*) ;; *) die "A pin needs an https:// address." ;; esac
+  CURL="curl -fsSL -k --pinnedpubkey $PIN"
+fi
 # Reach BmhDrives before installing anything, and explain the usual mistake: "localhost" is this machine.
-if ! curl -fsS -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
+if ! $CURL -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
   case "$URL" in
-    *://localhost*|*://127.*|*://\[::1\]*) die "Can't reach BmhDrives at $URL. localhost means this machine; use the address of the computer running BmhDrives instead, such as http://192.168.1.10:8097 (the address you open BmhDrives at from another device)." ;;
-    *) die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that port 8097 isn't blocked." ;;
+    *://localhost*|*://127.*|*://\[::1\]*) die "Can't reach BmhDrives at $URL. localhost means this machine; use the address of the computer running BmhDrives instead (the address you open BmhDrives at from another device)." ;;
   esac
+  [ -n "$PIN" ] && curl -fsS -k -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null && die "The server at $URL doesn't hold the expected key, so nothing was installed. If BmhDrives was reinstalled, copy the line again from Agents."
+  die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that its port isn't blocked."
 fi
 
 # ---- smartmontools ----
@@ -85,7 +98,7 @@ fi
 # ---- the agent ----
 say "Downloading the agent from $URL"
 for f in agent.js collector.js package.json; do
-  curl -fsSL "$URL/agent/$f" -o "$DIR/$f.new" || die "Couldn’t download $f from $URL. Check the address and that BmhDrives is running."
+  $CURL "$URL/agent/$f" -o "$DIR/$f.new" || die "Couldn’t download $f from $URL. Check the address and that BmhDrives is running."
 done
 for f in agent.js collector.js package.json; do mv "$DIR/$f.new" "$DIR/$f"; done
 
@@ -96,6 +109,7 @@ mkdir -p "$STATE" && chmod 700 "$STATE"
   [ -n "$KEY" ] && printf 'BMHDRIVES_KEY=%s\n' "$KEY"
   [ -n "$ENROLL" ] && printf 'BMHDRIVES_ENROLL=%s\n' "$ENROLL"
   [ -n "$NAME" ] && printf 'BMHDRIVES_NAME=%s\n' "$NAME"
+  [ -n "$PIN" ] && printf 'BMHDRIVES_PIN=%s\n' "$PIN"
   true
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
@@ -126,7 +140,7 @@ EOF
   systemctl restart bmhdrives-agent
   sleep 3
   if systemctl is-active --quiet bmhdrives-agent; then
-    say "Done. The BmhDrives agent is running; this host shows as Reporting in BmhDrives within a minute."
+    say "Done. The BmhDrives agent is running$([ -n "$PIN" ] && echo ', encrypted with the pinned key'); this host shows in BmhDrives within a minute."
     echo "    Status: systemctl status bmhdrives-agent    Log: journalctl -u bmhdrives-agent -f"
     echo "    Remove: systemctl disable --now bmhdrives-agent; rm -rf /etc/systemd/system/bmhdrives-agent.service $DIR $STATE $ENV_FILE; systemctl daemon-reload"
   else

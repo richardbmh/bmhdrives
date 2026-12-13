@@ -20,6 +20,8 @@ export const config = {
   isAddon,
   dataDir,
   httpPort: Number(env.HTTP_PORT || 8097),
+  // HTTPS for agents and browsers, with BmhDrives' own certificate (or TLS_CERT/TLS_KEY). 0 turns it off.
+  httpsPort: Number(env.HTTPS_PORT ?? (opts.https === false ? 0 : 8443)),
   ha: isAddon
     ? { url: 'http://supervisor/core', token: env.SUPERVISOR_TOKEN }
     : { url: (env.HA_URL || '').replace(/\/$/, ''), token: env.HA_TOKEN || '' },

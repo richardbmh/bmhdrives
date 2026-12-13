@@ -18,8 +18,12 @@ services:
       - /etc/os-release:/etc/host-os-release:ro
     ports:
       - "8097:8097"
+      # HTTPS for agents and browsers, with BmhDrives' own certificate (agents pin its key).
+      - "8443:8443"
     environment:
       TZ: ${TZ:-UTC}
       # LOCAL_DRIVES: "off"
       # EXTRA_DEVICES: "/dev/sda:megaraid,0; /dev/sda:megaraid,1"
+      # TLS_CERT: /data/my-cert.pem  # your own certificate instead (with TLS_KEY)
+      # TLS_KEY: /data/my-key.pem
       # TRUST_PROXY: "1"        # behind a reverse proxy that sets X-Forwarded-For

@@ -1,7 +1,9 @@
 # Installs or updates the BmhDrives agent on Windows 10, 11 and Server 2019 or newer.
 # In PowerShell as administrator:
-#   $env:BMHDRIVES_URL='http://SERVER:8097'; $env:BMHDRIVES_ENROLL='bde_…'; irm http://SERVER:8097/agent/install.ps1 | iex
-# (the exact line is on Add Agent in BmhDrives). $env:BMHDRIVES_KEY='bda_…' works instead of the setup token.
+#   $env:BMHDRIVES_URL='https://SERVER:8443'; $env:BMHDRIVES_PIN='sha256//…'; $env:BMHDRIVES_CERT='…'; $env:BMHDRIVES_ENROLL='bde_…'; …; irm https://SERVER:8443/agent/install.ps1 | iex
+# (the exact line is on Agents in BmhDrives; use Windows PowerShell). BMHDRIVES_CERT is the SHA-256 of
+# BmhDrives' certificate: downloads are accepted only from the server holding it, and the agent then
+# checks BMHDRIVES_PIN on every connection. $env:BMHDRIVES_KEY='bda_…' works instead of the setup token.
 # It installs smartmontools and Node.js with winget if missing, and runs the agent at startup as the
 # scheduled task "BmhDrives Agent" (as SYSTEM, which smartctl needs to read drives).
 $ErrorActionPreference = 'Stop'
@@ -14,7 +16,7 @@ function Fail($m) { Write-Host "Error: $m" -ForegroundColor Red; throw $m }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Fail 'Open PowerShell as administrator and run this again.' }
 
-$Url = $env:BMHDRIVES_URL; $Key = $env:BMHDRIVES_KEY; $Enroll = $env:BMHDRIVES_ENROLL; $Name = $env:BMHDRIVES_NAME
+$Url = $env:BMHDRIVES_URL; $Key = $env:BMHDRIVES_KEY; $Enroll = $env:BMHDRIVES_ENROLL; $Name = $env:BMHDRIVES_NAME; $Pin = $env:BMHDRIVES_PIN; $Cert = $env:BMHDRIVES_CERT
 if (Test-Path $Cmd) {
   # Keep the existing settings on an update.
   $old = Get-Content $Cmd
@@ -22,6 +24,16 @@ if (Test-Path $Cmd) {
   if (-not $Url) { $Url = & $get 'BMHDRIVES_URL' }
   if (-not $Key -and -not $Enroll) { $Key = & $get 'BMHDRIVES_KEY'; $Enroll = & $get 'BMHDRIVES_ENROLL' }
   if (-not $Name) { $Name = & $get 'BMHDRIVES_NAME' }
+  if (-not $Pin -and -not $env:BMHDRIVES_URL) { $Pin = & $get 'BMHDRIVES_PIN' }
+}
+if ($Pin) {
+  if ($Pin -notmatch '^sha256//[A-Za-z0-9+/]{43}=$') { Fail 'BMHDRIVES_PIN isn''t a valid pin. Copy the whole line again from Agents in BmhDrives.' }
+  if ($Cert -and $Cert -notmatch '^[A-Fa-f0-9]{64}$') { Fail 'BMHDRIVES_CERT isn''t valid. Copy the whole line again from Agents in BmhDrives.' }
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  if ($Cert) {
+    $env:BMHDRIVES_CERT = $Cert.ToUpper()
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($s, $c) [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($c.GetRawCertData())).Replace('-', '') -eq $env:BMHDRIVES_CERT }
+  }
 }
 if ($Url -notmatch '^https?://[A-Za-z0-9_.:/\[\]-]+$') { Fail "Set `$env:BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" }
 if ($Key -notmatch '^bda_[A-Za-z0-9_-]+$' -and $Enroll -notmatch '^bde_[A-Za-z0-9_-]+$') { Fail "Set `$env:BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." }
@@ -31,7 +43,7 @@ $Url = $Url.TrimEnd('/')
 try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri "$Url/agent/package.json" | Out-Null }
 catch {
   if ($Url -match '^https?://(localhost|127\.|\[::1\])') { Fail "Can't reach BmhDrives at $Url. localhost means this PC; use the address of the computer running BmhDrives instead, such as http://192.168.1.10:8097." }
-  Fail "Can't reach BmhDrives at $Url. Check the address, that BmhDrives is running, and that port 8097 isn't blocked."
+  Fail "Can't reach BmhDrives at $Url. Check the address, that BmhDrives is running, and that its port isn't blocked."
 }
 
 function Refresh-Path { $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') }
@@ -68,6 +80,7 @@ foreach ($f in 'agent.js', 'collector.js', 'package.json') {
 $lines = @('@echo off', "set `"BMHDRIVES_URL=$Url`"", "set `"BMHDRIVES_STATE=$Dir\state`"", "set `"SMARTCTL=$smartctl`"")
 if ($Key) { $lines += "set `"BMHDRIVES_KEY=$Key`"" }
 if ($Enroll) { $lines += "set `"BMHDRIVES_ENROLL=$Enroll`"" }
+if ($Pin) { $lines += "set `"BMHDRIVES_PIN=$Pin`"" }
 if ($Name) { $lines += "set `"BMHDRIVES_NAME=$Name`"" }
 $lines += "`"$node`" `"$Dir\agent.js`" >> `"$Dir\agent.log`" 2>&1"
 $lines | Set-Content -Encoding ASCII $Cmd

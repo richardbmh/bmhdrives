@@ -1,11 +1,15 @@
 // BmhDrives server entry point.
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { config } from './config.js';
 import { openDb, db } from './db.js';
 import { json, serveStatic, sendFile } from './http.js';
 import { bootstrapAdmin, pruneSessions } from './auth.js';
 import { logger } from './log.js';
+import { loadTls, tlsState } from './tls.js';
+import { prefs } from './db.js';
+import { isSecure } from './auth.js';
 
 const log = logger('main');
 process.on('unhandledRejection', (e) => log.error(`unhandled: ${e?.stack || e}`));
@@ -39,18 +43,37 @@ async function onRequest(req, res) {
   const agentFile = /^\/agent\/([a-z.0-9-]+)$/.exec(p)?.[1];
   if (agentFile) {
     if (!Object.hasOwn(AGENT_FILES, agentFile)) return json(res, 404, { error: 'That file doesn’t exist.' });
+    if (!isSecure(req) && (await prefs()).agentsHttpsOnly) return json(res, 403, { error: 'BmhDrives only hands out the agent over HTTPS. Copy the command again from Agents in BmhDrives.' });
     return sendFile(req, res, path.join(config.agentDir, agentFile), AGENT_FILES[agentFile], 'no-cache');
   }
   serveStatic(req, res, config.webDir, p === '/' ? '/index.html' : p);
 }
 const AGENT_FILES = { 'agent.js': 'text/javascript; charset=utf-8', 'collector.js': 'text/javascript; charset=utf-8', 'package.json': 'application/json', 'install.sh': 'text/x-shellscript; charset=utf-8', 'install-macos.sh': 'text/x-shellscript; charset=utf-8', 'install.ps1': 'text/plain; charset=utf-8' };
 
-const server = http.createServer((req, res) => {
+const handle = (req, res) => {
   onRequest(req, res).catch((e) => { log.error(e.stack || e.message); if (!res.headersSent) json(res, 500, { error: 'Something went wrong on the server. Try again, or check the BmhDrives log.' }); });
-});
-server.requestTimeout = 300000; // agent reports can be large on hosts with many drives
-server.headersTimeout = 60000;
-server.listen(config.httpPort, () => log.info(`BmhDrives ${config.version} listening on :${config.httpPort}`));
+};
+const servers = [];
+const server = http.createServer(handle);
+servers.push(server);
+server.listen(config.httpPort, () => log.info(`BmhDrives ${config.version} listening on :${config.httpPort} (HTTP)`));
+if (config.httpsPort) {
+  try {
+    const t = loadTls(config.dataDir);
+    Object.assign(tlsState, { enabled: true, port: config.httpsPort, pin: t.pin, fingerprint: t.fingerprint, own: t.own, valid_to: t.valid_to, subject: t.subject });
+    const secure = https.createServer({ cert: t.cert, key: t.key, minVersion: 'TLSv1.2' }, (req, res) => {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      handle(req, res);
+    });
+    servers.push(secure);
+    secure.on('error', (e) => log.error(`HTTPS on :${config.httpsPort} is off: ${e.message}`));
+    secure.listen(config.httpsPort, () => log.info(`HTTPS on :${config.httpsPort} with ${t.own ? 'your certificate' : 'BmhDrives’ own certificate'}, key pin ${t.pin}`));
+  } catch (e) { log.error(`HTTPS is off: ${e.message}`); }
+}
+for (const s of servers) {
+  s.requestTimeout = 300000; // agent reports can be large on hosts with many drives
+  s.headersTimeout = 60000;
+}
 
 startDispatch();
 await hosts.localHost();
@@ -66,7 +89,7 @@ every(6 * 3600000, () => { prune().catch((e) => log.warn(`housekeeping: ${e.mess
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
     log.info('shutting down');
-    server.close();
+    for (const s of servers) s.close();
     await db.close().catch(() => {});
     process.exit(0);
   });

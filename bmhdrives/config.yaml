@@ -1,5 +1,5 @@
 name: BmhDrives
-version: "0.2.0"
+version: "0.3.0"
 slug: bmhdrives
 description: Drive health for every machine. SMART readings, self-tests and schedules, warranty, alerts, and Home Assistant sensors.
 url: https://github.com/richardbmh/bmhdrives
@@ -22,8 +22,10 @@ panel_admin: false
 # Agents on other machines report to port 8097. Leave it closed if BmhDrives only reads this machine.
 ports:
   8097/tcp: 8097
+  8443/tcp: 8443
 ports_description:
-  8097/tcp: Agents and direct access without Home Assistant
+  8097/tcp: Direct access without Home Assistant (not encrypted)
+  8443/tcp: Agents and direct access over HTTPS (encrypted)
 # Reading SMART data and running self-tests needs raw access to the drives. Turn off Protection Mode
 # in the app's Info tab when Home Assistant's own drives should be read.
 full_access: true

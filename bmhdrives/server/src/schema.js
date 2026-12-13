@@ -79,4 +79,6 @@ export const MIGRATIONS = [
   ['0002-test-baseline', ['ALTER TABLE tests ADD COLUMN baseline TEXT']],
   // Whether the drive can run self-tests (null: it doesn't say). Apple's SSDs, for one, can't.
   ['0003-test-support', ['ALTER TABLE drives ADD COLUMN tests_supported INTEGER']],
+  // How each agent connects (secure: over HTTPS) and how it's doing (version, abilities, address).
+  ['0004-agent-health', ['ALTER TABLE hosts ADD COLUMN secure INTEGER', 'ALTER TABLE hosts ADD COLUMN agent_info TEXT']],
 ];

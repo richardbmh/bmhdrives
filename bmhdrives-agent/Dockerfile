@@ -4,6 +4,7 @@ FROM node:22-alpine
 RUN apk add --no-cache smartmontools zfs util-linux tini
 WORKDIR /agent
 COPY agent/package.json agent/agent.js agent/collector.js ./
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    BMHDRIVES_NO_SELF_UPDATE=1
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "agent.js"]

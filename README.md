@@ -75,20 +75,32 @@ cd ../server && npm ci --omit=dev && sudo npm start
 
 ## Add machines (agents)
 
-In BmhDrives, open **Add Agent** (administrators). Pick what the machine runs, copy the one command shown, and paste it on that machine. The command carries the server's address and a **setup token** (`bde_…`): the agent uses it once to add itself as a host and gets its own key. A few seconds later the machine and its drives appear on the same page.
+Open **Agents → Add Agent** (administrators). Pick what the machine runs (each system has its logo), copy the one command shown, and paste it on that machine. The command carries the server's address, a **setup token** (`bde_…`) and, with HTTPS on (the default), the **key pin** of BmhDrives' certificate. The agent uses the token once to add itself as a host and gets its own key. A few seconds later the machine and its drives appear on the same page.
 
 | Platform | How |
 |---|---|
-| Linux, Proxmox VE | As root: `curl -fsSL http://SERVER:8097/agent/install.sh \| BMHDRIVES_URL=http://SERVER:8097 BMHDRIVES_ENROLL=bde_… sh`. It installs smartmontools if needed, uses Node.js 22+ or downloads a private copy (checked against its published checksum), and runs the `bmhdrives-agent` systemd service. |
-| macOS | In Terminal, as yourself: `curl -fsSL http://SERVER:8097/agent/install-macos.sh \| BMHDRIVES_URL=http://SERVER:8097 BMHDRIVES_ENROLL=bde_… sh`. It installs smartmontools with Homebrew, downloads Node.js if needed (checksum checked), and runs the agent at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests; USB drives need an enclosure that passes SMART through. |
-| Windows | In PowerShell as administrator: `$env:BMHDRIVES_URL='http://SERVER:8097'; $env:BMHDRIVES_ENROLL='bde_…'; irm http://SERVER:8097/agent/install.ps1 \| iex`. It installs smartmontools and Node.js with winget and runs the agent at startup. |
-| Docker, Unraid | `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/os-release:/etc/host-os-release:ro -v /etc/hostname:/etc/host-hostname:ro -v bmhdrives-agent:/state -e BMHDRIVES_URL=… -e BMHDRIVES_ENROLL=bde_… ghcr.io/richardbmh/bmhdrives-agent`. Keep the `/state` volume: it holds the agent's key. |
+| Linux, Proxmox VE | As root (on Proxmox, in the node's **Shell**): `curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install.sh \| BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh`. It installs smartmontools if needed, uses Node.js 22+ or downloads a private copy (checked against its published checksum), and runs the `bmhdrives-agent` systemd service. |
+| macOS | In Terminal, as yourself: the same line with `install-macos.sh`. It installs smartmontools with Homebrew, downloads Node.js if needed (checksum checked), and runs the agent at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests; USB drives need an enclosure that passes SMART through. |
+| Windows | In Windows PowerShell as administrator: the line from the page. It accepts the download only from the server with BmhDrives' certificate, installs smartmontools and Node.js with winget, and runs the agent at startup. |
+| Docker, Unraid | `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/os-release:/etc/host-os-release:ro -v /etc/hostname:/etc/host-hostname:ro -v bmhdrives-agent:/state -e BMHDRIVES_URL=https://SERVER:8443 -e BMHDRIVES_PIN=sha256//… -e BMHDRIVES_ENROLL=bde_… ghcr.io/richardbmh/bmhdrives-agent`. Keep the `/state` volume: it holds the agent's key. |
 | TrueNAS SCALE | A custom app with the same image (the page gives the YAML). |
-| Home Assistant | Install the **BmhDrives Agent** app and enter the address and setup token. |
+| Home Assistant | Install the **BmhDrives Agent** app and enter the address, pin and setup token. |
 
 Running a command again on the same machine reconnects it to the same host (with a new key), so there are no duplicates. After setting up your machines you can make a new setup token, or turn it off, on the Add Agent page; machines already set up keep working. A host's own key (`BMHDRIVES_KEY=bda_…`, from the host's page) still works in place of the setup token.
 
-The agent only connects out to BmhDrives. It reads drives with `smartctl`, and runs or stops a self-test when asked. Drives behind RAID cards can be added per host (for example `/dev/sda:megaraid,0`), and sleeping drives can be left asleep.
+The agent only connects out to BmhDrives. It reads drives with `smartctl`, and runs or stops a self-test when asked. Drives behind RAID cards can be added per host (for example `/dev/sda:megaraid,0`), and sleeping drives are left asleep.
+
+### Encryption
+
+BmhDrives serves HTTPS on port **8443** with its own certificate, made on first start and kept in the data folder. The install commands carry the certificate's key pin (`sha256//…`, the form curl uses), and the agent checks it on every connection: its reports, commands and downloads are encrypted, and it talks only to the server holding that key, so nobody on the network can read the traffic or pose as BmhDrives. An agent given the wrong pin refuses the server before sending anything, its setup token included. Port 8097 stays plain HTTP for the web app; you can open the app over HTTPS on 8443 too (your browser asks you to trust the certificate once).
+
+Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** on the Agents page: plain-HTTP reports and agent downloads are then refused. To use your own certificate instead, set `TLS_CERT` and `TLS_KEY`; agents then check it against the system's certificate authorities and no pin is used.
+
+### The Agents page
+
+**Agents** lists every machine with its agent: whether it's connected and when it was last seen, whether its connection is encrypted, its version, and its drives. A host's page shows the same agent in more detail: its address, how long it has run and what keeps it running (systemd, launchd, Docker, Task Scheduler), its memory, its Node.js and smartctl versions, and how long its last reading took.
+
+**Update** sends the agent this server's version. The agent downloads each file, checks it against the checksum the server sent, replaces its files only when all of them match, and restarts. An agent on plain HTTP is moved to HTTPS by the same button: it tries the new address and pin first and keeps the old one if that fails. **Update All** does every agent that needs it. Agents from 0.2.0 can't update themselves: run the new install command on them once. The Home Assistant agent app updates through Home Assistant.
 
 ## Remove an agent
 
@@ -169,13 +181,17 @@ Each host has **Reporting** and **Drives**; the BmhDrives device has **Drives** 
 - Roles: **Viewer** (look), **Operator** (also run self-tests and change schedules and drive details), **Administrator** (everything, including hosts, users, alert channels and settings).
 - The setup token (`bde_…`) can only add a host or reconnect one; it is checked in constant time, failed tries are throttled, and it can be replaced or turned off. Agent keys (`bda_…`) work only for their own host's agent endpoints. API keys (`bdk_…`) are read-only or *Read And Run Tests*. Keys are stored as hashes and can be revoked.
 - Device names reach `smartctl` as separate arguments with no shell, and only after a strict check.
-- Behind a reverse proxy, set `TRUST_PROXY=1` so sign-in throttling sees the real client address.
+- Agents talk to the server over HTTPS with a pinned key (see *Encryption*); the server can refuse plain-HTTP agents. Agent updates are checked file by file against SHA-256 checksums before anything is replaced.
+- Behind a reverse proxy, set `TRUST_PROXY=1` so sign-in throttling sees the real client address (and `X-Forwarded-Proto` counts as HTTPS).
 
 ## Settings
 
 | Environment variable | Default | |
 |---|---|---|
 | `HTTP_PORT` | `8097` | |
+| `HTTPS_PORT` | `8443` | HTTPS with BmhDrives' own certificate. `0` turns it off. |
+| `TLS_CERT`, `TLS_KEY` | | Your own certificate and key (PEM) instead. |
+| `TLS_NAMES` | | Extra names for BmhDrives' own certificate, such as `nas.home.lan`. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | The SQLite database. |
 | `LOCAL_DRIVES` | `on` | `off` if this server shouldn't read its own drives. |
 | `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`: `/dev/sda:megaraid,0; /dev/sda:megaraid,1` |
@@ -184,7 +200,7 @@ Each host has **Reporting** and **Drives**; the BmhDrives device has **Drives** 
 | `TRUST_PROXY` | off | Read the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
-Health rules, how often hosts read their drives, and how long history is kept are under **Settings** in the app.
+Health rules, how often hosts read their drives, and how long history is kept are under **Settings** in the app. With **Leave Sleeping Drives Asleep** on (the default), a spun-down drive is skipped and read the next time it's awake; **Look For New Drives Every** (6 hours) limits how often the drive list is refreshed, since listing can wake drives, and **Wake A Sleeping Drive Every** (24 hours; 0 never) makes sure an always-sleeping drive is still checked. Each host can change all of these on its own page.
 
 ## Development
 

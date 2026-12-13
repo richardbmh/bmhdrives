@@ -2,11 +2,13 @@
 // copy-and-paste setup for Docker, Linux and Proxmox, TrueNAS, Unraid, Windows and Home Assistant.
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { Icon, hostIcon } from '../icons.jsx';
+import { Icon } from '../icons.jsx';
+import { HostLogo } from '../brands.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, Copy, age } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
-import { RemoveSteps, uninstallFor } from './agents.jsx';
+import { RemoveSteps, uninstallFor, AgentPanel } from './agents.jsx';
+
 
 function HostStatus({ h }) {
   if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
@@ -25,7 +27,7 @@ export function Hosts() {
     <>
       <div class="title-row">
         <div><h1>Hosts</h1><p>This server reads its own drives. Other machines run the BmhDrives agent and report here.</p></div>
-        {can('admin') && <div class="actions"><a class="btn primary" href="#/agents"><Icon name="plus" size={16} />Add Agent</a></div>}
+        {can('admin') && <div class="actions"><a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a></div>}
       </div>
       <div class="panel">
         {q.data && !hosts.length ? <Empty icon="server" title="No Hosts">Add an agent to start.</Empty> : (
@@ -35,7 +37,7 @@ export function Hosts() {
               <tbody>
                 {hosts.map((h) => (
                   <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
-                    <td><span class="drive-cell"><span class="drive-ico"><Icon name={hostIcon(h.platform)} size={18} /></span><span><span class="main">{h.name}{h.local ? <span class="faint"> (This Server)</span> : ''}</span><span class="sub">{[PLATFORM[h.platform] || h.platform, h.os, h.hostname !== h.name && h.hostname].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> (This Server)</span> : ''}</span><span class="sub">{[PLATFORM[h.platform] || h.platform, h.os, h.hostname !== h.name && h.hostname].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
                     <td><HostStatus h={h} /></td>
                     <td class="right num">{h.drive_count}</td>
                     <td>{h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : h.drive_count ? <Pill tone="positive" icon="check">All Healthy</Pill> : <span class="faint">—</span>}</td>
@@ -68,23 +70,24 @@ export function Host({ id }) {
       <a class="back" href="#/hosts"><Icon name="back" size={16} />Hosts</a>
       <div class="title-row">
         <div class="hero">
-          <span class="hero-ico"><Icon name={hostIcon(h.platform)} /></span>
+          <HostLogo h={h} hero />
           <div><h1>{h.name} <HostStatus h={h} /></h1><p>{[PLATFORM[h.platform] || h.platform, h.os, sys.cpu, sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
         </div>
         {can('operator') && !h.disabled && <div class="actions"><button class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</button></div>}
       </div>
       {h.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{h.error}</span></div>}
-      {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. To set it up, use the command on Add Agent.</div>}
+      {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. To set it up, use the command on <a href="#/agents/add">Add Agent</a>.</div>}
       <div class="strip" style={{ '--n': 4 }}>
         <div><span>Drives</span><strong>{live.length}</strong></div>
         <div><span>Last Report</span><strong style={{ fontSize: 18 }}>{h.last_report ? ago(h.last_report) : 'Never'}</strong></div>
-        <div><span>Reports Every</span><strong>{h.interval}<small>min</small></strong></div>
+        <div><span>Reads Every</span><strong>{h.interval}<small>min</small></strong>{h.reading?.standby ? <em>Sleeping drives left asleep</em> : <em>Wakes sleeping drives</em>}</div>
         <div><span>Up For</span><strong style={{ fontSize: 18 }}>{sys.uptime_s ? age(sys.uptime_s / 3600) : '—'}</strong></div>
       </div>
       <HostBays host={h} drives={drives} onChange={q.reload} />
       <div class="section-row"><h2>Drives</h2></div>
       <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see any drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : 'Nothing reported yet.'}</Empty>}</div>
       <Storage st={st} />
+      {!h.local && <AgentPanel h={h} onChange={q.reload} />}
       {can('admin') && <HostSettings h={h} onChange={q.reload} />}
     </>
   );
@@ -122,13 +125,13 @@ function Storage({ st }) {
 
 function HostSettings({ h, onChange }) {
   const o = h.options || {};
-  const [f, setF] = useState({ name: h.name, interval_min: o.interval_min, standby: o.standby, storage: o.storage !== false, extra: (o.extra || []).map((x) => `${x.name}${x.type ? `:${x.type}` : ''}`).join('\n'), exclude: (o.exclude || []).join('\n') });
+  const [f, setF] = useState({ name: h.name, interval_min: o.interval_min, standby: o.standby, scan_hours: o.scan_hours, wake_hours: o.wake_hours, storage: o.storage !== false, extra: (o.extra || []).map((x) => `${x.name}${x.type ? `:${x.type}` : ''}`).join('\n'), exclude: (o.exclude || []).join('\n') });
   const [key, setKey] = useState(null);
   const set = (k) => (v) => setF({ ...f, [k]: v });
   const save = async () => {
     const extra = f.extra.split(/[\n;]|,(?=\s*\/)/).map((s) => s.trim()).filter(Boolean).map((s) => { const i = s.indexOf(':'); return i > 0 ? { name: s.slice(0, i), type: s.slice(i + 1) } : { name: s }; });
     const exclude = f.exclude.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
-    try { await api(`api/hosts/${h.id}`, { method: 'PUT', body: { name: f.name, options: { interval_min: f.interval_min, standby: f.standby, storage: f.storage, extra, exclude } } }); toast('Host saved', 'positive'); onChange(); }
+    try { await api(`api/hosts/${h.id}`, { method: 'PUT', body: { name: f.name, options: { interval_min: f.interval_min, standby: f.standby, scan_hours: f.scan_hours, wake_hours: f.wake_hours, storage: f.storage, extra, exclude } } }); toast('Host saved', 'positive'); onChange(); }
     catch (e) { toast(e.message, 'negative'); }
   };
   const toggle = async () => { try { await api(`api/hosts/${h.id}`, { method: 'PUT', body: { disabled: !h.disabled } }); onChange(); } catch (e) { toast(e.message, 'negative'); } };
@@ -145,9 +148,15 @@ function HostSettings({ h, onChange }) {
       <Section title="Host Settings" desc="How this host is read.">
         <div class="form-grid">
           <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} />}</Field>
-          <Field label="Report Every" help="Empty uses the default from Settings">{(id) => <Num id={id} value={f.interval_min} onInput={set('interval_min')} unit="min" />}</Field>
+          <Field label="Read Every" help={`Empty uses the default from Settings (${h.interval} min)`}>{(id) => <Num id={id} value={f.interval_min} onInput={set('interval_min')} unit="min" placeholder={String(h.interval)} />}</Field>
         </div>
-        <SwitchRow title="Leave Sleeping Drives Asleep" desc="Better for hard drives: each wake-up is wear. Sleeping drives are read when they wake, and at least once a day." checked={f.standby ?? h.standby_default ?? true} onChange={set('standby')} />
+        <SwitchRow title="Leave Sleeping Drives Asleep" desc="Better for hard drives: each wake-up is wear. A sleeping drive is skipped and read the next time it’s awake." checked={f.standby ?? h.standby_default ?? true} onChange={set('standby')} />
+        {(f.standby ?? h.standby_default ?? true) && (
+          <div class="form-grid">
+            <Field label="Look For New Drives Every" help={`Empty uses Settings (${h.reading_default?.scan_hours ?? 6} hours)`}>{(id) => <Num id={id} value={f.scan_hours} onInput={set('scan_hours')} unit="hours" placeholder={String(h.reading_default?.scan_hours ?? 6)} />}</Field>
+            <Field label="Wake A Sleeping Drive Every" help={`0 never wakes it. Empty uses Settings (${h.reading_default?.wake_hours ?? 24} hours)`}>{(id) => <Num id={id} value={f.wake_hours} onInput={set('wake_hours')} unit="hours" placeholder={String(h.reading_default?.wake_hours ?? 24)} />}</Field>
+          </div>
+        )}
         <SwitchRow title="Pools, RAID And Volumes" desc="Also report ZFS pools, Linux RAID and how full each volume is." checked={f.storage} onChange={set('storage')} />
         <Field label="Extra Drives" help="One per line, for drives the scan can’t find (behind a RAID card): /dev/sda:megaraid,0">{(id) => <textarea id={id} class="input mono" value={f.extra} onInput={(e) => set('extra')(e.currentTarget.value)} />}</Field>
         <Field label="Skip These Drives" help="One device per line, such as /dev/sdz">{(id) => <textarea id={id} class="input mono" value={f.exclude} onInput={(e) => set('exclude')(e.currentTarget.value)} />}</Field>

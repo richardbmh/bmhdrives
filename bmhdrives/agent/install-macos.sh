@@ -1,7 +1,9 @@
 #!/bin/sh
 # Installs or updates the BmhDrives agent on macOS 12 or newer (Apple silicon and Intel).
 # In Terminal, as your normal user (it asks for your password once, for sudo):
-#   curl -fsSL http://SERVER:8097/agent/install-macos.sh | BMHDRIVES_URL=http://SERVER:8097 BMHDRIVES_ENROLL=bde_… sh
+#   curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install-macos.sh | BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh
+# With BMHDRIVES_PIN every download and all of the agent's traffic is encrypted and accepted only
+# from the server holding that key.
 # It installs smartmontools with Homebrew if missing, keeps a private copy of Node.js in
 # /usr/local/bmhdrives-agent/node (checked against its published checksum), and runs the agent at
 # startup as the launchd service com.bmhsmart.bmhdrives-agent.
@@ -19,6 +21,7 @@ URL="${BMHDRIVES_URL:-}"
 KEY="${BMHDRIVES_KEY:-}"
 ENROLL="${BMHDRIVES_ENROLL:-}"
 NAME="${BMHDRIVES_NAME:-}"
+PIN="${BMHDRIVES_PIN:-}"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -33,16 +36,24 @@ if [ -z "$KEY" ] && [ -z "$ENROLL" ] && sudo test -f "$ENV_FILE"; then
   KEY=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_KEY=//p')
   ENROLL=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_ENROLL=//p')
   [ -n "$NAME" ] || NAME=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_NAME=//p')
+  [ -n "$PIN" ] || PIN=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_PIN=//p')
 fi
 URL=${URL%/}
 case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac
 case "$URL" in *[!A-Za-z0-9_.:/\[\]-]*) die "The address has characters that aren't allowed." ;; esac
+CURL="curl -fsSL"
+if [ -n "$PIN" ]; then
+  printf '%s' "$PIN" | grep -Eq '^sha256//[A-Za-z0-9+/]{43}=$' || die "BMHDRIVES_PIN isn't a valid pin. Copy the whole line again from Agents in BmhDrives."
+  case "$URL" in https://*) ;; *) die "A pin needs an https:// address." ;; esac
+  CURL="curl -fsSL -k --pinnedpubkey $PIN"
+fi
 # Reach BmhDrives before installing anything, and explain the usual mistake: "localhost" is this machine.
-if ! curl -fsS -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
+if ! $CURL -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
   case "$URL" in
-    *://localhost*|*://127.*|*://\[::1\]*) die "Can't reach BmhDrives at $URL. localhost means this machine; use the address of the computer running BmhDrives instead, such as http://192.168.1.10:8097 (the address you open BmhDrives at from another device)." ;;
-    *) die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that port 8097 isn't blocked." ;;
+    *://localhost*|*://127.*|*://\[::1\]*) die "Can't reach BmhDrives at $URL. localhost means this machine; use the address of the computer running BmhDrives instead (the address you open BmhDrives at from another device)." ;;
   esac
+  [ -n "$PIN" ] && curl -fsS -k -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null && die "The server at $URL doesn't hold the expected key, so nothing was installed. If BmhDrives was reinstalled, copy the line again from Agents."
+  die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that its port isn't blocked."
 fi
 case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." ;; esac
 case "$KEY$ENROLL$NAME" in *[!A-Za-z0-9_.\ -]*) die "The key, token or name has characters that aren't allowed." ;; esac
@@ -93,7 +104,7 @@ fi
 say "Downloading the agent from $URL"
 tmp=$(mktemp -d)
 for f in agent.js collector.js package.json; do
-  curl -fsSL "$URL/agent/$f" -o "$tmp/$f" || { rm -rf "$tmp"; die "Couldn't download $f from $URL. Check the address and that BmhDrives is running."; }
+  $CURL "$URL/agent/$f" -o "$tmp/$f" || { rm -rf "$tmp"; die "Couldn't download $f from $URL. Check the address and that BmhDrives is running."; }
 done
 sudo cp "$tmp/agent.js" "$tmp/collector.js" "$tmp/package.json" "$DIR/"
 rm -rf "$tmp"
@@ -104,6 +115,7 @@ rm -rf "$tmp"
   [ -n "$KEY" ] && printf 'export BMHDRIVES_KEY=%s\n' "$KEY"
   [ -n "$ENROLL" ] && printf 'export BMHDRIVES_ENROLL=%s\n' "$ENROLL"
   [ -n "$NAME" ] && printf 'export BMHDRIVES_NAME=%s\n' "$NAME"
+  [ -n "$PIN" ] && printf 'export BMHDRIVES_PIN=%s\n' "$PIN"
   true
 } | sudo tee "$ENV_FILE" >/dev/null
 sudo chmod 600 "$ENV_FILE"
@@ -132,7 +144,7 @@ sudo launchctl bootout system "$PLIST" 2>/dev/null || true
 sudo launchctl bootstrap system "$PLIST"
 sleep 3
 if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then
-  say "Done. The BmhDrives agent is running; this Mac shows up in BmhDrives within a minute."
+  say "Done. The BmhDrives agent is running$([ -n "$PIN" ] && echo ', encrypted with the pinned key'); this Mac shows up in BmhDrives within a minute."
   echo "    Log: sudo tail -f /var/log/bmhdrives-agent.log"
   echo "    Remove: sudo launchctl bootout system/$LABEL; sudo rm -rf $PLIST $DIR /var/log/bmhdrives-agent.log"
 else

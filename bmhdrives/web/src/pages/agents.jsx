@@ -1,24 +1,42 @@
-// Add Agent: pick the machine's system, copy one command, paste it there. The command carries the
-// setup token, so the machine sets itself up and appears here with its drives: nothing else to do.
+// Agents: every machine that reports here, how its agent is doing (connected, encrypted, up to
+// date), one-click updates, and Add Agent: pick the system, copy one line, paste it there. The line
+// carries the setup token and, with HTTPS, the server's key pin, so the machine sets itself up and
+// talks to BmhDrives encrypted from its first byte.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { Icon, hostIcon } from '../icons.jsx';
-import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateStr, Section, PLATFORM } from '../ui.jsx';
+import { Icon } from '../icons.jsx';
+import { Brand, HostLogo } from '../brands.jsx';
+import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateStr, Section, PLATFORM, SwitchRow, Empty, ago, bytes, age } from '../ui.jsx';
 
 export const SYSTEMS = [
-  { id: 'linux', label: 'Linux', sub: 'Debian, Ubuntu, Proxmox VE, Fedora, Arch', icon: 'linux' },
-  { id: 'macos', label: 'macOS', sub: 'Apple silicon and Intel', icon: 'apple' },
-  { id: 'windows', label: 'Windows', sub: '10, 11, Server 2019+', icon: 'windows' },
-  { id: 'docker', label: 'Docker', sub: 'Any Linux with Docker', icon: 'docker' },
-  { id: 'truenas', label: 'TrueNAS SCALE', sub: 'As a custom app', icon: 'server' },
-  { id: 'unraid', label: 'Unraid', sub: 'From the terminal', icon: 'server' },
-  { id: 'homeassistant', label: 'Home Assistant', sub: 'The BmhDrives Agent app', icon: 'ha' },
+  { id: 'linux', label: 'Linux', sub: 'Debian, Ubuntu, Fedora, Arch', brand: 'linux' },
+  { id: 'proxmox', label: 'Proxmox VE', sub: 'In the node’s Shell', brand: 'proxmox' },
+  { id: 'macos', label: 'macOS', sub: 'Apple silicon and Intel', brand: 'apple' },
+  { id: 'windows', label: 'Windows', sub: '10, 11, Server 2019+', brand: 'windows' },
+  { id: 'docker', label: 'Docker', sub: 'Any Linux with Docker', brand: 'docker' },
+  { id: 'truenas', label: 'TrueNAS SCALE', sub: 'As a custom app', brand: 'truenas' },
+  { id: 'unraid', label: 'Unraid', sub: 'From the terminal', brand: 'unraid' },
+  { id: 'homeassistant', label: 'Home Assistant', sub: 'The BmhDrives Agent app', brand: 'homeassistant' },
 ];
 
 export function serverGuess(meta) {
   // Opened through Home Assistant, the page's own address is Home Assistant's: agents need BmhDrives' port.
   if (meta?.addon || /\/api\/hassio_ingress\//.test(location.pathname)) return `http://${location.hostname}:8097`;
   return location.origin + location.pathname.replace(/\/[^/]*$/, '');
+}
+
+// The address and pin an agent uses. With HTTPS on, the same machine name or IP on the HTTPS port,
+// checked against BmhDrives' own key; an https:// address on another port (a reverse proxy with its
+// own trusted certificate) is used as it is, without a pin.
+export function agentConn(address, tls, encrypt = true) {
+  const clean = address.trim().replace(/\/+$/, '');
+  let u;
+  try { u = new URL(clean); } catch { return { url: clean, pin: null, cert: null, secure: clean.startsWith('https:') }; }
+  if (tls?.enabled && encrypt && (u.protocol === 'http:' || String(u.port) === String(tls.port))) {
+    const url = `https://${u.hostname}:${tls.port}${u.pathname.replace(/\/+$/, '')}`;
+    return { url, pin: tls.pin, cert: tls.cert_sha256, secure: true };
+  }
+  return { url: clean, pin: null, cert: null, secure: u.protocol === 'https:' };
 }
 
 // How to take the agent off a machine again: stop it and delete everything it installed and kept
@@ -82,29 +100,35 @@ export function RemoveSteps({ system }) {
   );
 }
 
-export function InstallSteps({ system, url, token }) {
+export function InstallSteps({ system, conn, token }) {
+  const { url, pin, cert } = conn;
   const IMAGE = 'ghcr.io/richardbmh/bmhdrives-agent:latest';
-  const docker = `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged \\\n  -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/hostname:/etc/host-hostname:ro \\\n  -v /etc/os-release:/etc/host-os-release:ro -v bmhdrives-agent:/state \\\n  -e BMHDRIVES_URL=${url} \\\n  -e BMHDRIVES_ENROLL=${token} \\\n  ${IMAGE}`;
-  const compose = `services:\n  bmhdrives-agent:\n    image: ${IMAGE}\n    container_name: bmhdrives-agent\n    restart: unless-stopped\n    privileged: true\n    volumes:\n      - /dev:/dev:ro\n      - /run/udev:/run/udev:ro\n      - /etc/hostname:/etc/host-hostname:ro\n      - /etc/os-release:/etc/host-os-release:ro\n      - bmhdrives-agent:/state\n    environment:\n      BMHDRIVES_URL: ${url}\n      BMHDRIVES_ENROLL: ${token}\nvolumes:\n  bmhdrives-agent:`;
+  const curl = pin ? `curl -fsSLk --pinnedpubkey ${pin}` : 'curl -fsSL';
+  const envs = `BMHDRIVES_URL=${url}${pin ? ` BMHDRIVES_PIN=${pin}` : ''} BMHDRIVES_ENROLL=${token}`;
+  const docker = `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged \\\n  -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/hostname:/etc/host-hostname:ro \\\n  -v /etc/os-release:/etc/host-os-release:ro -v bmhdrives-agent:/state \\\n  -e BMHDRIVES_URL=${url} \\\n${pin ? `  -e BMHDRIVES_PIN=${pin} \\\n` : ''}  -e BMHDRIVES_ENROLL=${token} \\\n  ${IMAGE}`;
+  const compose = `services:\n  bmhdrives-agent:\n    image: ${IMAGE}\n    container_name: bmhdrives-agent\n    restart: unless-stopped\n    privileged: true\n    volumes:\n      - /dev:/dev:ro\n      - /run/udev:/run/udev:ro\n      - /etc/hostname:/etc/host-hostname:ro\n      - /etc/os-release:/etc/host-os-release:ro\n      - bmhdrives-agent:/state\n    environment:\n      BMHDRIVES_URL: ${url}\n${pin ? `      BMHDRIVES_PIN: "${pin}"\n` : ''}      BMHDRIVES_ENROLL: ${token}\nvolumes:\n  bmhdrives-agent:`;
   const step = (n, body) => <li key={n}>{body}</li>;
-  if (system === 'linux') return (
+  if (system === 'linux' || system === 'proxmox') return (
     <ol class="steps">
-      {step(1, <><p>On the machine, as root (on Proxmox, in the node’s <strong>Shell</strong>), paste:</p><CodeBlock code={`curl -fsSL ${url}/agent/install.sh | BMHDRIVES_URL=${url} BMHDRIVES_ENROLL=${token} sh`} /></>)}
-      {step(2, <p class="muted">It installs smartmontools if needed, uses Node.js 22+ or downloads its own copy, and runs as the <code>bmhdrives-agent</code> service. Paste the same line again later to update it. Not root? Put <code>sudo</code> before <code>sh</code>.</p>)}
+      {step(1, <><p>{system === 'proxmox' ? <>On the Proxmox node, open <strong>Shell</strong> (select the node, then Shell) and paste:</> : <>On the machine, as root, paste:</>}</p><CodeBlock code={`${curl} ${url}/agent/install.sh | ${envs} sh`} /></>)}
+      {step(2, <p class="muted">It installs smartmontools if needed, uses Node.js 22+ or downloads its own copy, and runs as the <code>bmhdrives-agent</code> service. {system === 'proxmox' ? 'Each node in a cluster needs it once. ' : 'Not root? Put sudo before sh. '}Later updates are one click on this page.</p>)}
     </ol>
   );
   if (system === 'macos') return (
     <ol class="steps">
-      {step(1, <><p>Open <strong>Terminal</strong> on the Mac and paste (as yourself, not with sudo; it asks for your password once):</p><CodeBlock code={`curl -fsSL ${url}/agent/install-macos.sh | BMHDRIVES_URL=${url} BMHDRIVES_ENROLL=${token} sh`} /></>)}
+      {step(1, <><p>Open <strong>Terminal</strong> on the Mac and paste (as yourself, not with sudo; it asks for your password once):</p><CodeBlock code={`${curl} ${url}/agent/install-macos.sh | ${envs} sh`} /></>)}
       {step(2, <p class="muted">It installs smartmontools with <a href="https://brew.sh" target="_blank" rel="noreferrer">Homebrew</a> (install Homebrew first if you don’t have it) and runs the agent at startup. Internal drives report fully; Apple’s own SSDs can’t run self-tests, and USB drives need a SAT-capable enclosure.</p>)}
     </ol>
   );
-  if (system === 'windows') return (
-    <ol class="steps">
-      {step(1, <><p>Open <strong>PowerShell as administrator</strong> (right-click Start → Terminal (Admin)) and paste:</p><CodeBlock code={`$env:BMHDRIVES_URL='${url}'; $env:BMHDRIVES_ENROLL='${token}'; irm ${url}/agent/install.ps1 | iex`} /></>)}
-      {step(2, <p class="muted">It installs smartmontools and Node.js with winget if they’re missing, and runs the agent at startup as the task “BmhDrives Agent”.</p>)}
-    </ol>
-  );
+  if (system === 'windows') {
+    const trust = pin ? `$env:BMHDRIVES_PIN='${pin}'; $env:BMHDRIVES_CERT='${cert}'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; [Net.ServicePointManager]::ServerCertificateValidationCallback={param($s,$c) [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($c.GetRawCertData())).Replace('-','') -eq $env:BMHDRIVES_CERT}; ` : '';
+    return (
+      <ol class="steps">
+        {step(1, <><p>Open <strong>Windows PowerShell as administrator</strong> (right-click Start → Terminal (Admin)) and paste:</p><CodeBlock code={`$env:BMHDRIVES_URL='${url}'; $env:BMHDRIVES_ENROLL='${token}'; ${trust}irm ${url}/agent/install.ps1 | iex`} /></>)}
+        {step(2, <p class="muted">It installs smartmontools and Node.js with winget if they’re missing, and runs the agent at startup as the task “BmhDrives Agent”.{pin ? ' The download is accepted only from the server with this certificate.' : ''}</p>)}
+      </ol>
+    );
+  }
   if (system === 'docker') return (
     <ol class="steps">
       {step(1, <><p>On the machine with the drives, paste:</p><CodeBlock code={docker} /></>)}
@@ -121,25 +145,200 @@ export function InstallSteps({ system, url, token }) {
   if (system === 'unraid') return (
     <ol class="steps">
       {step(1, <><p>Open the Unraid terminal (top right, <strong>&gt;_</strong>) and paste:</p><CodeBlock code={docker} /></>)}
-      {step(2, <p class="muted">It appears under <strong>Docker</strong> and starts with the array. Parked disks stay asleep: BmhDrives reads them when they wake, and at least once a day.</p>)}
+      {step(2, <p class="muted">It appears under <strong>Docker</strong> and starts with the array. Spun-down disks stay asleep: BmhDrives reads them while they’re awake.</p>)}
     </ol>
   );
   return (
     <ol class="steps">
       {step(1, <p>In Home Assistant, open <strong>Settings → Apps → App Store</strong>, add the repository <code>https://github.com/richardbmh/bmhdrives</code> if you haven’t, and install <strong>BmhDrives Agent</strong>.</p>)}
-      {step(2, <><p>In its <strong>Configuration</strong> tab, paste (switch to <strong>Edit in YAML</strong>):</p><CodeBlock code={`server_url: ${url}\nsetup_token: ${token}`} /></>)}
+      {step(2, <><p>In its <strong>Configuration</strong> tab, paste (switch to <strong>Edit in YAML</strong>):</p><CodeBlock code={`server_url: ${url}\n${pin ? `server_pin: "${pin}"\n` : ''}setup_token: ${token}`} /></>)}
       {step(3, <p class="muted">In the <strong>Info</strong> tab, turn off <strong>Protection Mode</strong>, then start it. Only needed when BmhDrives itself runs somewhere else: the BmhDrives app already reads its own machine’s drives.</p>)}
     </ol>
   );
 }
 
-export function Agents() {
+// ---- how an agent is doing ------------------------------------------------------------------------------
+export function agentState(h, latest) {
+  const a = h.agent || {};
+  const version = a.version || h.agent_version || null;
+  return {
+    status: h.disabled ? 'off' : !h.last_seen ? 'waiting' : h.offline ? 'offline' : h.error ? 'problem' : 'ok',
+    version,
+    outdated: Boolean(version && latest && version !== latest),
+    canUpdate: Array.isArray(a.caps) && a.caps.includes('update'),
+    secure: h.secure,
+    pinned: Boolean(a.pinned),
+    viaApp: a.managed === 'homeassistant' || h.platform === 'homeassistant',
+  };
+}
+
+const STATUS = {
+  ok: ['positive', 'check', 'Connected'], waiting: ['warning', 'clock', 'Waiting'], offline: ['negative', 'alert', 'Not Reporting'],
+  problem: ['warning', 'alert', 'Problem'], off: ['', 'close', 'Turned Off'],
+};
+export const AgentStatus = ({ s }) => { const [tone, icon, label] = STATUS[s.status]; return <Pill tone={tone} icon={icon}>{label}</Pill>; };
+
+export function Encryption({ s, short }) {
+  if (s.secure == null) return <span class="faint">—</span>;
+  if (s.secure) return <span class="enc on"><Icon name="lock" size={14} />{short ? 'HTTPS' : s.pinned ? 'Encrypted, pinned key' : 'Encrypted'}</span>;
+  return <Pill tone="warning" icon="alert">Not Encrypted</Pill>;
+}
+
+async function sendUpdate(h, done) {
+  try {
+    const out = await api(`api/hosts/${h.id}/update`, { method: 'POST', body: {} });
+    toast(`Sent to ${h.name}: ${[out.version && `update to ${out.version}`, out.url && 'switch to HTTPS'].filter(Boolean).join(' and ')}`, 'positive');
+    done?.();
+  } catch (e) { toast(e.message, 'negative'); }
+}
+
+function UpdateCell({ h, s, latest, last, onChange, admin }) {
+  const pending = last && ['pending', 'sent'].includes(last.status) && Date.now() - last.created_at < 10 * 60000;
+  if (pending) return <span class="muted updating"><span class="dot" />Updating…</span>;
+  const needs = (s.outdated && !s.viaApp) || s.secure === false;
+  if (!needs || !admin || s.status === 'off') {
+    if (s.outdated && s.viaApp) return <span class="muted">Update in Home Assistant</span>;
+    return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last update failed</span> : <span class="faint">Up to date</span>;
+  }
+  if (!s.canUpdate) return <a class="btn small" href={`#/agents/add?system=${h.platform || 'linux'}`} onClick={(e) => e.stopPropagation()}>Reinstall Once</a>;
+  return <button class="btn small" onClick={(e) => { e.stopPropagation(); sendUpdate(h, onChange); }}><Icon name="download" size={15} />{s.outdated ? `Update to ${latest}` : 'Switch To HTTPS'}</button>;
+}
+
+export function AgentList() {
+  const { can } = useApp();
+  const [fast, setFast] = useState(false);
+  const q = useLoad(() => api('api/hosts'), [], { every: fast ? 3000 : 20000, live: ['drives', 'tests'] });
+  const d = q.data;
+  const hosts = (d?.hosts || []).filter((h) => !h.local);
+  const latest = d?.agent_latest;
+  const states = hosts.map((h) => [h, agentState(h, latest)]);
+  const pendingAny = Object.values(d?.updates || {}).some((u) => ['pending', 'sent'].includes(u.status) && Date.now() - u.created_at < 10 * 60000);
+  useEffect(() => setFast(pendingAny), [pendingAny]);
+  const n = (f) => states.filter(([, s]) => f(s)).length;
+  const connected = n((s) => s.status === 'ok');
+  const encrypted = n((s) => s.secure);
+  const current = n((s) => s.version && !s.outdated);
+  const updatable = states.filter(([, s]) => s.canUpdate && s.status !== 'off' && ((s.outdated && !s.viaApp) || s.secure === false));
+  const go = (h) => { location.hash = `#/h/${h.id}`; };
+  const updateAll = async () => {
+    if (!confirmAsk(`Update ${updatable.length} agent${updatable.length === 1 ? '' : 's'}? Each one downloads the new version from this server, checks it, and restarts.`)) return;
+    for (const [h] of updatable) await sendUpdate(h);
+    q.reload();
+  };
+  return (
+    <>
+      <div class="title-row">
+        <div>
+          <h1>Agents</h1>
+          {d && <p>{hosts.length ? `${connected} of ${hosts.length} connected · ${encrypted} encrypted · Latest agent ${latest}` : 'Machines that run the BmhDrives agent and report their drives here.'}</p>}
+        </div>
+        {can('admin') && <div class="actions">
+          {updatable.length > 0 && <button class="btn" onClick={updateAll}><Icon name="download" size={16} />Update All ({updatable.length})</button>}
+          <a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a>
+        </div>}
+      </div>
+
+      {hosts.length > 0 && (
+        <div class="strip" style={{ '--n': 4 }}>
+          <div><span>Agents</span><strong>{hosts.length}</strong></div>
+          <div><span>Connected</span><strong class={connected === hosts.length ? '' : 'unhealthy'}>{connected}</strong>{connected < hosts.length ? <em>{hosts.length - connected} not reporting</em> : null}</div>
+          <div><span>Encrypted</span><strong class={encrypted === hosts.length ? '' : 'replace_soon'}>{encrypted}</strong>{encrypted < hosts.length ? <em>{hosts.length - encrypted} on plain HTTP</em> : null}</div>
+          <div><span>Up To Date</span><strong class={current === hosts.length ? '' : 'replace_soon'}>{current}</strong>{current < hosts.length ? <em>{hosts.length - current} to update</em> : null}</div>
+        </div>
+      )}
+
+      <div class="panel">
+        {d && !hosts.length ? (
+          <Empty icon="server" title="No Agents Yet" action={can('admin') && <a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a>}>Install the agent on a machine with drives, and it shows up here.</Empty>
+        ) : (
+          <div class="table-wrap">
+            <table class="rows agents-table">
+              <thead><tr><th>Agent</th><th>Status</th><th>Connection</th><th>Version</th><th class="right hide-sm">Drives</th><th /></tr></thead>
+              <tbody>
+                {states.map(([h, s]) => (
+                  <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
+                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}</span><span class="sub">{[h.os || PLATFORM[h.platform], h.system?.docker ? 'in Docker' : null].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                    <td><AgentStatus s={s} /><span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span></td>
+                    <td><Encryption s={s} /></td>
+                    <td><span class={`num ${s.outdated ? 'warn-text' : ''}`}>{s.version ? `v${s.version}` : '—'}</span></td>
+                    <td class="right num hide-sm">{h.drive_count}</td>
+                    <td class="right"><UpdateCell h={h} s={s} latest={latest} last={d.updates?.[h.id]} onChange={q.reload} admin={can('admin')} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {can('admin') && d && <HttpsSection https={d.https} plain={hosts.length - encrypted} />}
+    </>
+  );
+}
+
+function HttpsSection({ https, plain }) {
+  const t = useLoad(() => api('api/enroll'), []);
+  const tls = t.data?.tls;
+  const setOnly = async (v) => {
+    if (v && plain > 0 && !confirmAsk(`${plain} agent${plain === 1 ? ' still connects' : 's still connect'} over plain HTTP and will stop reporting. Switch ${plain === 1 ? 'it' : 'them'} to HTTPS first (Update). Turn it on anyway?`)) return;
+    try { await api('api/settings/prefs', { method: 'PUT', body: { agentsHttpsOnly: v } }); t.reload(); toast(v ? 'Agents must use HTTPS now' : 'Agents may use HTTP again', 'positive'); } catch (e) { toast(e.message, 'negative'); }
+  };
+  if (!tls) return null;
+  return (
+    <div style={{ marginTop: 30 }}>
+      <Section title="Encryption" desc={tls.enabled ? `HTTPS on port ${tls.port}. Agents check the server’s key on every connection, so nobody on the network can read their traffic or pose as BmhDrives.` : 'HTTPS is off (HTTPS_PORT=0), so agents connect over plain HTTP.'}>
+        {tls.enabled && (
+          <>
+            <div class="facts">
+              <div><span>Certificate</span><strong style={{ fontSize: 16 }}>{tls.own ? 'Your own' : 'BmhDrives’ own'}</strong><em>{tls.own ? 'From TLS_CERT' : 'Made on first start'}</em></div>
+              <div><span>Key Pin</span><strong class="mono pin" style={{ fontSize: 13 }} title={tls.pin}>{tls.pin ? tls.pin.slice(8, 24) + '…' : 'Not used'}</strong><em>{tls.pin ? 'In every install command' : 'Your certificate is checked normally'}</em></div>
+              <div><span>Plain HTTP Agents</span><strong>{plain}</strong><em>{plain ? 'Use Update to move them' : 'None left'}</em></div>
+            </div>
+            <SwitchRow title="Only Accept Agents Over HTTPS" desc="Refuse agent reports and agent downloads over plain HTTP. Turn on once every agent shows Encrypted." checked={Boolean(tls.only)} onChange={setOnly} />
+          </>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+// The agent's panel on a host's page.
+export function AgentPanel({ h, onChange }) {
+  const { can } = useApp();
+  const l = useLoad(() => api('api/hosts'), [h.id], { every: 15000 });
+  const latest = l.data?.agent_latest;
+  const s = agentState(h, latest);
+  const a = h.agent || {};
+  const last = l.data?.updates?.[h.id];
+  const facts = [
+    ['Status', <AgentStatus s={s} />, h.last_seen ? `Last contact ${ago(h.last_seen)}` : 'Never'],
+    ['Connection', <Encryption s={s} />, a.url ? a.url.replace(/^https?:\/\//, '') : null],
+    ['Version', s.version ? `v${s.version}` : '—', s.outdated ? `v${latest} available` : latest ? 'Up to date' : null],
+    ['Running For', a.started_at ? (Date.now() - a.started_at < 3600000 ? `${Math.max(1, Math.round((Date.now() - a.started_at) / 60000))} min` : age((Date.now() - a.started_at) / 3600000)) : '—', a.managed ? `Kept running by ${MANAGED[a.managed] || a.managed}` : null],
+    ['Memory', a.rss ? bytes(a.rss, 0) : '—', a.node ? `Node.js ${a.node}` : null],
+    ['Last Reading Took', a.report_ms ? `${(a.report_ms / 1000).toFixed(1)} s` : '—', h.smartctl ? `smartctl ${h.smartctl}` : null],
+  ];
+  return (
+    <div style={{ marginTop: 30 }}>
+      <div class="section-row"><h2>Agent</h2>{can('admin') && <UpdateCell h={h} s={s} latest={latest} last={last} onChange={() => { l.reload(); onChange?.(); }} admin />}</div>
+      <div class="facts agent-facts">
+        {facts.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
+      </div>
+      {last?.status === 'error' && <div class="notice warning" style={{ marginBottom: 'var(--gap)' }}>The last update failed: {last.result}</div>}
+    </div>
+  );
+}
+const MANAGED = { systemd: 'systemd', launchd: 'launchd', openrc: 'OpenRC', docker: 'Docker', task: 'Task Scheduler', homeassistant: 'Home Assistant' };
+
+// ---- Add Agent -----------------------------------------------------------------------------------------
+export function AddAgent() {
   const { meta } = useApp();
   const tok = useLoad(() => api('api/enroll'), []);
-  const [system, setSystem] = useState(() => (/Windows/.test(navigator.userAgent) ? 'windows' : /Mac OS X/.test(navigator.userAgent) ? 'macos' : 'linux'));
+  const wanted = new URLSearchParams(location.hash.split('?')[1] || '').get('system');
+  const [system, setSystem] = useState(() => (SYSTEMS.some((s) => s.id === wanted) ? wanted : /Windows/.test(navigator.userAgent) ? 'windows' : /Mac OS X/.test(navigator.userAgent) ? 'macos' : 'linux'));
   // The address agents use: the one typed here last time, or a guess from how this page was opened.
   const [url, setUrlState] = useState(() => localStorage.getItem('bmhdrives.agentUrl') || serverGuess(meta));
   const setUrl = (v) => { setUrlState(v); localStorage.setItem('bmhdrives.agentUrl', v); };
+  const [encrypt, setEncrypt] = useState(true);
   // Machines that appear (or come back) while this page is open.
   const since = useRef(Date.now());
   const hosts = useLoad(() => api('api/hosts'), [], { every: 4000, live: ['drives'] });
@@ -161,46 +360,47 @@ export function Agents() {
   const toggle = async () => {
     try { await api('api/enroll', { method: 'PUT', body: { enabled: !t.enabled } }); tok.reload(); } catch (e) { toast(e.message, 'negative'); }
   };
-  const cleanUrl = url.trim().replace(/\/+$/, '');
+  const conn = agentConn(url, t?.tls, encrypt);
+  const localhost = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(conn.url);
   return (
     <>
-      <a class="back" href="#/hosts"><Icon name="back" size={16} />Hosts</a>
+      <a class="back" href="#/agents"><Icon name="back" size={16} />Agents</a>
       <div class="title-row"><div><h1>Add Agent</h1><p>Copy one line, paste it on the machine with the drives, and it shows up here with all its drives.</p></div></div>
 
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
-        <div class="panel-head"><h2><span class="step-num">1</span>What does the machine run?</h2></div>
+        <div class="panel-head"><h2>What does the machine run?</h2></div>
         <div class="os-pick" role="group" aria-label="System">
-          {SYSTEMS.map((s) => <button key={s.id} type="button" aria-pressed={system === s.id} onClick={() => setSystem(s.id)}><Icon name={s.icon} />{s.label}<small>{s.sub}</small></button>)}
+          {SYSTEMS.map((s) => <button key={s.id} type="button" aria-pressed={system === s.id} onClick={() => setSystem(s.id)}><span class="os-logo"><Brand name={s.brand} size={28} /></span>{s.label}<small>{s.sub}</small></button>)}
         </div>
       </div>
 
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
-        <div class="panel-head"><h2><span class="step-num">2</span>Copy and paste this on the machine</h2></div>
+        <div class="panel-head"><h2>Copy and paste this on the machine</h2></div>
         {!t ? null : !t.enabled ? (
           <div class="notice warning">Adding agents with the setup token is turned off. <button class="btn small" onClick={toggle}>Turn On</button></div>
         ) : (
           <>
-            <Field label="BmhDrives Address" help="How the machine reaches this server. Use the IP address if names don’t work on your network.">{(id) => <Text id={id} value={url} onInput={setUrl} />}</Field>
-            {/^https?:\/\/(localhost|127\.|\[::1\])/i.test(cleanUrl) && (
-              <div class="notice warning"><strong>localhost</strong> only works for an agent on this same computer. For any other machine, put this computer’s network address here, such as <code>http://192.168.1.10:8097</code>: the address you’d open BmhDrives at from your phone.</div>
-            )}
-            <InstallSteps system={system} url={cleanUrl} token={t.token} />
+            <Field label="BmhDrives Address" help="How the machine reaches this server: the address you open BmhDrives at from another device. Use the IP address if names don’t work on your network.">{(id) => <Text id={id} value={url} onInput={setUrl} />}</Field>
+            {t.tls?.enabled && <SwitchRow title="Encrypt With HTTPS" desc={encrypt ? <>The agent connects to <code>{conn.url}</code> and accepts only this server’s key. Recommended.</> : 'The agent connects over plain HTTP: anyone on the network could read its reports. Use only if port ' + t.tls.port + ' can’t be reached.'} checked={encrypt} onChange={setEncrypt} />}
+            {localhost && <div class="notice warning"><strong>localhost</strong> only works for an agent on this same computer. For any other machine, put this computer’s network address here, such as <code>http://192.168.1.10:8097</code>.</div>}
+            {!conn.secure && t.tls?.only && <div class="notice warning">This server only accepts agents over HTTPS, so this command won’t work. Turn on Encrypt With HTTPS.</div>}
+            <InstallSteps system={system} conn={conn} token={t.token} />
             <details class="remove-agent">
               <summary>Remove the agent from a machine</summary>
-              <RemoveSteps system={system} />
+              <RemoveSteps system={system === 'proxmox' ? 'linux' : system} />
             </details>
           </>
         )}
       </div>
 
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
-        <div class="panel-head"><h2><span class="step-num">3</span>See it here</h2></div>
+        <div class="panel-head"><h2>See it here</h2></div>
         {arrived.length ? (
           <div class="arrivals">
             {arrived.map((h) => (
               <a class="arrival" key={h.id} href={`#/h/${h.id}`}>
-                <Icon name={hostIcon(h.platform)} size={20} />
-                <span class="grow"><strong>{h.name}</strong> is reporting {h.drive_count} drive{h.drive_count === 1 ? '' : 's'}{h.platform ? ` · ${PLATFORM[h.platform] || h.platform}` : ''}</span>
+                <HostLogo h={h} />
+                <span class="grow"><strong>{h.name}</strong> is reporting {h.drive_count} drive{h.drive_count === 1 ? '' : 's'}{h.secure ? ', encrypted' : ''}{h.platform ? ` · ${PLATFORM[h.platform] || h.platform}` : ''}</span>
                 <span>Open<Icon name="chevron" size={16} /></span>
               </a>
             ))}

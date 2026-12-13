@@ -4,7 +4,9 @@
 // long-polling the server, so no port needs to be opened on this machine.
 //
 // Settings come from the environment (or, as a Home Assistant app, from /data/options.json):
-//   BMHDRIVES_URL     the server's address, such as http://192.168.1.10:8097
+//   BMHDRIVES_URL     the server's address, such as https://192.168.1.10:8443
+//   BMHDRIVES_PIN     the server certificate's key pin (sha256//…), from the install command: the
+//                     agent then talks only to the server holding that key, fully encrypted
 //   BMHDRIVES_ENROLL  the setup token (bde_…) from Add Agent in BmhDrives: the agent sets itself up
 //   BMHDRIVES_KEY     or this host's own agent key (bda_…), from the host's page in BmhDrives
 //   BMHDRIVES_NAME    the name to show (default: this machine's name)
@@ -16,29 +18,33 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import https from 'node:https';
+import tls from 'node:tls';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system } from './collector.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
+const CAPS = ['update', 'tls', 'reading'];
 const HA_OPTIONS = '/data/options.json';
 
 function settings() {
   const env = {
-    url: process.env.BMHDRIVES_URL, key: process.env.BMHDRIVES_KEY, enroll: process.env.BMHDRIVES_ENROLL,
+    url: process.env.BMHDRIVES_URL, pin: process.env.BMHDRIVES_PIN, key: process.env.BMHDRIVES_KEY, enroll: process.env.BMHDRIVES_ENROLL,
     name: process.env.BMHDRIVES_NAME, state: process.env.BMHDRIVES_STATE, level: process.env.LOG_LEVEL,
   };
   if (fs.existsSync(HA_OPTIONS)) {
     try {
       const o = JSON.parse(fs.readFileSync(HA_OPTIONS, 'utf8'));
-      env.url = env.url || o.server_url; env.key = env.key || o.agent_key; env.enroll = env.enroll || o.setup_token;
+      env.url = env.url || o.server_url; env.pin = env.pin || o.server_pin; env.key = env.key || o.agent_key; env.enroll = env.enroll || o.setup_token;
       env.name = env.name || o.name; env.level = env.level || o.log_level; env.state = env.state || '/data';
       if (o.smartctl && !process.env.SMARTCTL) process.env.SMARTCTL = o.smartctl;
     } catch { /* not a Home Assistant app */ }
   }
   const here = path.dirname(fileURLToPath(import.meta.url));
   return {
-    url: String(env.url || '').trim().replace(/\/+$/, ''), key: String(env.key || '').trim(), enroll: String(env.enroll || '').trim(),
+    url: String(env.url || '').trim().replace(/\/+$/, ''), pin: String(env.pin || '').trim(), key: String(env.key || '').trim(), enroll: String(env.enroll || '').trim(),
     name: String(env.name || '').trim(), state: env.state || here, level: env.level || 'info',
   };
 }
@@ -50,9 +56,71 @@ const log = Object.fromEntries(Object.keys(LEVELS).map((l) => [l, (msg) => {
 }]));
 
 if (!/^https?:\/\/[^\s]+$/.test(cfg.url) || !(cfg.key.startsWith('bda_') || cfg.enroll.startsWith('bde_'))) {
-  log.error('Set BMHDRIVES_URL (such as http://192.168.1.10:8097) and BMHDRIVES_ENROLL (the setup token from Add Agent in BmhDrives).');
+  log.error('Set BMHDRIVES_URL (such as https://192.168.1.10:8443) and BMHDRIVES_ENROLL (the setup token from Agents in BmhDrives).');
   process.exit(2);
 }
+const PIN_RE = /^sha256\/\/[A-Za-z0-9+/]{43}=$/;
+if (cfg.pin && !PIN_RE.test(cfg.pin)) { log.error('BMHDRIVES_PIN isn’t a valid pin (sha256//…). Copy the install command again from Agents in BmhDrives.'); process.exit(2); }
+
+// ---- the connection: plain, HTTPS checked against the system's authorities, or HTTPS pinned ----
+// The server can move an agent to a new address (to HTTPS, say) with the update command. That is
+// kept in the state folder and used while the configured address is still the one it replaced.
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const connFile = () => path.join(cfg.state, 'connection.json');
+let conn = { url: cfg.url, pin: cfg.pin };
+try {
+  const saved = JSON.parse(fs.readFileSync(connFile(), 'utf8'));
+  if (saved.from === cfg.url && /^https?:\/\/\S+$/.test(saved.url) && (!saved.pin || PIN_RE.test(saved.pin))) conn = { url: saved.url, pin: saved.pin || '' };
+} catch { /* none kept */ }
+
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest();
+const pinOf = (raw) => 'sha256//' + sha256(new crypto.X509Certificate(raw).publicKey.export({ type: 'spki', format: 'der' })).toString('base64');
+const caCache = new Map();
+// Learn the server's certificate, without sending anything, and keep it only if its key matches the pin.
+function pinnedCa(base) {
+  const k = `${base.url}|${base.pin}`;
+  if (caCache.has(k)) return caCache.get(k);
+  const u = new URL(base.url);
+  const p = new Promise((resolve, reject) => {
+    const s = tls.connect({ host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || 443, servername: /^[\d.]+$|:/.test(u.hostname) ? undefined : u.hostname, rejectUnauthorized: false, timeout: 15000 }, () => {
+      const c = s.getPeerCertificate(); s.destroy();
+      if (!c?.raw) return reject(new Error(`${u.host} sent no certificate`));
+      const got = pinOf(c.raw);
+      if (got !== base.pin) return reject(Object.assign(new Error(`the server at ${u.host} doesn’t hold the expected key (pin ${got}). If BmhDrives was reinstalled, copy the install command again from Agents.`), { pinMismatch: true }));
+      resolve(`-----BEGIN CERTIFICATE-----\n${c.raw.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`);
+    });
+    s.on('timeout', () => s.destroy(new Error(`connecting to ${u.host} timed out`)));
+    s.on('error', reject);
+  });
+  caCache.set(k, p);
+  p.catch(() => caCache.delete(k));
+  return p;
+}
+
+async function request(method, p, { headers = {}, body, timeout = 60000, base = conn } = {}) {
+  const u = new URL(base.url + p);
+  const secure = u.protocol === 'https:';
+  const opts = { method, headers: { 'User-Agent': `BmhDrives-Agent/${VERSION}`, ...headers } };
+  if (secure && base.pin) {
+    opts.ca = await pinnedCa(base);
+    // The pin replaces the name check: only the server holding this exact key is accepted.
+    opts.checkServerIdentity = (_h, cert) => (pinOf(cert.raw) === base.pin ? undefined : new Error('the server’s key doesn’t match the pin'));
+  }
+  if (body) { opts.headers['Content-Type'] = 'application/json'; opts.headers['Content-Length'] = Buffer.byteLength(body); }
+  return new Promise((resolve, reject) => {
+    const req = (secure ? https : http).request(u, opts, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, statusText: res.statusMessage, body: Buffer.concat(chunks) }));
+      res.on('error', reject);
+    });
+    const t = setTimeout(() => req.destroy(new Error('timed out')), timeout);
+    req.on('close', () => clearTimeout(t));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+const parseBody = (r) => { try { return r.body.length ? JSON.parse(r.body.toString('utf8')) : null; } catch { return null; } };
 
 // ---- who this machine is ----
 const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } };
@@ -87,13 +155,11 @@ function machineName() {
 
 async function enroll() {
   const sys = system();
-  const res = await fetch(`${cfg.url}/api/agent/enroll`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': `BmhDrives-Agent/${VERSION}` },
-    body: JSON.stringify({ token: cfg.enroll, machine_id: machineId(), name: machineName(), platform: sys.platform }),
-    signal: AbortSignal.timeout(30000),
+  const res = await request('POST', '/api/agent/enroll', {
+    body: JSON.stringify({ token: cfg.enroll, machine_id: machineId(), name: machineName(), platform: sys.platform }), timeout: 30000,
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `${res.status} ${res.statusText}`); e.status = res.status; throw e; }
+  const data = parseBody(res) || {};
+  if (res.status >= 300) { const e = new Error(data.error || `${res.status} ${res.statusText}`); e.status = res.status; throw e; }
   cfg.key = data.key;
   try {
     fs.mkdirSync(cfg.state, { recursive: true, mode: 0o700 });
@@ -109,7 +175,7 @@ async function ensureKey() {
   if (kept.startsWith('bda_')) { cfg.key = kept; return; }
   for (;;) {
     try { await enroll(); return; } catch (e) {
-      log.warn(`setting up with BmhDrives at ${cfg.url} failed: ${e.message}`);
+      log.warn(`setting up with BmhDrives at ${conn.url} failed: ${e.message}`);
       await sleep(e.status === 401 ? 300000 : 20000);
     }
   }
@@ -125,25 +191,16 @@ async function keyRefused() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let options = { extra: [], exclude: [], storage: true, standby: true };
+let reading = { standby: true, scan_hours: 6, wake_hours: 24 };
 let nextReport = 0;
 let reportNow = null; // resolves the report loop's wait early
 let stopping = false;
 
-async function call(path, { method = 'GET', body, timeout = 60000 } = {}) {
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), timeout);
-  try {
-    const res = await fetch(`${cfg.url}${path}`, {
-      method, signal: ctl.signal,
-      headers: { Authorization: `Bearer ${cfg.key}`, 'User-Agent': `BmhDrives-Agent/${VERSION}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const text = await res.text();
-    let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-    if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; throw e; }
-    return data;
-  } finally { clearTimeout(t); }
+async function call(p, { method = 'GET', body, timeout = 60000, base } = {}) {
+  const res = await request(method, p, { headers: { Authorization: `Bearer ${cfg.key}` }, body: body ? JSON.stringify(body) : undefined, timeout, base });
+  const data = parseBody(res);
+  if (res.status >= 300) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; throw e; }
+  return data;
 }
 
 // A key that is wrong or revoked won't fix itself: wait longer before trying again.
@@ -158,14 +215,17 @@ async function report() {
   let r;
   const fresh = freshScan; freshScan = false;
   try {
-    r = await collect({ extra: options.extra || [], exclude: options.exclude || [], standby: Boolean(options.standby), withStorage: options.storage !== false, fresh });
+    r = await collect({ extra: options.extra || [], exclude: options.exclude || [], standby: Boolean(reading.standby), withStorage: options.storage !== false, fresh, scanHours: reading.scan_hours, wakeHours: reading.wake_hours });
   } catch (e) {
     r = { drives: [], error: e.message };
     log.warn(`reading drives failed: ${e.message}`);
   }
   r.agent_version = VERSION;
+  r.agent = agentInfo();
   const out = await call('/api/agent/report', { method: 'POST', body: r, timeout: 120000 });
-  if (out?.options) options = { ...out.options, standby: out.standby ?? out.options.standby };
+  if (out?.options) options = out.options;
+  if (out?.reading) reading = out.reading;
+  else if (out?.standby != null) reading = { ...reading, standby: out.standby };
   log.info(`reported ${r.drives.length} drive${r.drives.length === 1 ? '' : 's'} in ${Date.now() - started} ms; next in ${out?.next_report_s ?? 900} s`);
   return (out?.next_report_s ?? 900) * 1000;
 }
@@ -181,8 +241,76 @@ async function reportLoop() {
 }
 const soon = (ms) => setTimeout(() => reportNow?.(), ms);
 
+// How this agent is doing, for the Agents page.
+const started = Date.now();
+function agentInfo() {
+  return {
+    version: VERSION, caps: CAPS, url: conn.url, pinned: Boolean(conn.pin), node: process.versions.node,
+    started_at: started, rss: process.memoryUsage().rss, managed: supervisor(), dir: HERE,
+  };
+}
+
+// What restarts this agent when it exits, so an update can finish by exiting.
+function supervisor() {
+  if (process.env.RC_SVCNAME) return 'openrc';
+  if (process.env.INVOCATION_ID) return 'systemd';
+  if (process.platform === 'darwin' && (process.env.XPC_SERVICE_NAME || process.ppid === 1)) return 'launchd';
+  if (fs.existsSync('/data/options.json') && process.env.SUPERVISOR_TOKEN !== undefined) return 'homeassistant';
+  if (fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv')) return 'docker';
+  if (process.platform === 'win32') return 'task';
+  return null;
+}
+
+let afterResult = null; // runs once the command's result is sent (the update's restart)
+function restart() {
+  log.info('restarting to finish the update');
+  const how = supervisor();
+  if (how === 'openrc') { spawn('rc-service', [process.env.RC_SVCNAME, 'restart'], { detached: true, stdio: 'ignore' }).unref(); return; }
+  if (how && how !== 'homeassistant') process.exit(75); // its service manager starts it again
+  // Run by hand: start the new version, then leave.
+  spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'inherit', env: process.env }).unref();
+  process.exit(0);
+}
+
+// The update command: new agent files (each checked against the checksum the server sent) and,
+// optionally, a new address. The new address is tried before it is kept, so a wrong one can't
+// cut the agent off.
+const UPDATABLE = new Set(['agent.js', 'collector.js', 'package.json']);
+async function update(a) {
+  const files = Object.entries(a.files || {});
+  const got = [];
+  for (const [f, hash] of files) {
+    if (!UPDATABLE.has(f) || !/^[a-f0-9]{64}$/.test(String(hash))) throw new Error(`The update lists an unexpected file ${f}.`);
+    const r = await request('GET', `/agent/${f}`, { timeout: 60000 });
+    if (r.status !== 200) throw new Error(`Downloading ${f} failed (${r.status}).`);
+    if (sha256(r.body).toString('hex') !== hash) throw new Error(`${f} didn’t match its checksum, so nothing was changed.`);
+    got.push([f, r.body]);
+  }
+  let next = null;
+  if (a.url) {
+    next = { url: String(a.url).replace(/\/+$/, ''), pin: String(a.pin || '') };
+    if (!/^https?:\/\/\S+$/.test(next.url) || (next.pin && !PIN_RE.test(next.pin))) throw new Error('The new address isn’t valid.');
+    try { await call('/api/agent/hello', { base: next, timeout: 20000 }); } catch (e) { throw new Error(`Couldn’t reach BmhDrives at ${next.url} (${e.message}), so the agent stays on ${conn.url}.`); }
+  }
+  if (got.length && process.env.BMHDRIVES_NO_SELF_UPDATE) throw new Error('This agent is updated with its app or image, not remotely.');
+  for (const [f, b] of got) fs.writeFileSync(path.join(HERE, `${f}.new`), b);
+  for (const [f] of got) fs.renameSync(path.join(HERE, `${f}.new`), path.join(HERE, f));
+  if (next) {
+    fs.mkdirSync(cfg.state, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(connFile(), JSON.stringify({ from: cfg.url, url: next.url, pin: next.pin }), { mode: 0o600 });
+    conn = next;
+  }
+  const encrypted = next && next.url.startsWith('https:');
+  const parts = [];
+  if (got.length) parts.push(`updated to ${a.version || 'the latest version'}`);
+  if (next) parts.push(encrypted ? `now connected over HTTPS${next.pin ? ' with the pinned key' : ''}` : `now connected to ${next.url}`);
+  if (got.length) afterResult = () => setTimeout(restart, 500);
+  return parts.length ? `${parts.join(', ')[0].toUpperCase()}${parts.join(', ').slice(1)}${got.length ? '; restarting' : ''}` : 'Already up to date';
+}
+
 async function run(c) {
   const a = c.args || {};
+  if (c.action === 'update') return update(a);
   if (c.action === 'test') { await startTest(a.device, a.kind); return `Started a ${a.kind} self-test on ${a.device?.name}`; }
   if (c.action === 'abort') { await abortTest(a.device); return `Stopped the self-test on ${a.device?.name}`; }
   if (c.action === 'report') { freshScan = true; return 'Reading now'; }
@@ -199,13 +327,14 @@ async function pollLoop() {
         let ok = true; let message;
         try { message = await run(c); } catch (e) { ok = false; message = e.message; log.warn(`command ${c.action} failed: ${e.message}`); }
         await call('/api/agent/result', { method: 'POST', body: { id: c.id, ok, message } }).catch((e) => log.warn(`sending a result failed: ${e.message}`));
+        if (afterResult) { const f = afterResult; afterResult = null; f(); return; }
         again = true;
       }
       // Report soon after a command, so a started test or fresh readings show quickly.
       if (again) soon(4000);
     } catch (e) {
       if (stopping) break;
-      log.warn(`connecting to ${cfg.url} failed: ${e.message}`);
+      log.warn(`connecting to ${conn.url} failed: ${e.message}`);
       await sleep(await pause(e));
     }
   }
@@ -215,7 +344,9 @@ async function main() {
   fromEnroll = !cfg.key;
   await ensureKey();
   const v = await smartctlVersion().catch(() => null);
-  log.info(`BmhDrives agent ${VERSION} reporting to ${cfg.url}${v ? `, smartctl ${v}` : ''}`);
+  const how = conn.url.startsWith('https:') ? (conn.pin ? 'encrypted, pinned key' : 'encrypted') : 'not encrypted';
+  log.info(`BmhDrives agent ${VERSION} reporting to ${conn.url} (${how})${v ? `, smartctl ${v}` : ''}`);
+  if (!conn.url.startsWith('https:')) log.warn('the connection isn’t encrypted: use the HTTPS command from Agents in BmhDrives, or Update on the Agents page');
   if (!v) log.warn('smartctl wasn’t found. Install smartmontools 7 or newer, or set SMARTCTL to its path.');
   await Promise.all([reportLoop(), pollLoop()]);
 }

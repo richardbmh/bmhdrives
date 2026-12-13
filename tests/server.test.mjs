@@ -10,6 +10,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-test-'));
 const port = 18000 + Math.floor(Math.random() * 2000);
 const base = `http://127.0.0.1:${port}`;
+const httpsPort = port + 2500;
 let server;
 let admin;
 
@@ -24,7 +25,7 @@ const until = async (fn, ms = 20000) => { const end = Date.now() + ms; for (;;) 
 before(async () => {
   server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
     cwd: path.join(root, 'bmhdrives/server'),
-    env: { ...process.env, HTTP_PORT: String(port), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '' },
+    env: { ...process.env, HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '' },
     stdio: 'ignore',
   });
   await until(async () => (await fetch(`${base}/health`).catch(() => null))?.ok);
@@ -203,6 +204,38 @@ test('drive care: scheduled long tests skip unhealthy drives; sleeping drives ar
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.started, 0);
   assert.match(r.data.skipped.join(' '), /Unhealthy, so no scheduled long test/);
+});
+
+test('HTTPS: an agent with the pin connects encrypted; a wrong pin is refused; HTTPS-only blocks plain agents', async () => {
+  const en = (await call('/api/enroll', { token: admin })).data;
+  assert.equal(en.tls.enabled, true);
+  assert.match(en.tls.pin, /^sha256\/\/[A-Za-z0-9+/]{43}=$/);
+  const agentEnv = (dir, pin) => ({ ...process.env, BMHDRIVES_URL: `https://127.0.0.1:${httpsPort}`, BMHDRIVES_PIN: pin, BMHDRIVES_ENROLL: en.token, BMHDRIVES_NAME: path.basename(dir),
+    BMHDRIVES_STATE: dir, SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(dir, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'info', INVOCATION_ID: '' });
+  const good = path.join(tmp, 'secure-box'); const bad = path.join(tmp, 'impostor-box');
+  fs.mkdirSync(good); fs.mkdirSync(bad);
+  const a = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], { env: agentEnv(good, en.tls.pin), stdio: 'ignore' });
+  let badLog = '';
+  const b = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], { env: agentEnv(bad, 'sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=') });
+  b.stdout.on('data', (d) => { badLog += d; }); b.stderr.on('data', (d) => { badLog += d; });
+  try {
+    const h = await until(async () => (await call('/api/hosts', { token: admin })).data.hosts.find((x) => x.name === 'secure-box' && x.secure === true && x.agent?.caps?.includes('update')), 30000);
+    assert.equal(h.agent.pinned, true);
+    await until(async () => /doesn’t hold the expected key/.test(badLog), 15000);
+    assert.equal((await call('/api/hosts', { token: admin })).data.hosts.some((x) => x.name === 'impostor-box'), false);
+    // Already current and encrypted: nothing to update.
+    assert.equal((await call(`/api/hosts/${h.id}/update`, { method: 'POST', token: admin, body: {} })).status, 409);
+    // HTTPS only: a plain-HTTP agent request is refused before its key is read, and agent files too.
+    assert.equal((await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { agentsHttpsOnly: true } })).status, 200);
+    assert.equal((await call('/api/agent/poll?wait=0', { token: 'bda_anything' })).status, 403);
+    assert.equal((await call('/agent/agent.js')).status, 403);
+    const before = h.last_seen;
+    await call(`/api/hosts/${h.id}/refresh`, { method: 'POST', token: admin });
+    await until(async () => (await call(`/api/hosts/${h.id}`, { token: admin })).data.host.last_seen > before, 20000);
+  } finally {
+    await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { agentsHttpsOnly: false } });
+    a.kill(); b.kill();
+  }
 });
 
 test('the agent copies of the collector are identical', () => {

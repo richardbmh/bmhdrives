@@ -16,6 +16,7 @@ export const EVENT_KINDS = {
   host_offline: { label: 'A host stops reporting', default: true },
   host_back: { label: 'A host is back', default: false },
   host_new: { label: 'A new host is set up', default: false },
+  agent_update: { label: 'An agent is updated, or its update fails', default: false },
   drive_missing: { label: 'A drive goes missing', default: true },
   drive_new: { label: 'A new drive is found', default: false },
   warranty: { label: 'A warranty is about to end', default: true },

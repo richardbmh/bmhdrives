@@ -10,6 +10,9 @@ import { selfTests, testLogSignature } from './health.js';
 import { emit, bus, driveName } from './events.js';
 import * as collector from './collector.js';
 import { logger } from './log.js';
+import { tlsState } from './tls.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const log = logger('hosts');
 const SAFE_DEV = /^[\w./:,+\-\\[\]]{1,200}$/;
@@ -19,13 +22,17 @@ export function publicHost(h, extra = {}) {
   const { key_hash, ...rest } = h;
   return {
     ...rest, local: Boolean(h.local), offline: Boolean(h.offline), disabled: Boolean(h.disabled),
-    system: parseJson(h.system, null), storage: parseJson(h.storage, null), options: hostOptions(h), layout: parseJson(h.layout, null), ...extra,
+    system: parseJson(h.system, null), storage: parseJson(h.storage, null), options: hostOptions(h), layout: parseJson(h.layout, null),
+    secure: h.secure == null ? null : Boolean(h.secure), agent: parseJson(h.agent_info, null), ...extra,
   };
 }
 
 export function hostOptions(h) {
   const o = parseJson(h.options, {}) || {};
-  return { extra: Array.isArray(o.extra) ? o.extra : [], exclude: Array.isArray(o.exclude) ? o.exclude : [], storage: o.storage !== false, standby: o.standby ?? null, interval_min: o.interval_min || null };
+  return {
+    extra: Array.isArray(o.extra) ? o.extra : [], exclude: Array.isArray(o.exclude) ? o.exclude : [], storage: o.storage !== false, standby: o.standby ?? null,
+    interval_min: o.interval_min || null, scan_hours: o.scan_hours ?? null, wake_hours: o.wake_hours ?? null,
+  };
 }
 
 export function cleanOptions(o = {}) {
@@ -34,7 +41,22 @@ export function cleanOptions(o = {}) {
   const exclude = (Array.isArray(o.exclude) ? o.exclude : []).map((x) => String(x).trim()).filter((x) => SAFE_DEV.test(x)).slice(0, 64);
   const interval = o.interval_min == null || o.interval_min === '' ? null : Math.round(Number(o.interval_min));
   if (interval != null && !(interval >= 1 && interval <= 1440)) throw new HttpError(400, 'Report every 1 to 1440 minutes.');
-  return { extra, exclude, storage: o.storage !== false, standby: o.standby == null ? null : Boolean(o.standby), interval_min: interval };
+  const hours = (v, lo, label) => {
+    if (v == null || v === '') return null;
+    const n = Math.round(Number(v));
+    if (!(n >= lo && n <= 168)) throw new HttpError(400, `${label} ${lo} to 168 hours.`);
+    return n;
+  };
+  return {
+    extra, exclude, storage: o.storage !== false, standby: o.standby == null ? null : Boolean(o.standby), interval_min: interval,
+    scan_hours: hours(o.scan_hours, 1, 'Look for new drives every'), wake_hours: hours(o.wake_hours, 0, 'Wake sleeping drives every'),
+  };
+}
+
+// How a host reads its drives: its own choices, else the defaults from Settings.
+export async function readingFor(h) {
+  const o = hostOptions(h); const p = await prefs();
+  return { standby: o.standby ?? p.standby, scan_hours: o.scan_hours ?? p.scanHours, wake_hours: o.wake_hours ?? p.wakeHours };
 }
 
 // The bays of a host, drawn like the front of the real machine: drive bays in a grid plus M.2
@@ -76,7 +98,7 @@ export async function listHosts() {
     (SELECT COUNT(*) FROM drives d WHERE d.host_id = h.id AND d.archived = 0 AND d.grade = 'replace_soon') AS replace_soon
     FROM hosts h ORDER BY h.local DESC, h.name`);
   // With this server's own drives turned off, its host is only shown while it still has drives from before.
-  return Promise.all(rows.filter((h) => !h.local || config.localDrives || h.drive_count > 0).map(async (h) => publicHost(h, { interval: await intervalFor(h) })));
+  return Promise.all(rows.filter((h) => !h.local || config.localDrives || h.drive_count > 0).map(async (h) => publicHost(h, { interval: await intervalFor(h), reading: await readingFor(h) })));
 }
 
 // ---- agents ---------------------------------------------------------------------------------------
@@ -104,7 +126,7 @@ export async function agentAuth(req) {
 }
 
 // A report from an agent or from this server's own collector.
-export async function receiveReport(host, report, ip = null) {
+export async function receiveReport(host, report, ip = null, secure = null) {
   if (!report || !Array.isArray(report.drives)) throw new HttpError(400, 'The report couldn’t be read.');
   const sys = report.system || {};
   const now = Date.now();
@@ -115,16 +137,24 @@ export async function receiveReport(host, report, ip = null) {
     String(report.agent_version || config.version).slice(0, 20), report.smartctl ? String(report.smartctl).slice(0, 20) : null, ip, JSON.stringify(sys).slice(0, 20000),
     report.storage ? JSON.stringify(report.storage).slice(0, 500000) : null, report.error ? String(report.error).slice(0, 500) : null, now, now, host.id,
   ]);
+  const a = report.agent && typeof report.agent === 'object' ? report.agent : null;
+  const info = a ? JSON.stringify({
+    version: String(a.version || '').slice(0, 20), caps: Array.isArray(a.caps) ? a.caps.slice(0, 20).map((c) => String(c).slice(0, 20)) : [],
+    url: String(a.url || '').slice(0, 200), pinned: Boolean(a.pinned), node: String(a.node || '').slice(0, 20), started_at: Number(a.started_at) || null,
+    rss: Number(a.rss) || null, managed: a.managed ? String(a.managed).slice(0, 20) : null, report_ms: Number(report.took_ms) || null,
+  }) : null;
+  await db.run('UPDATE hosts SET secure = COALESCE(?, secure), agent_info = COALESCE(?, agent_info) WHERE id = ?', [secure == null ? null : secure ? 1 : 0, info, host.id]);
   const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);
   if (wasOffline) await emit('host_back', { level: 'positive', host: fresh, title: `${fresh.name} is reporting again` });
   const { anyRunning } = await ingestReport(fresh, report);
   // While a self-test runs, report every minute so progress and the result show up quickly.
   const interval = await intervalFor(fresh);
-  return { next_report_s: anyRunning ? 60 : interval * 60, options: hostOptions(fresh), standby: hostOptions(fresh).standby ?? (await prefs()).standby };
+  const reading = await readingFor(fresh);
+  return { next_report_s: anyRunning ? 60 : interval * 60, options: hostOptions(fresh), reading, standby: reading.standby };
 }
 
-export async function touch(host) {
-  await db.run('UPDATE hosts SET last_seen = ? WHERE id = ?', [Date.now(), host.id]);
+export async function touch(host, secure = null) {
+  await db.run('UPDATE hosts SET last_seen = ?, secure = COALESCE(?, secure) WHERE id = ?', [Date.now(), secure == null ? null : secure ? 1 : 0, host.id]);
   if (host.offline) {
     await db.run('UPDATE hosts SET offline = 0 WHERE id = ?', [host.id]);
     await emit('host_back', { level: 'positive', host, title: `${host.name} is reporting again` });
@@ -177,7 +207,17 @@ export async function commandResult(host, id, { ok, message }) {
       if (d) await emit('test_failed', { level: 'warning', drive: d, host, title: `Couldn’t start a self-test on ${driveName(d)} (${host.name})`, message: String(message || '') });
     }
   }
+  if (c.action === 'update') {
+    await emit('agent_update', { level: ok ? 'positive' : 'warning', host, title: ok ? `Agent on ${host.name}: ${message}` : `Updating the agent on ${host.name} failed`, message: ok ? '' : String(message || '') });
+    bus.emit('changed', { kinds: ['drives'], host: host.id });
+  }
   bus.emit('changed', { kinds: ['tests'], host: host.id });
+}
+
+// The last update asked of each agent, for the Agents page.
+export async function lastUpdates() {
+  const rows = await db.all("SELECT host_id, status, result, created_at, done_at FROM commands WHERE action = 'update' AND id IN (SELECT id FROM commands c2 WHERE c2.action = 'update' AND c2.host_id = commands.host_id ORDER BY created_at DESC LIMIT 1)");
+  return Object.fromEntries(rows.map((r) => [r.host_id, r]));
 }
 
 // Starts a self-test (or queues it for the drive's host). Returns the test row.
@@ -237,10 +277,10 @@ export async function collectLocal({ fresh = false } = {}) {
     const h = await localHost();
     if (h.disabled) return;
     const o = hostOptions(h);
-    const standby = o.standby ?? (await prefs()).standby;
+    const r = await readingFor(h);
     let report;
     try {
-      report = await collector.collect({ extra: [...config.extraDevices, ...o.extra], exclude: o.exclude, standby, withStorage: o.storage, fresh });
+      report = await collector.collect({ extra: [...config.extraDevices, ...o.extra], exclude: o.exclude, standby: r.standby, withStorage: o.storage, fresh, scanHours: r.scan_hours, wakeHours: r.wake_hours });
       report.scan_ok = true;
     } catch (e) {
       report = { drives: [], system: collector.system(), error: e.message };
@@ -299,3 +339,43 @@ export async function offlineCheck() {
     await emit('host_offline', { level: 'warning', host: h, title: `${h.name} stopped reporting`, message: `Nothing heard since ${new Date(h.last_seen).toLocaleString()}. Check that the machine and its BmhDrives agent are running.` });
   }
 }
+
+// ---- agent updates ------------------------------------------------------------------------------------
+// The agent this server hands out, with a checksum per file: an agent replaces its files only when
+// every download matches.
+const AGENT_FILES = ['agent.js', 'collector.js', 'package.json'];
+export function agentRelease() {
+  const files = {};
+  for (const f of AGENT_FILES) files[f] = crypto.createHash('sha256').update(fs.readFileSync(path.join(config.agentDir, f))).digest('hex');
+  const version = JSON.parse(fs.readFileSync(path.join(config.agentDir, 'package.json'), 'utf8')).version;
+  return { version, files };
+}
+
+// Where an agent should connect: the same machine name or address it uses now, over HTTPS with
+// this server's pinned key. Null when HTTPS is off or the agent is already there.
+export function secureAddressFor(agentUrl) {
+  if (!tlsState.enabled || !agentUrl) return null;
+  let u;
+  try { u = new URL(agentUrl); } catch { return null; }
+  if (u.protocol === 'https:') return null;
+  const host = u.hostname.includes(':') && !u.hostname.startsWith('[') ? `[${u.hostname}]` : u.hostname;
+  return { url: `https://${host}:${tlsState.port}${u.pathname.replace(/\/+$/, '')}`, pin: tlsState.own ? '' : tlsState.pin };
+}
+
+export async function requestUpdate(hostId, { secure = true } = {}) {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  if (h.local) throw new HttpError(400, 'This server reads its own drives; it updates with BmhDrives itself.');
+  const info = parseJson(h.agent_info, null);
+  if (!info?.caps?.includes('update')) throw new HttpError(409, `The agent on ${h.name} is too old to update itself. Run the install command from Agents on that machine once; after that, updates are one click.`);
+  const rel = agentRelease();
+  const args = { version: rel.version };
+  const container = info.managed === 'homeassistant' || PLATFORM_APP.has(h.platform);
+  if (!container && info.version !== rel.version) args.files = rel.files;
+  const move = secure ? secureAddressFor(info.url) : null;
+  if (move) Object.assign(args, move);
+  if (!args.files && !args.url) throw new HttpError(409, container && info.version !== rel.version ? `${h.name} runs the agent as a Home Assistant app: update it in Home Assistant.` : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);
+  await queueCommand(h.id, { action: 'update', args });
+  return { queued: true, version: args.files ? rel.version : null, url: args.url || null };
+}
+const PLATFORM_APP = new Set(['homeassistant']);
