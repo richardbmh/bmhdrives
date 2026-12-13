@@ -90,6 +90,52 @@ Running a command again on the same machine reconnects it to the same host (with
 
 The agent only connects out to BmhDrives. It reads drives with `smartctl`, and runs or stops a self-test when asked. Drives behind RAID cards can be added per host (for example `/dev/sda:megaraid,0`), and sleeping drives can be left asleep.
 
+## Remove an agent
+
+Each command stops the agent and deletes everything it installed and kept: the service, its files, its key and its log. They're also on the **Add Agent** page and on each host's page, under *Remove the agent*. Afterwards, delete the host on its page in BmhDrives to remove its drives and history there too.
+
+**Linux, Proxmox VE.** On the machine, as root:
+
+```sh
+systemctl disable --now bmhdrives-agent 2>/dev/null; rm -f /etc/systemd/system/bmhdrives-agent.service; systemctl daemon-reload 2>/dev/null; rc-service bmhdrives-agent stop 2>/dev/null; rc-update del bmhdrives-agent 2>/dev/null; rm -f /etc/init.d/bmhdrives-agent; pkill -f "[/]opt/bmhdrives-agent/agent[.]js"; rm -rf /opt/bmhdrives-agent /var/lib/bmhdrives-agent /etc/bmhdrives-agent.env /var/log/bmhdrives-agent.log; echo "BmhDrives agent removed"
+```
+
+smartmontools stays installed. To remove it too, use your package manager (apt remove smartmontools, for example).
+
+**macOS.** In Terminal, as yourself (it asks for your password):
+
+```sh
+sudo launchctl bootout system/com.bmhsmart.bmhdrives-agent 2>/dev/null; sudo rm -rf /Library/LaunchDaemons/com.bmhsmart.bmhdrives-agent.plist /usr/local/bmhdrives-agent /var/log/bmhdrives-agent.log && echo "BmhDrives agent removed"
+```
+
+smartmontools stays installed. To remove it too: brew uninstall smartmontools
+
+**Windows.** In PowerShell as administrator:
+
+```powershell
+Stop-ScheduledTask -TaskName 'BmhDrives Agent' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'BmhDrives Agent' -Confirm:$false -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -like '*BmhDrives\Agent*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Remove-Item -Recurse -Force "$env:ProgramData\BmhDrives" -ErrorAction SilentlyContinue; 'BmhDrives agent removed'
+```
+
+smartmontools and Node.js stay installed. To remove them too: winget uninstall smartmontools.smartmontools; winget uninstall OpenJS.NodeJS.LTS
+
+**Docker, Unraid.** On the machine:
+
+```sh
+docker rm -f bmhdrives-agent; docker volume rm bmhdrives-agent; docker rmi ghcr.io/richardbmh/bmhdrives-agent:latest
+```
+
+With Docker Compose: docker compose down -v in its folder.
+
+**TrueNAS SCALE.** In TrueNAS, open Apps, select bmhdrives-agent and choose Delete. Then, in System → Shell:
+
+```sh
+sudo docker volume ls -q | grep bmhdrives-agent | xargs -r sudo docker volume rm
+```
+
+**Home Assistant.** In Home Assistant, open Settings → Apps → BmhDrives Agent and choose Uninstall. Turn on “Also permanently delete this app’s data” when it’s offered.
+
+To remove BmhDrives itself: with Docker, `docker compose down` in its folder, then delete the `data` folder; in Home Assistant, uninstall the BmhDrives app (and remove the BmhDrives integration).
+
 ## Bays
 
 <p align="center"><img src="docs/screenshot-bays.png" alt="A host's bays, each lit by its drive's health" width="800"></p>

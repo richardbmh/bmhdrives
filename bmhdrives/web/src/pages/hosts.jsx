@@ -6,6 +6,7 @@ import { Icon, hostIcon } from '../icons.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, Copy, age } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
+import { RemoveSteps, uninstallFor } from './agents.jsx';
 
 function HostStatus({ h }) {
   if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
@@ -159,6 +160,12 @@ function HostSettings({ h, onChange }) {
           <button class="btn" onClick={toggle}>{h.disabled ? 'Turn On' : 'Turn Off'}</button>
           {!h.local && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete Host</button>}
         </div>
+        {!h.local && (
+          <details class="remove-agent">
+            <summary>Remove the agent from {h.name}</summary>
+            <RemoveSteps system={uninstallFor(h)} />
+          </details>
+        )}
       </Section>
     </div>
   );

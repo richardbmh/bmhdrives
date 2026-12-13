@@ -176,3 +176,9 @@ ol.steps li > p { margin: 0 0 8px; }
   .bay.stick { width: 150px; }
   .bay .what i { display: none; }
 }
+.remove-agent { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px; }
+.remove-agent > summary { cursor: pointer; color: var(--muted); font-size: 14px; width: fit-content; }
+.remove-agent > summary:hover { color: var(--text); }
+.remove-agent[open] > summary { margin-bottom: 10px; }
+.remove-steps { display: grid; gap: 8px; }
+.remove-steps p { margin: 0; }

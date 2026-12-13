@@ -46,7 +46,16 @@ export async function scan(extra = []) {
   const j = parse(r.stdout) || {};
   const out = [];
   const seen = new Set();
-  for (const d of [...(j.devices || []), ...extra]) {
+  let found = j.devices || [];
+  if (process.platform === 'darwin' && found.some((d) => String(d.name || '').startsWith('IOService:'))) {
+    // On Apple silicon the scan names the internal SSD by an IOService path that can't be passed on
+    // safely; smartctl reads the same disk as /dev/diskN. Use the Mac's physical disks instead
+    // (internal and external; an external disk without SMART pass-through is skipped when read).
+    const dl = await run('diskutil', ['list', 'physical'], { timeout: 15000 });
+    const disks = [...dl.stdout.matchAll(/^(\/dev\/disk\d+) \((?:internal|external)[^)]*\):/gm)].map((m) => ({ name: m[1] }));
+    found = [...disks, ...found.filter((d) => !String(d.name || '').startsWith('IOService:') && !disks.some((x) => x.name === d.name))];
+  }
+  for (const d of [...found, ...extra]) {
     if (!safeDev(d)) continue;
     const k = `${d.name}|${d.type || ''}`;
     if (seen.has(k)) continue;
@@ -71,6 +80,12 @@ export async function readDrive(dev, { standby = false } = {}) {
   if (!j || (r.code & 3 && !j.smart_status && !j.ata_smart_attributes && !j.nvme_smart_health_information_log && !j.scsi_error_counter_log)) {
     const msg = j?.smartctl?.messages?.map((m) => m.string).join(' ') || r.stderr.trim() || `smartctl exited with code ${r.code}`;
     return { device: dev, error: msg.slice(0, 500) };
+  }
+  // Apple's SSDs don't report their size to smartctl; macOS knows it.
+  if (process.platform === 'darwin' && !j.user_capacity?.bytes && !j.nvme_total_capacity && /^\/dev\/disk\d+$/.test(dev.name)) {
+    const di = await run('diskutil', ['info', dev.name], { timeout: 15000 });
+    const bytes = Number(/Disk Size:.*\((\d+) Bytes\)/.exec(di.stdout)?.[1]);
+    if (bytes > 0) j.user_capacity = { bytes };
   }
   return { device: dev, smart: j, exit_code: r.code };
 }

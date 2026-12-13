@@ -21,6 +21,67 @@ export function serverGuess(meta) {
   return location.origin + location.pathname.replace(/\/[^/]*$/, '');
 }
 
+// How to take the agent off a machine again: stop it and delete everything it installed and kept
+// (its key, its setup and its log). Tools it installed that other programs may use are left, with
+// the command to remove them too.
+const PS_TASK = "'BmhDrives Agent'";
+export const UNINSTALL = {
+  linux: {
+    where: 'On the machine, as root:',
+    code: 'systemctl disable --now bmhdrives-agent 2>/dev/null; rm -f /etc/systemd/system/bmhdrives-agent.service; systemctl daemon-reload 2>/dev/null; rc-service bmhdrives-agent stop 2>/dev/null; rc-update del bmhdrives-agent 2>/dev/null; rm -f /etc/init.d/bmhdrives-agent; pkill -f "[/]opt/bmhdrives-agent/agent[.]js"; rm -rf /opt/bmhdrives-agent /var/lib/bmhdrives-agent /etc/bmhdrives-agent.env /var/log/bmhdrives-agent.log; echo "BmhDrives agent removed"',
+    extra: 'smartmontools stays installed. To remove it too, use your package manager (apt remove smartmontools, for example).',
+  },
+  macos: {
+    where: 'In Terminal, as yourself (it asks for your password):',
+    code: 'sudo launchctl bootout system/com.bmhsmart.bmhdrives-agent 2>/dev/null; sudo rm -rf /Library/LaunchDaemons/com.bmhsmart.bmhdrives-agent.plist /usr/local/bmhdrives-agent /var/log/bmhdrives-agent.log && echo "BmhDrives agent removed"',
+    extra: 'smartmontools stays installed. To remove it too: brew uninstall smartmontools',
+  },
+  windows: {
+    where: 'In PowerShell as administrator:',
+    code: `Stop-ScheduledTask -TaskName ${PS_TASK} -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName ${PS_TASK} -Confirm:$false -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -like '*BmhDrives\\Agent*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Remove-Item -Recurse -Force "$env:ProgramData\\BmhDrives" -ErrorAction SilentlyContinue; 'BmhDrives agent removed'`,
+    extra: 'smartmontools and Node.js stay installed. To remove them too: winget uninstall smartmontools.smartmontools; winget uninstall OpenJS.NodeJS.LTS',
+  },
+  docker: {
+    where: 'On the machine:',
+    code: 'docker rm -f bmhdrives-agent; docker volume rm bmhdrives-agent; docker rmi ghcr.io/richardbmh/bmhdrives-agent:latest',
+    extra: 'With Docker Compose: docker compose down -v in its folder.',
+  },
+  truenas: {
+    where: 'In TrueNAS, open Apps, select bmhdrives-agent and choose Delete. Then, in System → Shell:',
+    code: 'sudo docker volume ls -q | grep bmhdrives-agent | xargs -r sudo docker volume rm',
+  },
+  unraid: {
+    where: 'In the Unraid terminal:',
+    code: 'docker rm -f bmhdrives-agent; docker volume rm bmhdrives-agent; docker rmi ghcr.io/richardbmh/bmhdrives-agent:latest',
+  },
+  homeassistant: {
+    where: 'In Home Assistant, open Settings → Apps → BmhDrives Agent and choose Uninstall. Turn on “Also permanently delete this app’s data” when it’s offered.',
+  },
+};
+
+// Which uninstall applies to a host, from what its agent reported.
+export const uninstallFor = (host) => {
+  const p = String(host?.platform || '').toLowerCase();
+  if (p === 'homeassistant') return 'homeassistant';
+  if (host?.system?.docker) return 'docker';
+  if (p === 'macos') return 'macos';
+  if (p === 'windows') return 'windows';
+  return 'linux';
+};
+
+export function RemoveSteps({ system }) {
+  const u = UNINSTALL[system];
+  if (!u) return null;
+  return (
+    <div class="remove-steps">
+      <p>{u.where}</p>
+      {u.code && <CodeBlock code={u.code} />}
+      {u.extra && <p class="muted">{u.extra}</p>}
+      <p class="muted">Then delete the host on its page in BmhDrives to remove its drives and history here.</p>
+    </div>
+  );
+}
+
 export function InstallSteps({ system, url, token }) {
   const IMAGE = 'ghcr.io/richardbmh/bmhdrives-agent:latest';
   const docker = `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged \\\n  -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/hostname:/etc/host-hostname:ro \\\n  -v /etc/os-release:/etc/host-os-release:ro -v bmhdrives-agent:/state \\\n  -e BMHDRIVES_URL=${url} \\\n  -e BMHDRIVES_ENROLL=${token} \\\n  ${IMAGE}`;
@@ -119,6 +180,10 @@ export function Agents() {
           <>
             <Field label="BmhDrives Address" help="How the machine reaches this server. Use the IP address if names don’t work on your network.">{(id) => <Text id={id} value={url} onInput={setUrl} />}</Field>
             <InstallSteps system={system} url={cleanUrl} token={t.token} />
+            <details class="remove-agent">
+              <summary>Remove the agent from a machine</summary>
+              <RemoveSteps system={system} />
+            </details>
           </>
         )}
       </div>

@@ -121,6 +121,7 @@ EOF
   if systemctl is-active --quiet bmhdrives-agent; then
     say "Done. The BmhDrives agent is running; this host shows as Reporting in BmhDrives within a minute."
     echo "    Status: systemctl status bmhdrives-agent    Log: journalctl -u bmhdrives-agent -f"
+    echo "    Remove: systemctl disable --now bmhdrives-agent; rm -rf /etc/systemd/system/bmhdrives-agent.service $DIR $STATE $ENV_FILE; systemctl daemon-reload"
   else
     journalctl -u bmhdrives-agent -n 20 --no-pager || true
     die "The agent didn’t start. The log is above."
@@ -142,6 +143,7 @@ EOF
   rc-update add bmhdrives-agent default >/dev/null
   rc-service bmhdrives-agent restart
   say "Done. The BmhDrives agent is running. Log: /var/log/bmhdrives-agent.log"
+  echo "    Remove: rc-service bmhdrives-agent stop; rc-update del bmhdrives-agent; rm -rf /etc/init.d/bmhdrives-agent $DIR $STATE $ENV_FILE /var/log/bmhdrives-agent.log"
 else
   say "Installed in $DIR. This system has no systemd or OpenRC: start it at boot with"
   echo "    set -a; . $ENV_FILE; set +a; $NODE $DIR/agent.js"

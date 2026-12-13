@@ -127,7 +127,7 @@ sleep 3
 if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then
   say "Done. The BmhDrives agent is running; this Mac shows up in BmhDrives within a minute."
   echo "    Log: sudo tail -f /var/log/bmhdrives-agent.log"
-  echo "    Remove: sudo launchctl bootout system $PLIST && sudo rm -rf $PLIST $DIR"
+  echo "    Remove: sudo launchctl bootout system/$LABEL; sudo rm -rf $PLIST $DIR /var/log/bmhdrives-agent.log"
 else
   sudo tail -n 20 /var/log/bmhdrives-agent.log 2>/dev/null || true
   die "The agent didn't start. The log is above."

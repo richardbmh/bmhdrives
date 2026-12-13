@@ -77,3 +77,4 @@ Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
 Start-ScheduledTask -TaskName $task
 Say "Done. The BmhDrives agent is running; this PC shows as Reporting in BmhDrives within a minute."
 Write-Host "    Log: $Dir\agent.log"
+Write-Host "    Remove: the command is under 'Remove the agent from a machine' on BmhDrives' Add Agent page."
