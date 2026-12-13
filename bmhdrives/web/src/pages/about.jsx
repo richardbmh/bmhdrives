@@ -1,0 +1,86 @@
+// About: what BmhDrives does to drives, the settings that are kindest to them (checked against this
+// server's own settings), and where to support the project.
+import { api } from '../api.js';
+import { Icon } from '../icons.jsx';
+import { useApp, useLoad, Section, Pill } from '../ui.jsx';
+
+// The Buy Me a Coffee page. Empty hides the link.
+export const SUPPORT_URL = '';
+
+// What each action costs the drive.
+const EFFECTS = [
+  ['Reading SMART data', 'None', '', 'Asks the drive for its own health report. Nothing is written.'],
+  ['Listing drives', 'Can wake a drive', 'info', 'Some drives spin up when listed, so it runs only as often as Look For New Drives Every.'],
+  ['Waking a sleeping drive', 'One spin-up', 'info', 'Each spin-up is wear on a hard drive. Leave Sleeping Drives Asleep keeps this rare.'],
+  ['Short self-test', 'Light', '', 'About 2 minutes of reading inside the drive.'],
+  ['Long self-test', 'Heavy', 'warning', 'Reads the whole drive for hours: heat and wear. Once a month is enough.'],
+];
+
+const NEVER = [
+  'Write to a drive or change its data',
+  'Change drive settings: power, cache or firmware',
+  'Run a self-test unless you start one or a schedule does',
+  'Start a long self-test on an Unhealthy drive without asking first',
+];
+
+export function About() {
+  const { prefs, can, meta } = useApp();
+  const sch = useLoad(() => api('api/schedules'), []);
+  const schedules = sch.data?.schedules || [];
+  const on = (kind, freq) => schedules.some((s) => s.enabled && s.kind === kind && (!freq || s.frequency === freq));
+  const longTooOften = schedules.some((s) => s.enabled && s.kind === 'long' && s.frequency !== 'monthly');
+  const p = prefs || {};
+  const rows = [
+    ['Read Every', '15–60 minutes', p.intervalMin != null ? `${p.intervalMin} minutes` : '—', p.intervalMin >= 10],
+    ['Leave Sleeping Drives Asleep', 'On', p.standby ? 'On' : 'Off', Boolean(p.standby)],
+    ['Look For New Drives Every', '6 hours or more', p.standby ? `${p.scanHours} hours` : 'Every reading', p.standby && p.scanHours >= 6],
+    ['Wake A Sleeping Drive Every', '24 hours, or 0 = never', p.standby ? (p.wakeHours ? `${p.wakeHours} hours` : 'Never') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
+    ['Short Self-Test', 'Weekly', on('short') ? 'Scheduled' : 'Not scheduled', on('short')],
+    ['Long Self-Test', 'Monthly', on('long') ? (longTooOften ? 'More than monthly' : 'Monthly') : 'Not scheduled', on('long') && !longTooOften],
+    ['Hard Drive Heat Limit', '55°C', `${p.tempLimitHdd}°C`, p.tempLimitHdd <= 55],
+    ['SSD Heat Limit', '70°C', `${p.tempLimitSsd}°C`, p.tempLimitSsd <= 70],
+    ['SSD Life Used Limit', '90%', `${p.nvmeWearPct}%`, p.nvmeWearPct <= 90],
+  ];
+  const good = rows.filter((r) => r[3]).length;
+  return (
+    <>
+      <div class="title-row">
+        <div><h1>About BmhDrives</h1><p>What it does to your drives, and the settings that keep them healthy longest.</p></div>
+        {can('admin') && <div class="actions"><a class="btn" href="#/settings"><Icon name="cog" size={16} />Open Settings</a></div>}
+      </div>
+
+      <Section title="Effect On Your Drives" desc="BmhDrives watches drives; it doesn’t work them. Here is everything it asks of a drive.">
+        <div class="table-wrap">
+          <table class="rows">
+            <thead><tr><th>Action</th><th>Wear</th><th class="hide-sm">Why</th></tr></thead>
+            <tbody>{EFFECTS.map(([a, w, tone, why]) => (
+              <tr key={a}><td><span class="main">{a}</span></td><td><Pill tone={tone}>{w}</Pill></td><td class="muted wrap hide-sm">{why}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <div>
+          <strong>BmhDrives never:</strong>
+          <ul class="plain-list">{NEVER.map((n) => <li key={n}><Icon name="check" size={15} />{n}</li>)}</ul>
+        </div>
+      </Section>
+
+      <Section title="Recommended Settings" desc={`${good} of ${rows.length} match the recommendation.`}>
+        <div class="table-wrap">
+          <table class="rows">
+            <thead><tr><th>Setting</th><th>Recommended</th><th>Yours</th><th class="right">Status</th></tr></thead>
+            <tbody>{rows.map(([k, rec, yours, ok]) => (
+              <tr key={k}><td><span class="main">{k}</span></td><td class="muted">{rec}</td><td>{yours}</td>
+                <td class="right">{ok ? <Pill tone="positive" icon="check">Recommended</Pill> : <Pill tone="warning" icon="alert">Review</Pill>}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        {!on('short') && can('operator') && <a class="btn small" style={{ justifySelf: 'start' }} href="#/schedules">Add Recommended Schedules</a>}
+      </Section>
+
+      <Section title="BmhDrives" desc={`Version ${meta?.version || __VERSION__} · by Bmh Smart Systems`}>
+        <p class="muted" style={{ margin: 0 }}>Attribute meanings and failure rates build on Scrutiny and Backblaze’s public drive data. System logos are from Simple Icons.</p>
+        {SUPPORT_URL && <a class="btn primary" style={{ justifySelf: 'start' }} href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={16} />Buy Me A Coffee</a>}
+      </Section>
+    </>
+  );
+}

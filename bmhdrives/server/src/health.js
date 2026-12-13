@@ -171,7 +171,7 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
   const flag = (level, text, attr = null) => { grade = worse(grade, level); reasons.push({ level, text, attr }); };
   const attributes = [];
 
-  if (info.smart_status && info.smart_status.passed === false) flag('unhealthy', 'The drive reports its own SMART health check as failed.');
+  if (info.smart_status && info.smart_status.passed === false) flag('unhealthy', 'SMART health check failed');
 
   const metrics = {
     temp: num(info.temperature?.current),
@@ -199,19 +199,19 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
       attributes.push(row);
       if (row.ignored) continue;
       const set = (status, level, text) => { row.status = status; row.reason = text; flag(level, `${row.name}: ${text}`, row.id); };
-      if (a.when_failed === 'now') { set('fail', 'unhealthy', 'below the maker’s failure threshold now.'); continue; }
-      if (a.when_failed === 'past') set('warn', 'replace_soon', 'went below the maker’s failure threshold in the past.');
+      if (a.when_failed === 'now') { set('fail', 'unhealthy', 'below the maker’s failure limit'); continue; }
+      if (a.when_failed === 'past') set('warn', 'replace_soon', 'was below the maker’s failure limit before');
       if (a.id === 199) {
         const before = baseline['199'];
-        if (before != null && raw > before) set('warn', 'replace_soon', `${raw - before} new cable errors in the last 30 days. Check or replace the SATA cable.`);
+        if (before != null && raw > before) set('warn', 'replace_soon', `${raw - before} new cable errors in 30 days (check the SATA cable)`);
         continue;
       }
       if (a.id === 5 && raw > 0) {
         const before = baseline['5'];
-        if (before != null && raw > before) set('warn', 'replace_soon', `${raw - before} more reallocated sectors in the last 30 days (${raw} in all).`);
+        if (before != null && raw > before) set('warn', 'replace_soon', `${raw - before} more replaced sectors in 30 days (${raw} total)`);
       }
       if (!meta?.thresholds?.length) {
-        if (meta?.critical && meta.display !== 'normalized' && meta.ideal === 'low' && raw > 0 && row.status === 'ok') set('warn', 'replace_soon', `${raw} reported (should be 0).`);
+        if (meta?.critical && meta.display !== 'normalized' && meta.ideal === 'low' && raw > 0 && row.status === 'ok') set('warn', 'replace_soon', `${raw} (should be 0)`);
         continue;
       }
       const cmp = a.when_failed === 'now' ? a.value : meta.display === 'normalized' ? a.value : meta.display === 'transformed' ? tv : raw;
@@ -224,9 +224,9 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
       if (rate == null) {
         if (meta.critical) note('value outside every observed range (often vendor-specific packing).');
       } else if (meta.critical && rate >= 0.10) {
-        set('fail', 'unhealthy', `${fmtRate(rate)} of drives at this value fail within a year.`);
+        set('fail', 'unhealthy', `${fmtRate(rate)} of drives at this value fail within a year`);
       } else if (!meta.critical && rate >= 0.20 && row.status === 'ok') {
-        set('warn', 'replace_soon', `${fmtRate(rate)} of drives at this value fail within a year.`);
+        set('warn', 'replace_soon', `${fmtRate(rate)} of drives at this value fail within a year`);
       } else if (!meta.critical && rate >= 0.10) {
         note(`${fmtRate(rate)} of drives at this value fail within a year (not a critical attribute).`);
       }
@@ -253,12 +253,12 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
       if (row.ignored) continue;
       const set = (status, level, text) => { row.status = status; row.reason = text; flag(level, `${row.name}: ${text}`, key); };
       if (key === 'critical_warning' && v !== 0) set('fail', 'unhealthy', nvmeWarning(v));
-      if (key === 'media_errors' && v > 0) set('fail', 'unhealthy', `${v} data integrity errors.`);
+      if (key === 'media_errors' && v > 0) set('fail', 'unhealthy', `${v} data integrity errors`);
       if (key === 'available_spare') {
         const th = num(L.available_spare_threshold);
         row.thresh = th;
-        if (th != null && v < th) set('fail', 'unhealthy', `spare space ${v}% is below the maker’s limit of ${th}%.`);
-        else if (th != null && v <= th + 10 && v < 100) set('warn', 'replace_soon', `spare space down to ${v}% (limit ${th}%).`);
+        if (th != null && v < th) set('fail', 'unhealthy', `spare space ${v}% (limit ${th}%)`);
+        else if (th != null && v <= th + 10 && v < 100) set('warn', 'replace_soon', `spare space down to ${v}% (limit ${th}%)`);
       }
       if (key === 'percentage_used') {
         row.thresh = 100;
@@ -289,27 +289,27 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
       const row = { id: key, name: meta.name, value: v, worst: null, thresh: limits[key] ?? null, raw: v, raw_string: String(v), when_failed: '', critical: meta.critical, description: meta.description, unit: null, status: 'ok', reason: '', failure_rate: null, display: v, ignored: skip.has(key) };
       attributes.push(row);
       if (row.ignored || limits[key] == null) continue;
-      if (v > limits[key]) { row.status = 'fail'; row.reason = `${v} (limit ${limits[key]}).`; flag('unhealthy', `${meta.name}: ${row.reason}`, key); }
-      else if (key === 'scsi_grown_defect_list' && v > 0 && baseline[key] != null && v > baseline[key]) { row.status = 'warn'; row.reason = `${v - baseline[key]} new defects in the last 30 days.`; flag('replace_soon', `${meta.name}: ${row.reason}`, key); }
+      if (v > limits[key]) { row.status = 'fail'; row.reason = `${v} (limit ${limits[key]})`; flag('unhealthy', `${meta.name}: ${row.reason}`, key); }
+      else if (key === 'scsi_grown_defect_list' && v > 0 && baseline[key] != null && v > baseline[key]) { row.status = 'warn'; row.reason = `${v - baseline[key]} new defects in 30 days`; flag('replace_soon', `${meta.name}: ${row.reason}`, key); }
     }
   }
 
   // Wear on SATA SSDs that report it in device statistics.
   if (id.protocol === 'ATA' && metrics.wear_pct != null && !skip.has('wear')) {
-    if (metrics.wear_pct >= 100) flag('unhealthy', `${metrics.wear_pct}% of rated life used.`);
-    else if (metrics.wear_pct >= R.nvmeWearPct) flag('replace_soon', `${metrics.wear_pct}% of rated life used.`);
+    if (metrics.wear_pct >= 100) flag('unhealthy', `Life Used: ${metrics.wear_pct}%`);
+    else if (metrics.wear_pct >= R.nvmeWearPct) flag('replace_soon', `Life Used: ${metrics.wear_pct}% (limit ${R.nvmeWearPct}%)`);
   }
 
   const tests = selfTests(info);
   const lastDone = tests.log.find((t) => t.result === 'passed' || t.result === 'failed');
-  if (lastDone?.result === 'failed') flag('unhealthy', `The last ${lastDone.kind === 'other' ? '' : `${lastDone.kind} `}self-test failed${lastDone.text ? ` (${lastDone.text.replace(/\.$/, '')})` : ''}.`);
+  if (lastDone?.result === 'failed') flag('unhealthy', `The last ${lastDone.kind === 'other' ? '' : `${lastDone.kind} `}self-test failed${lastDone.text ? ` (${lastDone.text.replace(/\.$/, '')})` : ''}`);
 
   const limit = id.type === 'hdd' ? R.tempLimitHdd : R.tempLimitSsd;
-  if (metrics.temp != null && limit && metrics.temp > limit && !skip.has('temperature')) flag('replace_soon', `Running hot: ${metrics.temp}°C (limit ${limit}°C). Improve cooling.`);
+  if (metrics.temp != null && limit && metrics.temp > limit && !skip.has('temperature')) flag('replace_soon', `Too hot: ${metrics.temp}°C (limit ${limit}°C)`);
   if (R.maxAgeYears > 0 && metrics.power_on_hours != null && metrics.power_on_hours > R.maxAgeYears * 8766) {
-    flag('replace_soon', `Powered on for over ${R.maxAgeYears} years (${Math.floor(metrics.power_on_hours / 8766)} years).`);
+    flag('replace_soon', `Older than ${R.maxAgeYears} years (${Math.floor(metrics.power_on_hours / 8766)} years powered on)`);
   }
-  if (info.smart_support && info.smart_support.available === false) reasons.push({ level: 'healthy', text: 'This drive doesn’t support SMART, so its health can’t be read.', attr: null });
+  if (info.smart_support && info.smart_support.available === false) reasons.push({ level: 'healthy', text: 'No SMART support, so health can’t be read', attr: null });
 
   return { identity: id, metrics, attributes, tests, smart_passed: info.smart_status?.passed ?? null, grade, reasons };
 }
@@ -324,7 +324,7 @@ function nvmeWarning(v) {
   if (v & 8) bits.push('read-only mode');
   if (v & 16) bits.push('volatile memory backup failed');
   if (v & 32) bits.push('persistent memory read-only');
-  return `critical warning (${bits.join(', ') || `code ${v}`}).`;
+  return `critical warning (${bits.join(', ') || `code ${v}`})`;
 }
 
 // Attribute values worth keeping for history charts (all numeric display values, small).

@@ -16,7 +16,7 @@ export function DriveCell({ d }) {
 }
 
 export function LastTest({ t, supported }) {
-  if (supported === false) return <span class="faint">Not supported</span>;
+  if (supported === false) return <span class="faint">No self-tests</span>;
   if (!t) return <span class="faint">Never</span>;
   const name = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Test';
   const tone = t.status === 'passed' ? 'positive' : t.status === 'failed' ? 'negative' : '';
@@ -36,7 +36,7 @@ export function DriveTable({ drives, showHost = true }) {
   return (
     <div class="table-wrap">
       <table class="rows">
-        <thead><tr><th>Drive</th>{showHost && <th>Host</th>}<th>Health</th><th class="right">Temp</th><th class="right">Powered On</th><th class="right">Size</th><th class="hide-sm">Last Self-Test</th><th class="hide-sm">Warranty</th></tr></thead>
+        <thead><tr><th>Drive</th>{showHost && <th>Host</th>}<th>Health</th><th class="right">Temperature</th><th class="right">Power-On Time</th><th class="right">Size</th><th class="hide-sm">Last Self-Test</th><th class="hide-sm">Warranty</th></tr></thead>
         <tbody>
           {drives.map((d) => (
             <tr class="link" key={d.id} tabIndex={0} onClick={() => go(d)} onKeyDown={(e) => e.key === 'Enter' && go(d)}>
@@ -82,7 +82,7 @@ export function Overview() {
     && (!s || [d.label, d.model, d.serial, d.device, d.host_name, d.location].some((x) => String(x || '').toLowerCase().includes(s))));
   const types = ['hdd', 'ssd', 'nvme'].filter((t) => o.drives.some((d) => d.type === t));
   const refresh = async () => {
-    try { for (const h of o.hosts.filter((x) => !x.disabled)) await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Asked every host for fresh readings', 'positive'); }
+    try { for (const h of o.hosts.filter((x) => !x.disabled)) await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Reading all hosts now', 'positive'); }
     catch (e) { toast(e.message, 'negative'); }
   };
 
@@ -133,7 +133,7 @@ export function Overview() {
       <div class="panel">
         {!o.drives.length ? (
           <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a> : null}>
-            {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'This server hasn’t found any drives yet. Add an agent on each machine with drives (one command to copy and paste), or give this server access to its drives.'}
+            {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'No drives yet. Add Agent to connect your first host, or give this server access to its own drives.'}
           </Empty>
         ) : list.length ? <DriveTable drives={list} /> : <Empty icon="search" title="No Matches">No drives match this search.</Empty>}
       </div>
@@ -159,7 +159,7 @@ export function Overview() {
 
       {o.recent.length > 0 && (
         <>
-          <div class="section-row"><h2>Recent Alerts</h2><a class="btn small" href="#/alerts">See All</a></div>
+          <div class="section-row"><h2>Recent Notifications</h2><a class="btn small" href="#/alerts">See All</a></div>
           <div class="panel">{o.recent.map((e) => <EventRow key={e.id} e={e} />)}</div>
         </>
       )}

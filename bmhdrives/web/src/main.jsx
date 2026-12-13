@@ -12,6 +12,7 @@ import { Drive } from './pages/drive.jsx';
 import { Hosts, Host } from './pages/hosts.jsx';
 import { Schedules } from './pages/schedules.jsx';
 import { Alerts } from './pages/alerts.jsx';
+import { About, SUPPORT_URL } from './pages/about.jsx';
 import { Settings } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
@@ -50,7 +51,7 @@ function Login({ setup, needCode, onDone }) {
         <Mark size={44} />
         <h1>{setup ? 'Set Up BmhDrives' : 'BmhDrives'}</h1>
         {setup && <p>Create the administrator account.</p>}
-        {setup && needCode && <Field label="Setup Code" help="8 digits, printed in the BmhDrives log when it started (docker logs bmhdrives)">{(id) => <input id={id} class="input" inputMode="numeric" autoComplete="one-time-code" value={f.code} onInput={set('code')} />}</Field>}
+        {setup && needCode && <Field label="Setup Code" help="8 digits, in the BmhDrives log (docker logs bmhdrives)">{(id) => <input id={id} class="input" inputMode="numeric" autoComplete="one-time-code" value={f.code} onInput={set('code')} />}</Field>}
         <Field label="Username">{(id) => <input id={id} class="input" autoFocus autoComplete="username" autoCapitalize="none" value={f.username} onInput={set('username')} />}</Field>
         {setup && <Field label="Your Name">{(id) => <input id={id} class="input" autoComplete="name" value={f.name} onInput={set('name')} />}</Field>}
         <Field label="Password" help={setup ? 'At least 8 characters' : undefined}>{(id) => <input id={id} class="input" type="password" autoComplete={setup ? 'new-password' : 'current-password'} value={f.password} onInput={set('password')} />}</Field>
@@ -103,6 +104,7 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
           {admin && <a role="menuitem" href="#/settings" onClick={close}><Icon name="cog" />Settings</a>}
           {admin && <a role="menuitem" href="#/users" onClick={close}><Icon name="users" />Users</a>}
           {admin && <a role="menuitem" href="#/activity" onClick={close}><Icon name="activity" />Activity</a>}
+          <a role="menuitem" href="#/about" onClick={close}><Icon name="drive" />About And Drive Care</a>
           <button role="menuitemcheckbox" aria-checked={dark} class="switch" onClick={flip}>
             <span><Icon name={dark ? 'moon' : 'sun'} />Dark Mode</span><span class="toggle" aria-checked={dark} aria-hidden="true" />
           </button>
@@ -119,7 +121,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention }) {
   const [menu, setMenu] = useState(false);
   useEffect(() => { const on = () => setScrolled(scrollY > 4); addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []);
   useEffect(() => setMenu(false), [route.join('/')]);
-  const nav = [['', 'Drives', attention], ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Alerts'], ['agents', 'Agents']];
+  const nav = [['', 'Drives', attention], ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
   const current = route[0] === 'd' ? '' : route[0] === 'h' ? 'hosts' : route[0] || '';
   const saveTheme = (theme) => { setUser({ ...user, theme }); api('api/me', { method: 'PUT', body: { theme } }).catch(() => {}); };
   return (
@@ -138,7 +140,11 @@ function Shell({ user, setUser, route, onSignOut, children, attention }) {
       </header>
       <main class="page col">{children}</main>
       <footer class="foot col">
-        <span class="faint">BmhDrives {__VERSION__} · by Bmh Smart Systems</span>
+        <span class="foot-links">
+          <span class="faint">BmhDrives {__VERSION__} · by Bmh Smart Systems</span>
+          <a href="#/about">About And Drive Care</a>
+          {SUPPORT_URL && <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={14} />Buy Me A Coffee</a>}
+        </span>
         <ThemeSwitch onTheme={saveTheme} />
       </footer>
     </>
@@ -187,7 +193,7 @@ function App() {
   }, [user?.id, user?.must_change]);
 
   if (!status) return null;
-  if (!user && status.offline) return <div class="login"><form><Mark size={44} /><h1>BmhDrives</h1><p>Couldn’t reach the BmhDrives server. Check that it’s running, then reload.</p><button type="button" class="btn primary" onClick={() => location.reload()}>Reload</button></form></div>;
+  if (!user && status.offline) return <div class="login"><form><Mark size={44} /><h1>BmhDrives</h1><p>Can’t reach the BmhDrives server. Start it, then reload this page.</p><button type="button" class="btn primary" onClick={() => location.reload()}>Reload Page</button></form></div>;
   if (!user) return <><Login setup={status.setup_needed} needCode={status.setup_code} onDone={(u) => { setStatus({ ...status, setup_needed: false }); signedIn(u); }} /><Toasts /></>;
 
   const signOut = async () => { await api('api/auth/logout', { method: 'POST' }).catch(() => {}); session.set(null); setUser(null); location.hash = '#/'; };
@@ -204,12 +210,13 @@ function App() {
   else if (a === 'agents') page = <AgentList />;
   else if (a === 'h' && b) page = <Host id={b} key={b} />;
   else if (a === 'schedules') page = <Schedules />;
-  else if (a === 'alerts') page = <Alerts />;
+  else if (a === 'alerts' || a === 'notifications') page = <Alerts />;
+  else if (a === 'about') page = <About />;
   else if (a === 'settings' && can('admin')) page = <Settings />;
   else if (a === 'users' && can('admin')) page = <Users />;
   else if (a === 'activity' && can('admin')) page = <Activity />;
   else if (a === 'account') page = <Account />;
-  else page = <div class="empty"><strong>Page Not Found</strong><span>This page doesn’t exist.</span><a class="btn" href="#/">Go To Drives</a></div>;
+  else page = <div class="empty"><strong>Page Not Found</strong><span>Check the link, or go back to your drives.</span><a class="btn" href="#/">Go To Drives</a></div>;
 
   return (
     <AppCtx.Provider value={ctx}>

@@ -7,6 +7,8 @@ import { logger } from './log.js';
 
 const log = logger('drives');
 const DAY = 86400000;
+// The second line of a notification: what to do.
+const NEXT_STEP = { unhealthy: 'Back up its data and replace the drive.', replace_soon: 'Plan a replacement and keep backups current.' };
 const KIND_LABEL = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline', other: '' };
 
 export function publicDrive(d, host) {
@@ -100,7 +102,7 @@ export async function ingestReport(host, report) {
       await emit(worse ? 'grade_worse' : 'grade_better', {
         level, drive: fresh, host,
         title: worse ? `${driveName(fresh)} on ${host.name}: ${GRADE_LABEL[r.grade]}` : `${driveName(fresh)} on ${host.name} is ${GRADE_LABEL[r.grade]} again`,
-        message: r.reasons.filter((x) => x.level !== 'healthy').map((x) => x.text).join('\n') || 'No problems found.',
+        message: [r.reasons.filter((x) => x.level !== 'healthy').map((x) => x.text).join('; ') || 'No problems found.', worse ? NEXT_STEP[r.grade] : ''].filter(Boolean).join('\n'),
       });
     }
     if (await followTests({ ...fresh, power_on_hours: m.power_on_hours }, host, r.tests, isNew)) anyRunning = true;
@@ -112,7 +114,7 @@ export async function ingestReport(host, report) {
     for (const d of gone) {
       if (seen.has(d.id)) continue;
       await db.run('UPDATE drives SET missing = 1, test_running = 0 WHERE id = ?', [d.id]);
-      await emit('drive_missing', { level: 'warning', drive: d, host, title: `${driveName(d)} is missing from ${host.name}`, message: 'It wasn’t in the last report. It may have been removed, failed or renamed.' });
+      await emit('drive_missing', { level: 'warning', drive: d, host, title: `${driveName(d)} is missing from ${host.name}`, message: 'Not in the last report: removed, failed or renamed.\nCheck the drive and its cable.' });
     }
   }
   bus.emit('changed', { kinds: ['drives'], host: host.id });
@@ -147,9 +149,9 @@ async function followTests(d, host, tests, isNew) {
     await db.run('UPDATE tests SET status = ?, finished_at = ?, message = ?, hours = COALESCE(?, hours), lba = ? WHERE id = ?',
       [status, now, done?.text || 'The drive stopped the test without logging a result.', done?.hours ?? null, done?.lba ?? null, t.id]);
     const label = `${KIND_LABEL[t.kind] || ''} self-test`.trim();
-    if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed on ${driveName(d)} (${host.name})`, message: `${done?.text || ''}${done?.lba != null ? ` First error at LBA ${done.lba}.` : ''}`.trim() });
+    if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed on ${driveName(d)} (${host.name})`, message: [`${done?.text || ''}${done?.lba != null ? ` First error at LBA ${done.lba}.` : ''}`.trim(), NEXT_STEP.unhealthy].filter(Boolean).join('\n') });
     else if (status === 'passed') await emit('test_passed', { level: 'positive', drive: d, host, title: `${label} passed on ${driveName(d)} (${host.name})` });
-    else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} on ${driveName(d)} (${host.name}) was stopped`, message: done?.text || '' });
+    else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} stopped on ${driveName(d)} (${host.name})`, message: [done?.text, 'Run it again when the drive is idle.'].filter(Boolean).join('\n') });
   }
   // The drive's own log: record entries we haven't seen (all of them the first time we see the drive).
   const known = await db.all('SELECT kind, hours FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
@@ -211,7 +213,7 @@ export async function warrantyCheck() {
     if (!end || end < today || end > until) continue;
     const already = await db.get("SELECT id FROM events WHERE kind = 'warranty' AND drive_id = ? AND message LIKE ?", [d.id, `%${end}%`]);
     if (already) continue;
-    await emit('warranty', { level: 'warning', drive: d, title: `Warranty for ${driveName(d)} (${d.host_name}) ends soon`, message: `The warranty ends on ${end}.${d.serial ? ` Serial ${d.serial}.` : ''}${d.seller ? ` Bought from ${d.seller}.` : ''}` });
+    await emit('warranty', { level: 'warning', drive: d, title: `Warranty for ${driveName(d)} (${d.host_name}) ends soon`, message: `Ends on ${end}.${d.serial ? ` Serial ${d.serial}.` : ''}${d.seller ? ` Bought from ${d.seller}.` : ''}\nFile any claim before then.` });
   }
 }
 

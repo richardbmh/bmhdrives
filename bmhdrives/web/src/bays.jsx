@@ -101,7 +101,7 @@ export function Chassis({ layout, drives, size = 'full', onPick, picked, title }
 export function BayLegend() {
   return (
     <div class="bay-legend" aria-hidden="true">
-      {[['healthy', 'Healthy'], ['replace_soon', 'Replace Soon'], ['unhealthy', 'Unhealthy or missing'], ['testing', 'Self-test running'], ['vacant', 'Empty']].map(([t, l]) => <span key={t}><i class={`led ${t}`} />{l}</span>)}
+      {[['healthy', 'Healthy'], ['replace_soon', 'Replace Soon'], ['unhealthy', 'Unhealthy Or Missing'], ['testing', 'Self-Test Running'], ['vacant', 'Empty Bay']].map(([t, l]) => <span key={t}><i class={`led ${t}`} />{l}</span>)}
     </div>
   );
 }
@@ -159,11 +159,11 @@ export function EditBays({ host, drives, onClose, onSaved }) {
       <button class="btn primary" onClick={() => save(l)}>Save Bays</button>
     </>}>
       <div class="form-grid">
-        <Field label="Machine">{(id) => <Select id={id} value={l.preset || 'custom'} onChange={usePreset} options={PRESETS.map((p) => ({ value: p.id, label: p.label }))} />}</Field>
+        <Field label="Model">{(id) => <Select id={id} value={l.preset || 'custom'} onChange={usePreset} options={PRESETS.map((p) => ({ value: p.id, label: p.label }))} />}</Field>
         <Field label="Model" help="Shown above the bays">{(id) => <Text id={id} value={l.model} onInput={(v) => setL({ ...l, model: v })} placeholder="Synology DS920+" />}</Field>
         <Field label="Drive Bays">{(id) => <Num id={id} value={l.bays.count} onInput={(v) => setBays('count')(Math.max(0, Math.min(60, Number(v) || 0)))} />}</Field>
         <Field label="Bays Per Row">{(id) => <Num id={id} value={l.bays.cols} onInput={(v) => setBays('cols')(Math.max(1, Math.min(24, Number(v) || 1)))} />}</Field>
-        <Field label="M.2 Slots" help="NVMe drives inside the machine">{(id) => <Num id={id} value={l.m2.count} onInput={(v) => setL({ ...l, preset: 'custom', m2: { count: Math.max(0, Math.min(8, Number(v) || 0)) } })} />}</Field>
+        <Field label="M.2 Slots" help="NVMe drives inside the host">{(id) => <Num id={id} value={l.m2.count} onInput={(v) => setL({ ...l, preset: 'custom', m2: { count: Math.max(0, Math.min(8, Number(v) || 0)) } })} />}</Field>
         <Field label="First Bay Is">{(id) => <Select id={id} value={String(l.bays.start)} onChange={(v) => setBays('start')(Number(v))} options={[{ value: '1', label: 'Bay 1' }, { value: '0', label: 'Bay 0' }]} />}</Field>
       </div>
       <div class="toolbar">
@@ -215,7 +215,7 @@ export function HostBays({ host, drives, onChange }) {
       ) : (
         <div class="panel empty-bays">
           <span class="drive-ico"><Icon name="bays" size={18} /></span>
-          <div><strong>See the drives where they really are</strong><p class="muted">Draw this machine’s bays and M.2 slots and put each drive in its place. Each bay lights up with its drive’s health, so a failing drive is easy to find in the real machine. Optional.</p></div>
+          <div><strong>See the drives where they really are</strong><p class="muted">Draw this host’s bays and M.2 slots and put each drive in its place. Each bay lights up with its drive’s health, so a failing drive is easy to find in the real machine. Optional.</p></div>
         </div>
       )}
       {edit && <EditBays host={host} drives={drives} onClose={() => setEdit(false)} onSaved={onChange} />}

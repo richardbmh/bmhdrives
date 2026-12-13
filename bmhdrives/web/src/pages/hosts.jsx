@@ -14,7 +14,7 @@ function HostStatus({ h }) {
   if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
   if (!h.last_seen) return <Pill tone="warning" icon="clock">Waiting For Agent</Pill>;
   if (h.offline) return <Pill tone="negative" icon="alert">Not Reporting</Pill>;
-  if (h.error) return <Pill tone="warning" icon="alert">Problem</Pill>;
+  if (h.error) return <Pill tone="warning" icon="alert">Read Error</Pill>;
   return <Pill tone="positive" icon="check">Reporting</Pill>;
 }
 
@@ -26,11 +26,11 @@ export function Hosts() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Hosts</h1><p>This server reads its own drives. Other machines run the BmhDrives agent and report here.</p></div>
+        <div><h1>Hosts</h1><p>This server reads its own drives. Other hosts report through the agent.</p></div>
         {can('admin') && <div class="actions"><a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a></div>}
       </div>
       <div class="panel">
-        {q.data && !hosts.length ? <Empty icon="server" title="No Hosts">Add an agent to start.</Empty> : (
+        {q.data && !hosts.length ? <Empty icon="server" title="No Hosts Yet">Add Agent to connect your first host.</Empty> : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Host</th><th>Status</th><th class="right">Drives</th><th>Health</th><th class="hide-sm">Last Report</th><th class="hide-sm">Agent</th></tr></thead>
@@ -64,7 +64,7 @@ export function Host({ id }) {
   const sys = h.system || {};
   const st = h.storage || {};
   const live = drives.filter((d) => !d.archived);
-  const refresh = async () => { try { await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Asked for fresh readings'); } catch (e) { toast(e.message, 'negative'); } };
+  const refresh = async () => { try { await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Reading this host now'); } catch (e) { toast(e.message, 'negative'); } };
   return (
     <>
       <a class="back" href="#/hosts"><Icon name="back" size={16} />Hosts</a>
@@ -136,11 +136,11 @@ function HostSettings({ h, onChange }) {
   };
   const toggle = async () => { try { await api(`api/hosts/${h.id}`, { method: 'PUT', body: { disabled: !h.disabled } }); onChange(); } catch (e) { toast(e.message, 'negative'); } };
   const newKey = async () => {
-    if (!confirmAsk('Make a new agent key? The current key stops working at once; update the agent with the new one.')) return;
+    if (!confirmAsk('Replace the Agent Key? The current one stops working at once. Reinstall the agent with the new key.')) return;
     try { setKey((await api(`api/hosts/${h.id}/key`, { method: 'POST' })).key); } catch (e) { toast(e.message, 'negative'); }
   };
   const del = async () => {
-    if (!confirmAsk(`Delete ${h.name}, its drives and all their history? This can’t be undone. Remove the agent from the machine too.`)) return;
+    if (!confirmAsk(`Delete ${h.name}, its drives and all their history? This can’t be undone. Remove the agent from the host too.`)) return;
     try { await api(`api/hosts/${h.id}`, { method: 'DELETE' }); toast('Host deleted'); location.hash = '#/hosts'; } catch (e) { toast(e.message, 'negative'); }
   };
   return (
@@ -150,7 +150,7 @@ function HostSettings({ h, onChange }) {
           <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} />}</Field>
           <Field label="Read Every" help={`Empty uses the default from Settings (${h.interval} min)`}>{(id) => <Num id={id} value={f.interval_min} onInput={set('interval_min')} unit="min" placeholder={String(h.interval)} />}</Field>
         </div>
-        <SwitchRow title="Leave Sleeping Drives Asleep" desc="Better for hard drives: each wake-up is wear. A sleeping drive is skipped and read the next time it’s awake." checked={f.standby ?? h.standby_default ?? true} onChange={set('standby')} />
+        <SwitchRow title="Leave Sleeping Drives Asleep" desc="Skips a sleeping drive and reads it when it next wakes. Saves wear." checked={f.standby ?? h.standby_default ?? true} onChange={set('standby')} />
         {(f.standby ?? h.standby_default ?? true) && (
           <div class="form-grid">
             <Field label="Look For New Drives Every" help={`Empty uses Settings (${h.reading_default?.scan_hours ?? 6} hours)`}>{(id) => <Num id={id} value={f.scan_hours} onInput={set('scan_hours')} unit="hours" placeholder={String(h.reading_default?.scan_hours ?? 6)} />}</Field>
@@ -163,9 +163,9 @@ function HostSettings({ h, onChange }) {
         <button class="btn primary" style={{ justifySelf: 'start' }} onClick={save}>Save Settings</button>
       </Section>
       <Section title={h.local ? 'This Server' : 'Agent'} desc={h.local ? 'Turn off if this server can’t or shouldn’t read its own drives.' : `Key starts ${h.key_prefix}…`}>
-        {key && <><div class="notice warning">Copy the new key now. It’s shown only once.</div><div class="toolbar"><span class="secret" style={{ flex: 1 }}>{key}</span><Copy text={key} /></div></>}
+        {key && <><div class="notice warning">Copy the new Agent Key now. It’s shown only once.</div><div class="toolbar"><span class="secret" style={{ flex: 1 }}>{key}</span><Copy text={key} /></div></>}
         <div class="toolbar">
-          {!h.local && <button class="btn" onClick={newKey}><Icon name="key" size={16} />New Agent Key</button>}
+          {!h.local && <button class="btn" onClick={newKey}><Icon name="key" size={16} />Replace Agent Key</button>}
           <button class="btn" onClick={toggle}>{h.disabled ? 'Turn On' : 'Turn Off'}</button>
           {!h.local && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete Host</button>}
         </div>

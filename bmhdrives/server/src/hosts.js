@@ -204,11 +204,11 @@ export async function commandResult(host, id, { ok, message }) {
     else if (!ok) {
       await db.run("UPDATE tests SET status = 'error', finished_at = ?, message = ? WHERE id = ? AND status = 'queued'", [Date.now(), String(message || 'The drive refused the self-test.').slice(0, 500), c.test_id]);
       const d = await db.get('SELECT * FROM drives WHERE id = ?', [c.drive_id]);
-      if (d) await emit('test_failed', { level: 'warning', drive: d, host, title: `Couldn’t start a self-test on ${driveName(d)} (${host.name})`, message: String(message || '') });
+      if (d) await emit('test_failed', { level: 'warning', drive: d, host, title: `Self-test didn’t start on ${driveName(d)} (${host.name})`, message: [String(message || ''), 'Check that the host is reporting, then try again.'].filter(Boolean).join('\n') });
     }
   }
   if (c.action === 'update') {
-    await emit('agent_update', { level: ok ? 'positive' : 'warning', host, title: ok ? `Agent on ${host.name}: ${message}` : `Updating the agent on ${host.name} failed`, message: ok ? '' : String(message || '') });
+    await emit('agent_update', { level: ok ? 'positive' : 'warning', host, title: ok ? `Agent on ${host.name}: ${message}` : `Agent update failed on ${host.name}`, message: ok ? '' : [String(message || ''), 'Reinstall it with the command on Agents → Add Agent.'].filter(Boolean).join('\n') });
     bus.emit('changed', { kinds: ['drives'], host: host.id });
   }
   bus.emit('changed', { kinds: ['tests'], host: host.id });
@@ -336,7 +336,7 @@ export async function offlineCheck() {
     const limit = (p.offlineAfterMin || interval * 3 + 5) * 60000;
     if (Date.now() - h.last_seen < limit) continue;
     await db.run('UPDATE hosts SET offline = 1 WHERE id = ?', [h.id]);
-    await emit('host_offline', { level: 'warning', host: h, title: `${h.name} stopped reporting`, message: `Nothing heard since ${new Date(h.last_seen).toLocaleString()}. Check that the machine and its BmhDrives agent are running.` });
+    await emit('host_offline', { level: 'warning', host: h, title: `${h.name} stopped reporting`, message: `No report since ${new Date(h.last_seen).toLocaleString()}.\nCheck that the host and its agent are running.` });
   }
 }
 

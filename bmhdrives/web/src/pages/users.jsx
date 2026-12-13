@@ -5,9 +5,9 @@ import { Icon } from '../icons.jsx';
 import { useApp, useLoad, Field, Text, Select, Modal, Pill, toast, ago, confirmAsk, Avatar, SwitchRow, title } from '../ui.jsx';
 
 const ROLE_INFO = {
-  viewer: 'Can see every drive, host, test and alert',
-  operator: 'Can also run self-tests, edit drive details and warranty, and manage schedules',
-  admin: 'Full access, including hosts, alerts, settings and users',
+  viewer: 'Views drives, hosts, self-tests and notifications',
+  operator: 'Viewer, plus runs self-tests, edits drive details and edits schedules',
+  admin: 'Operator, plus hosts, agents, notifications, settings and users',
 };
 const ROLE_TONE = { admin: 'violet', operator: 'info', viewer: '' };
 
@@ -69,7 +69,7 @@ function UserModal({ user, me, onClose, onSaved }) {
   };
   return (
     <Modal title={user ? user.name : 'Add User'} onClose={onClose} foot={<>
-      {user && user.id !== me.id && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete</button>}
+      {user && user.id !== me.id && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete User</button>}
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
       <button class="btn" onClick={onClose}>Cancel</button>
       <button class="btn primary" disabled={busy || !f.username || (!user && f.password.length < 8)} onClick={save}>{user ? 'Save Changes' : 'Add User'}</button>
@@ -77,13 +77,13 @@ function UserModal({ user, me, onClose, onSaved }) {
       <div class="form-grid">
         <Field label="Username">{(id) => <Text id={id} value={f.username} onInput={set('username')} disabled={Boolean(user)} autoCapitalize="none" />}</Field>
         <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} />}</Field>
-        <Field label="Work Email (Optional)" class="full">{(id) => <Text id={id} type="email" value={f.email} onInput={set('email')} />}</Field>
+        <Field label="Email (Optional)" class="full">{(id) => <Text id={id} type="email" value={f.email} onInput={set('email')} />}</Field>
         <Field label="Role" class="full" help={ROLE_INFO[f.role]}>{(id) => <Select id={id} value={f.role} onChange={set('role')} options={['viewer', 'operator', 'admin']} />}</Field>
         <Field label={user ? 'New Password' : 'Temporary Password'} class="full" help={user ? 'Leave blank to keep the current password' : 'At least 8 characters. They change it when they first sign in.'}>
           {(id) => <Text id={id} type="password" autoComplete="new-password" value={f.password} onInput={set('password')} />}
         </Field>
       </div>
-      {user && user.id !== me.id && <SwitchRow title="Disabled" desc="This user can’t sign in" checked={f.disabled} onChange={set('disabled')} />}
+      {user && user.id !== me.id && <SwitchRow title="Block Sign-In" desc="On: this user can’t sign in" checked={f.disabled} onChange={set('disabled')} />}
     </Modal>
   );
 }

@@ -48,7 +48,7 @@ export function Account() {
       {user.must_change && <div class="notice warning" style={{ marginBottom: 16 }}>Choose a new password to continue.</div>}
       <Section title="Profile">
         <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={(x) => setF({ ...f, name: x })} />}</Field>
-        <Field label="Work Email (Optional)">{(id) => <Text id={id} type="email" value={f.email} onInput={(x) => setF({ ...f, email: x })} />}</Field>
+        <Field label="Email (Optional)">{(id) => <Text id={id} type="email" value={f.email} onInput={(x) => setF({ ...f, email: x })} />}</Field>
         <button class="btn primary" style={{ justifySelf: 'start' }} onClick={saveProfile}>Save Profile</button>
       </Section>
       <Section title="Appearance">

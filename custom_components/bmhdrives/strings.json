@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to BmhDrives",
-        "description": "Enter BmhDrives' address and an API key. Create the key in BmhDrives under Settings → API Keys, with Read And Run Tests access.",
+        "description": "Enter the BmhDrives address and an API key. Create the key in BmhDrives under Settings → API Keys, with View And Run Self-Tests access.",
         "data": {
           "url": "Address",
           "api_key": "API key",
@@ -20,13 +20,13 @@
       },
       "reauth_confirm": {
         "title": "New API key for BmhDrives",
-        "description": "BmhDrives refused the API key. Create a new one in BmhDrives under Settings → API Keys, with Read And Run Tests access.",
+        "description": "BmhDrives refused the API key. Create a new one in BmhDrives under Settings → API Keys, with View And Run Self-Tests access.",
         "data": { "api_key": "API key" }
       }
     },
     "error": {
-      "cannot_connect": "Couldn't reach BmhDrives at this address.",
-      "invalid_auth": "BmhDrives refused this API key."
+      "cannot_connect": "Can't reach BmhDrives at this address. Check the address and that BmhDrives is running.",
+      "invalid_auth": "BmhDrives refused this API key. Create a new one under Settings → API Keys."
     },
     "abort": {
       "already_configured": "BmhDrives is already set up.",
@@ -40,7 +40,7 @@
         "state": { "healthy": "Healthy", "replace_soon": "Replace Soon", "unhealthy": "Unhealthy" }
       },
       "temperature": { "name": "Temperature" },
-      "power_on": { "name": "Powered on" },
+      "power_on": { "name": "Power-on time" },
       "life_used": { "name": "Life used" },
       "data_written": { "name": "Data written" },
       "last_test": {
@@ -49,13 +49,13 @@
       },
       "last_test_time": { "name": "Last self-test finished" },
       "test_progress": { "name": "Self-test progress" },
-      "host_drives": { "name": "Drives" },
-      "drives_total": { "name": "Drives" },
+      "host_drives": { "name": "Drives on host" },
+      "drives_total": { "name": "Total drives" },
       "drives_attention": { "name": "Drives needing attention" }
     },
     "binary_sensor": {
-      "problem": { "name": "Problem" },
-      "reporting": { "name": "Reporting" }
+      "problem": { "name": "Needs attention" },
+      "reporting": { "name": "Agent connection" }
     },
     "button": {
       "short_test": { "name": "Run short self-test" },

@@ -19,7 +19,7 @@ function targetText(t, hosts) {
   if (t.all) return 'All drives';
   const parts = [];
   if (t.hosts?.length) parts.push(t.hosts.map((id) => hosts.find((h) => h.id === id)?.name || 'Removed host').join(', '));
-  if (t.types?.length) parts.push(t.types.map((x) => ({ hdd: 'all HDDs', ssd: 'all SSDs', nvme: 'all NVMe' }[x])).join(', '));
+  if (t.types?.length) parts.push(t.types.map((x) => ({ hdd: 'all hard drives', ssd: 'all SSDs', nvme: 'all NVMe drives' }[x])).join(', '));
   if (t.drives?.length) parts.push(`${t.drives.length} chosen drive${t.drives.length === 1 ? '' : 's'}`);
   return parts.join(' + ');
 }
@@ -41,13 +41,13 @@ export function Schedules() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Schedules</h1><p>Regular self-tests catch failing drives early. Each schedule is also a switch in Home Assistant.</p></div>
+        <div><h1>Schedules</h1><p>Regular self-tests catch failing drives early. Each schedule is also a Home Assistant switch.</p></div>
         {can('operator') && <div class="actions"><button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Schedule</button></div>}
       </div>
       <div class="panel">
         {!schedules.length ? (
-          <Empty icon="calendar" title="No Schedules" action={can('operator') ? <button class="btn primary small" onClick={() => addStarter(q.reload)}><Icon name="plus" size={16} />Add The Usual Two</button> : null}>
-            A short test every week and a long test every month suits most drives.
+          <Empty icon="calendar" title="No Schedules Yet" action={can('operator') ? <button class="btn primary small" onClick={() => addStarter(q.reload)}><Icon name="plus" size={16} />Add Recommended Schedules</button> : null}>
+            A weekly short self-test and a monthly long self-test suit most drives.
           </Empty>
         ) : (
           <div class="table-wrap">
@@ -78,9 +78,9 @@ export function Schedules() {
 
 async function addStarter(done) {
   try {
-    await api('api/schedules', { method: 'POST', body: { name: 'Weekly Short Test', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', targets: { all: true } } });
-    await api('api/schedules', { method: 'POST', body: { name: 'Monthly Long Test', kind: 'long', frequency: 'monthly', weekday: 6, time: '01:00', targets: { all: true } } });
-    toast('Added a weekly short test and a monthly long test', 'positive');
+    await api('api/schedules', { method: 'POST', body: { name: 'Weekly Short Self-Test', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', targets: { all: true } } });
+    await api('api/schedules', { method: 'POST', body: { name: 'Monthly Long Self-Test', kind: 'long', frequency: 'monthly', weekday: 6, time: '01:00', targets: { all: true } } });
+    toast('Recommended schedules added', 'positive');
   } catch (e) { toast(e.message, 'negative'); }
   done();
 }
@@ -100,21 +100,21 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
     try { await api(s ? `api/schedules/${s.id}` : 'api/schedules', { method: s ? 'PUT' : 'POST', body }); toast('Schedule saved', 'positive'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   const del = async () => {
-    if (!confirmAsk(`Delete “${s.name}”? Tests it already started keep running.`)) return;
+    if (!confirmAsk(`Delete “${s.name}”? Self-tests it already started keep running.`)) return;
     try { await api(`api/schedules/${s.id}`, { method: 'DELETE' }); toast('Schedule deleted'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   return (
     <Modal title={s ? 'Edit Schedule' : 'Add Schedule'} onClose={onClose} foot={<>
-      {s && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete</button>}
+      {s && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete Schedule</button>}
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
       <button class="btn" onClick={onClose}>Cancel</button><button class="btn primary" onClick={save}>{s ? 'Save Changes' : 'Add Schedule'}</button>
     </>}>
-      <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} placeholder={`${f.kind === 'long' ? 'Long' : 'Short'} test, ${f.frequency}`} />}</Field>
-      <div class="field"><span class="label">Test</span><Seg value={f.kind} onChange={set('kind')} label="Test" options={[{ value: 'short', label: 'Short (about 2 min)' }, { value: 'long', label: 'Long (hours)' }]} /></div>
+      <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} placeholder={`${f.kind === 'long' ? 'Long' : 'Short'} self-test, ${f.frequency}`} />}</Field>
+      <div class="field"><span class="label">Self-Test</span><Seg value={f.kind} onChange={set('kind')} label="Self-Test" options={[{ value: 'short', label: 'Short (about 2 minutes)' }, { value: 'long', label: 'Long (several hours)' }]} /></div>
       <div class="field"><span class="label">How Often</span><Seg value={f.frequency} onChange={set('frequency')} label="How Often" options={[{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }]} /></div>
-      {f.kind === 'long' && f.frequency !== 'monthly' && <div class="notice warning">A long test reads the whole drive for hours. Once a month is plenty; more often adds wear and heat for little gain.</div>}
+      {f.kind === 'long' && f.frequency !== 'monthly' && <div class="notice warning">A long self-test reads the whole drive for hours. Monthly is enough; more often adds wear and heat.</div>}
       <div class="form-grid">
-        {f.frequency === 'monthly' && <Field label="Day Of The Month">{(id) => <Select id={id} value={f.monthMode} onChange={set('monthMode')} options={[{ value: 'first', label: 'First weekday of the month' }, { value: 'date', label: 'A date' }]} />}</Field>}
+        {f.frequency === 'monthly' && <Field label="Day Of The Month">{(id) => <Select id={id} value={f.monthMode} onChange={set('monthMode')} options={[{ value: 'first', label: 'First chosen weekday' }, { value: 'date', label: 'A date' }]} />}</Field>}
         {f.frequency === 'monthly' && f.monthMode === 'date' && <Field label="Date">{(id) => <Select id={id} value={String(f.monthday ?? 1)} onChange={set('monthday')} options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: ord(i + 1) }))} />}</Field>}
         {(f.frequency === 'weekly' || (f.frequency === 'monthly' && f.monthMode === 'first')) && <Field label={f.frequency === 'weekly' ? 'Day' : 'Weekday'}>{(id) => <Select id={id} value={String(f.weekday ?? 0)} onChange={set('weekday')} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />}</Field>}
         <Field label="Time" help="This server’s local time">{(id) => <input id={id} class="input" type="time" value={f.time} onInput={(e) => set('time')(e.currentTarget.value)} />}</Field>
@@ -124,11 +124,11 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
       </div>
       {!t.all && (
         <div class="grid two">
-          <div class="check-list"><strong>Hosts And Kinds</strong>
-            {hosts.map((h) => <label key={h.id}><input type="checkbox" checked={t.hosts?.includes(h.id)} onChange={() => pick('hosts', h.id)} />Everything on {h.name}</label>)}
+          <div class="check-list"><strong>Hosts And Drive Types</strong>
+            {hosts.map((h) => <label key={h.id}><input type="checkbox" checked={t.hosts?.includes(h.id)} onChange={() => pick('hosts', h.id)} />All drives on {h.name}</label>)}
             {['hdd', 'ssd', 'nvme'].map((k) => <label key={k}><input type="checkbox" checked={t.types?.includes(k)} onChange={() => pick('types', k)} />All {{ hdd: 'hard drives', ssd: 'SSDs', nvme: 'NVMe drives' }[k]}</label>)}
           </div>
-          <div class="check-list"><strong>Single Drives</strong>
+          <div class="check-list"><strong>Individual Drives</strong>
             {drives.map((d) => <label key={d.id}><input type="checkbox" checked={t.drives?.includes(d.id)} onChange={() => pick('drives', d.id)} />{d.name} <span class="faint">· {d.host_name}</span></label>)}
           </div>
         </div>

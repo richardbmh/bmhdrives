@@ -56,6 +56,6 @@ export async function enroll(body) {
     created = true;
   }
   h = await db.get('SELECT * FROM hosts WHERE machine_id = ?', [machine]);
-  if (created) await emit('host_new', { level: 'info', host: h, title: `New host: ${h.name}`, message: 'Set up with the BmhDrives agent command.' });
+  if (created) await emit('host_new', { level: 'info', host: h, title: `New host: ${h.name}`, message: 'Added with the Enrollment Token.' });
   return { key, created, host: { id: h.id, name: h.name } };
 }

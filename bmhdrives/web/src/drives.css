@@ -292,3 +292,11 @@ table.rows tr td { transition: background-color .12s; }
 .facts strong .pill { display: inline-flex; width: auto; vertical-align: middle; }
 @media (max-width: 700px) { .agent-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .facts strong .enc, .enc { gap: 7px; }
+
+/* About page and footer links */
+.plain-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.plain-list li { display: flex; gap: 10px; align-items: center; }
+.plain-list li svg { color: var(--positive); flex: none; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.foot-links a { color: var(--muted, inherit); text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
+.foot-links a:hover { color: var(--text, inherit); }

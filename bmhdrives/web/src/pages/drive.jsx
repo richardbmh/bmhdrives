@@ -11,7 +11,7 @@ import { LineChart, SERIES } from '../charts.jsx';
 import { EventRow } from './overview.jsx';
 import { bayOf } from '../bays.jsx';
 
-const TABS = [['overview', 'Overview'], ['attributes', 'Attributes'], ['tests', 'Self-Tests'], ['details', 'Details & Warranty'], ['alerts', 'Alerts'], ['raw', 'Raw Output']];
+const TABS = [['overview', 'Overview'], ['attributes', 'Attributes'], ['tests', 'Self-Tests'], ['details', 'Details & Warranty'], ['alerts', 'Notifications'], ['raw', 'Raw Output']];
 
 export function Drive({ id, tab }) {
   const { can } = useApp();
@@ -50,24 +50,24 @@ export function Drive({ id, tab }) {
 function TestButtons({ d, onDone }) {
   const [busy, setBusy] = useState(false);
   const start = async (kind) => {
-    if (kind === 'long' && d.grade === 'unhealthy' && !confirmAsk('This drive is Unhealthy. A long test reads every part of it for hours, which can push a failing drive further. Back up its data first. Start the long test anyway?')) return;
+    if (kind === 'long' && d.grade === 'unhealthy' && !confirmAsk('This drive is Unhealthy. A long self-test reads all of it for hours and can push a failing drive further. Back up its data first. Start the long self-test anyway?')) return;
     setBusy(true);
     try { await api(`api/drives/${d.id}/test`, { method: 'POST', body: { kind } }); toast(`${kind === 'long' ? 'Long' : 'Short'} self-test started`, 'positive'); onDone(); }
     catch (e) { toast(e.message, 'negative'); } finally { setBusy(false); }
   };
   const stop = async () => {
-    if (!confirmAsk('Stop the self-test on this drive? It doesn’t harm the drive; the test just won’t give a result.')) return;
-    try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Stopping the self-test'); onDone(); } catch (e) { toast(e.message, 'negative'); }
+    if (!confirmAsk('Stop the self-test? It doesn’t harm the drive, but the self-test gives no result.')) return;
+    try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Self-test stopping'); onDone(); } catch (e) { toast(e.message, 'negative'); }
   };
-  const refresh = async () => { try { await api(`api/drives/${d.id}/refresh`, { method: 'POST' }); toast('Reading the drive again'); } catch (e) { toast(e.message, 'negative'); } };
+  const refresh = async () => { try { await api(`api/drives/${d.id}/refresh`, { method: 'POST' }); toast('Reading the drive now'); } catch (e) { toast(e.message, 'negative'); } };
   if (d.missing) return null;
   return (
     <div class="actions">
       <button class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</button>
       {d.test_running
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
-        : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Short Test</button>
-          <button class={`btn${d.grade === 'unhealthy' ? '' : ' primary'}`} disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Long Test</button></>}
+        : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Run Short Self-Test</button>
+          <button class={`btn${d.grade === 'unhealthy' ? '' : ' primary'}`} disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Run Long Self-Test</button></>}
     </div>
   );
 }
@@ -84,13 +84,13 @@ function Overview({ d, host, detail }) {
   const life = m.wear_pct != null ? Math.max(0, 100 - m.wear_pct) : null;
   const tiles = [
     ['Temperature', temp(d.temp, unit), d.temp_max != null ? `Highest seen ${temp(d.temp_max, unit)}` : null],
-    ['Powered On', d.power_on_hours == null ? '—' : age(d.power_on_hours), d.power_on_hours != null ? `${fmt(d.power_on_hours)} hours` : /^APPLE SSD/i.test(d.model || '') ? 'Apple SSDs don’t report it' : null],
+    ['Power-On Time', d.power_on_hours == null ? '—' : age(d.power_on_hours), d.power_on_hours != null ? `${fmt(d.power_on_hours)} hours` : /^APPLE SSD/i.test(d.model || '') ? 'Apple SSDs don’t report it' : null],
     ['Power Cycles', fmt(d.power_cycles)],
     d.bytes_written != null && ['Data Written', bytes(d.bytes_written)],
     d.bytes_read != null && ['Data Read', bytes(d.bytes_read)],
-    life != null && ['Life Left', `${fmt(life)}%`, `${fmt(m.wear_pct)}% of rated writes used`],
-    d.spare_pct != null && ['Spare Blocks Left', `${fmt(d.spare_pct)}%`, 'Reserve the SSD uses to replace worn cells, not free space'],
-    ['SMART Self-Check', d.smart_passed == null ? '—' : d.smart_passed ? 'Passed' : 'Failed'],
+    life != null && ['Life Used', `${fmt(m.wear_pct)}%`, 'Share of its rated writes used'],
+    d.spare_pct != null && ['Spare Blocks Left', `${fmt(d.spare_pct)}%`, 'Reserve for worn cells, not free space'],
+    ['SMART Health Check', d.smart_passed == null ? '—' : d.smart_passed ? 'Passed' : 'Failed'],
   ].filter(Boolean);
   // Trend lines that matter for this kind of drive.
   const trend = d.protocol === 'ATA' ? [['5', 'Reallocated Sectors'], ['197', 'Pending Sectors'], ['198', 'Uncorrectable Sectors'], ['199', 'Cable Errors (CRC)']]
@@ -101,13 +101,13 @@ function Overview({ d, host, detail }) {
   return (
     <>
       {d.test_running && <RunningTest d={d} />}
-      {d.missing && <div class="reason unhealthy reasons"><Icon name="alert" /><span>This drive wasn’t in {host?.name || 'its host'}’s last report. It may have been removed, failed or renamed. Last seen {ago(d.last_seen)}.</span></div>}
-      {d.asleep && <div class="reason info reasons"><Icon name="clock" /><span>The drive was asleep at the last reading, so it was left alone. These are its readings from {ago(d.last_seen)}.</span></div>}
-      {d.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>The last reading failed: {d.error}</span></div>}
+      {d.missing && <div class="reason unhealthy reasons"><Icon name="alert" /><span>Missing from {host?.name || 'its host'}’s last report: removed, failed or renamed. Last seen {ago(d.last_seen)}.</span></div>}
+      {d.asleep && <div class="reason info reasons"><Icon name="clock" /><span>Asleep at the last reading, so left alone. Readings shown are from {ago(d.last_seen)}.</span></div>}
+      {d.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>Last reading failed: {d.error}</span></div>}
       <div class={`reasons${bad.length ? ` grade-${d.grade}` : ''}`}>
-        {bad.length > 0 && <h2 class="reasons-title">{d.grade === 'unhealthy' ? 'Why it’s Unhealthy' : d.grade === 'replace_soon' ? 'Why it should be replaced soon' : 'Worth knowing'}</h2>}
+        {bad.length > 0 && <h2 class="reasons-title">{d.grade === 'unhealthy' ? 'Why It’s Unhealthy' : d.grade === 'replace_soon' ? 'Why It’s Replace Soon' : 'Worth Knowing'}</h2>}
         {bad.length ? bad.map((r, i) => <div class={`reason ${r.level}`} key={i}><Icon name={REASON_ICON[r.level]} /><span>{r.text}</span></div>)
-          : d.grade && <div class="reason healthy"><Icon name="check" /><span>Nothing wrong found. {d.grade_since ? `Healthy since ${dateStr(d.grade_since)}.` : ''}</span></div>}
+          : d.grade && <div class="reason healthy"><Icon name="check" /><span>No problems found. {d.grade_since ? `Healthy since ${dateStr(d.grade_since)}.` : ''}</span></div>}
         {info.map((r, i) => <div class="reason info" key={`i${i}`}><Icon name="alert" /><span>{r.text}</span></div>)}
       </div>
       <div class="facts">
@@ -152,7 +152,7 @@ function Attributes({ d, detail, onChange }) {
   const toggleIgnore = async (a) => {
     const next = a.ignored ? d.ignored.filter((x) => x !== a.id) : [...d.ignored, a.id];
     if (!a.ignored && !confirmAsk(`Ignore “${a.name}” on this drive? It won’t affect the drive’s health until you turn it back on.`)) return;
-    try { await api(`api/drives/${d.id}`, { method: 'PUT', body: { ignored: next } }); toast(a.ignored ? 'Counting it again' : 'Ignored on this drive'); onChange(); } catch (e) { toast(e.message, 'negative'); }
+    try { await api(`api/drives/${d.id}`, { method: 'PUT', body: { ignored: next } }); toast(a.ignored ? 'Attribute counted again' : 'Attribute ignored on this drive'); onChange(); } catch (e) { toast(e.message, 'negative'); }
   };
   const ata = d.protocol === 'ATA';
   return (
@@ -202,18 +202,18 @@ function Tests({ d }) {
   const q = useLoad(() => api(`api/drives/${d.id}/tests`), [d.id], { live: ['tests', 'drives'] });
   const tests = q.data?.tests || [];
   const kind = (t) => ({ short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Other');
-  const src = { manual: 'Started here', schedule: 'Scheduled', drive: 'Found in the drive’s log' };
+  const src = { manual: 'Started in BmhDrives', schedule: 'Scheduled', drive: 'Found in the drive’s log' };
   const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '' };
   return (
     <>
       {d.test_running && <RunningTest d={d} />}
       <div class="panel">
-        <div class="panel-head"><div><h2>Self-Tests</h2><p>A short test takes about 2 minutes; a long test reads the whole surface and can take hours. The drive keeps working meanwhile.</p></div></div>
+        <div class="panel-head"><div><h2>Self-Tests</h2><p>Short: about 2 minutes. Long: reads the whole drive, several hours. The drive stays usable.</p></div></div>
         {d.tests_supported === false && <div class="notice">This drive doesn’t support self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.</div>}
-        {!tests.length ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run a short test to check the drive quickly.</Empty>) : (
+        {!tests.length ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run Short Self-Test to check the drive in about 2 minutes.</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
-              <thead><tr><th>Test</th><th>Result</th><th>When</th><th class="right hide-sm">At Hour</th><th class="hide-sm">Notes</th></tr></thead>
+              <thead><tr><th>Self-Test</th><th>Result</th><th>When</th><th class="right hide-sm">Drive Age (Hours)</th><th class="hide-sm">Notes</th></tr></thead>
               <tbody>
                 {tests.map((t) => (
                   <tr key={t.id}>
@@ -271,7 +271,7 @@ function Details({ d, detail, host, onChange }) {
 
 function ArchiveBtn({ d, onChange }) {
   const run = async () => { try { await api(`api/drives/${d.id}`, { method: 'PUT', body: { archived: !d.archived } }); toast(d.archived ? 'Drive restored' : 'Drive archived'); onChange(); } catch (e) { toast(e.message, 'negative'); } };
-  return <button class="btn" onClick={run}><Icon name="archive" size={16} />{d.archived ? 'Restore' : 'Archive'}</button>;
+  return <button class="btn" onClick={run}><Icon name="archive" size={16} />{d.archived ? 'Restore Drive' : 'Archive Drive'}</button>;
 }
 function DeleteBtn({ d }) {
   const run = async () => {
@@ -307,7 +307,7 @@ function EditDrive({ d, onClose, onSaved }) {
 function DriveAlerts({ d }) {
   const q = useLoad(() => api(`api/events?drive=${d.id}&limit=200`), [d.id], { live: ['events'] });
   const list = q.data?.events || [];
-  return <div class="panel">{list.length ? list.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Alerts">Nothing has happened to this drive yet.</Empty>}</div>;
+  return <div class="panel">{list.length ? list.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Notifications Yet">Notifications about this drive appear here.</Empty>}</div>;
 }
 
 function Raw({ d }) {

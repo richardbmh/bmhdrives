@@ -110,7 +110,7 @@ export function InstallSteps({ system, conn, token }) {
   const step = (n, body) => <li key={n}>{body}</li>;
   if (system === 'linux' || system === 'proxmox') return (
     <ol class="steps">
-      {step(1, <><p>{system === 'proxmox' ? <>On the Proxmox node, open <strong>Shell</strong> (select the node, then Shell) and paste:</> : <>On the machine, as root, paste:</>}</p><CodeBlock code={`${curl} ${url}/agent/install.sh | ${envs} sh`} /></>)}
+      {step(1, <><p>{system === 'proxmox' ? <>On the Proxmox node, open <strong>Shell</strong> (select the node, then Shell) and paste:</> : <>On the host, as root, paste:</>}</p><CodeBlock code={`${curl} ${url}/agent/install.sh | ${envs} sh`} /></>)}
       {step(2, <p class="muted">It installs smartmontools if needed, uses Node.js 22+ or downloads its own copy, and runs as the <code>bmhdrives-agent</code> service. {system === 'proxmox' ? 'Each node in a cluster needs it once. ' : 'Not root? Put sudo before sh. '}Later updates are one click on this page.</p>)}
     </ol>
   );
@@ -131,7 +131,7 @@ export function InstallSteps({ system, conn, token }) {
   }
   if (system === 'docker') return (
     <ol class="steps">
-      {step(1, <><p>On the machine with the drives, paste:</p><CodeBlock code={docker} /></>)}
+      {step(1, <><p>On the host, paste:</p><CodeBlock code={docker} /></>)}
       {step(2, <><p>Or with Docker Compose:</p><CodeBlock code={compose} /></>)}
       {step(3, <p class="muted"><code>--privileged</code> lets it read SMART data; it only reads the drives and runs the self-tests you start. The <code>bmhdrives-agent</code> volume keeps its identity, so recreating the container keeps the same host.</p>)}
     </ol>
@@ -249,7 +249,7 @@ export function AgentList() {
 
       <div class="panel">
         {d && !hosts.length ? (
-          <Empty icon="server" title="No Agents Yet" action={can('admin') && <a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a>}>Install the agent on a machine with drives, and it shows up here.</Empty>
+          <Empty icon="server" title="No Agents Yet" action={can('admin') && <a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a>}>Add Agent to connect your first host.</Empty>
         ) : (
           <div class="table-wrap">
             <table class="rows agents-table">
@@ -354,8 +354,8 @@ export function AddAgent() {
 
   const t = tok.data;
   const rotate = async () => {
-    if (!confirmAsk('Make a new setup token? Commands with the old one stop working. Machines already set up keep working.')) return;
-    try { await api('api/enroll/new', { method: 'POST' }); tok.reload(); toast('New setup token made', 'positive'); } catch (e) { toast(e.message, 'negative'); }
+    if (!confirmAsk('Replace the Enrollment Token? Commands with the old one stop working. Hosts already added keep working.')) return;
+    try { await api('api/enroll/new', { method: 'POST' }); tok.reload(); toast('Enrollment Token replaced', 'positive'); } catch (e) { toast(e.message, 'negative'); }
   };
   const toggle = async () => {
     try { await api('api/enroll', { method: 'PUT', body: { enabled: !t.enabled } }); tok.reload(); } catch (e) { toast(e.message, 'negative'); }
@@ -365,28 +365,28 @@ export function AddAgent() {
   return (
     <>
       <a class="back" href="#/agents"><Icon name="back" size={16} />Agents</a>
-      <div class="title-row"><div><h1>Add Agent</h1><p>Copy one line, paste it on the machine with the drives, and it shows up here with all its drives.</p></div></div>
+      <div class="title-row"><div><h1>Add Agent</h1><p>Run one command on the host. It appears here with its drives.</p></div></div>
 
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
-        <div class="panel-head"><h2>What does the machine run?</h2></div>
+        <div class="panel-head"><h2>What does the host run?</h2></div>
         <div class="os-pick" role="group" aria-label="System">
           {SYSTEMS.map((s) => <button key={s.id} type="button" aria-pressed={system === s.id} onClick={() => setSystem(s.id)}><span class="os-logo"><Brand name={s.brand} size={28} /></span>{s.label}<small>{s.sub}</small></button>)}
         </div>
       </div>
 
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
-        <div class="panel-head"><h2>Copy and paste this on the machine</h2></div>
+        <div class="panel-head"><h2>Run this on the host</h2></div>
         {!t ? null : !t.enabled ? (
-          <div class="notice warning">Adding agents with the setup token is turned off. <button class="btn small" onClick={toggle}>Turn On</button></div>
+          <div class="notice warning">The Enrollment Token is off, so new agents can’t join. <button class="btn small" onClick={toggle}>Turn On</button></div>
         ) : (
           <>
-            <Field label="BmhDrives Address" help="How the machine reaches this server: the address you open BmhDrives at from another device. Use the IP address if names don’t work on your network.">{(id) => <Text id={id} value={url} onInput={setUrl} />}</Field>
+            <Field label="BmhDrives Address" help="The address the host uses to reach BmhDrives. Use the IP address if names don’t resolve.">{(id) => <Text id={id} value={url} onInput={setUrl} />}</Field>
             {t.tls?.enabled && <SwitchRow title="Encrypt With HTTPS" desc={encrypt ? <>The agent connects to <code>{conn.url}</code> and accepts only this server’s key. Recommended.</> : 'The agent connects over plain HTTP: anyone on the network could read its reports. Use only if port ' + t.tls.port + ' can’t be reached.'} checked={encrypt} onChange={setEncrypt} />}
             {localhost && <div class="notice warning"><strong>localhost</strong> only works for an agent on this same computer. For any other machine, put this computer’s network address here, such as <code>http://192.168.1.10:8097</code>.</div>}
             {!conn.secure && t.tls?.only && <div class="notice warning">This server only accepts agents over HTTPS, so this command won’t work. Turn on Encrypt With HTTPS.</div>}
             <InstallSteps system={system} conn={conn} token={t.token} />
             <details class="remove-agent">
-              <summary>Remove the agent from a machine</summary>
+              <summary>Remove an agent</summary>
               <RemoveSteps system={system === 'proxmox' ? 'linux' : system} />
             </details>
           </>
@@ -410,15 +410,15 @@ export function AddAgent() {
       </div>
 
       {t && (
-        <Section title="Setup Token" desc="The commands above contain it. Anyone with it can add machines to BmhDrives, so treat it like a password.">
+        <Section title="Enrollment Token" desc="Lets a new host join. It’s in the commands above; keep it secret.">
           <div class="toolbar">
             <Pill tone={t.enabled ? 'positive' : ''}>{t.enabled ? 'On' : 'Off'}</Pill>
             <span class="muted">Made {dateStr(new Date(t.created_at).toISOString().slice(0, 10))}</span>
             <span class="grow" />
-            <button class="btn small" onClick={rotate}><Icon name="refresh" size={15} />New Token</button>
+            <button class="btn small" onClick={rotate}><Icon name="refresh" size={15} />Replace Enrollment Token</button>
             <button class="btn small" onClick={toggle}>{t.enabled ? 'Turn Off' : 'Turn On'}</button>
           </div>
-          <p class="muted" style={{ margin: 0 }}>After setting up your machines, you can make a new token or turn it off: machines already set up keep working with their own keys.</p>
+          <p class="muted" style={{ margin: 0 }}>Hosts already added keep working with their own Agent Keys if you replace or turn off this token.</p>
         </Section>
       )}
     </>

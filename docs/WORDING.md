@@ -1,0 +1,69 @@
+# BmhDrives wording
+
+One name for each thing, used the same way in the web app, notifications, Home Assistant and these docs. The full list of past changes is in [WORDING-CHANGES.md](WORDING-CHANGES.md).
+
+## Capitalization
+
+- **Title Case**: buttons, page and section titles, tabs, menu items, table headers, field labels, status pills and grades.
+- **Sentence case**: help text, descriptions, notifications, toasts, confirmations and errors.
+- No period on labels, buttons or reason phrases. Help text that is one short phrase has no period.
+
+## Glossary
+
+| Term | Means | Don't say |
+|---|---|---|
+| Host | A computer BmhDrives watches: this server, or one running the agent | machine, device, node |
+| Agent | The small program installed on a host that reads its drives | client, collector |
+| Drive | A hard drive, SSD or NVMe drive | disk, device |
+| Hard Drive · SSD · NVMe Drive | The three drive types | HDD (in prose) |
+| Healthy · Replace Soon · Unhealthy | The three grades, written exactly like this everywhere | OK, Warning, Failing, Bad |
+| Missing | A drive that was in a host's earlier report but not its last one | gone, removed |
+| Reading | One SMART read of a drive | scan, poll |
+| Self-Test | A test the drive runs on itself: Short (about 2 minutes) or Long (several hours) | test, scan |
+| Life Used | How much of an SSD's rated writes it has used, in % | life left, wear, rated life |
+| Power-On Time | Hours the drive has been powered on | powered on, age |
+| Notification | A message about a change: in the app, and sent through a channel | alert |
+| Channel | Where notifications are sent: Home Assistant, email, Discord, Telegram, webhook | destination, target |
+| Schedule | A self-test that runs on a timetable | job, task |
+| Bay | A slot in a host's case that holds a drive | slot, tray |
+
+## The four secrets
+
+| Name | Looks like | What it's for |
+|---|---|---|
+| Setup Code | 8 digits | Creates the first administrator account. Printed in the server log at first start |
+| Enrollment Token | `bde_…` | Lets a new host's agent join BmhDrives. It's in the install commands |
+| Agent Key | `bda_…` | Each agent's own key, given to it when it joins |
+| API Key | `bdk_…` | Lets the Home Assistant integration or a script use BmhDrives |
+
+## Roles
+
+| Role | Can |
+|---|---|
+| Viewer | View drives, hosts, self-tests and notifications |
+| Operator | Viewer, plus run self-tests and edit drive details and schedules |
+| Administrator | Operator, plus hosts, agents, notifications, settings and users |
+
+## Notifications
+
+Line 1 says what happened. Line 2 says what to do. The last line gives the place:
+
+> Self-test failed on WDC WD140EDFZ (Garage-NAS)
+> Read failure. First error at LBA 1234.
+> Back up its data and replace the drive.
+> Location: Bay 2 of Garage-NAS.
+
+## Home Assistant names
+
+Entity IDs never change when a name changes, so automations keep working.
+
+| Entity | Name | Shows |
+|---|---|---|
+| Drive sensor | Health | Healthy, Replace Soon or Unhealthy |
+| Drive binary sensor | Needs attention | On when Replace Soon, Unhealthy or missing |
+| Drive sensor | Power-on time | Hours (shown in days) |
+| Drive sensor | Life used | % of rated writes (SSDs) |
+| Host binary sensor | Agent connection | Connected or Disconnected |
+| Host sensor | Drives on host | Count |
+| BmhDrives sensor | Total drives | Count |
+| BmhDrives sensor | Drives needing attention | Count |
