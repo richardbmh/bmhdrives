@@ -285,6 +285,9 @@ function HttpsSection({ https, plain }) {
     if (v && plain > 0 && !confirmAsk(`${plain} agent${plain === 1 ? ' still connects' : 's still connect'} over plain HTTP and will stop reporting. Switch ${plain === 1 ? 'it' : 'them'} to HTTPS first (Update). Turn it on anyway?`)) return;
     try { await api('api/settings/prefs', { method: 'PUT', body: { agentsHttpsOnly: v } }); t.reload(); toast(v ? 'Agents must use HTTPS now' : 'Agents may use HTTP again', 'positive'); } catch (e) { toast(e.message, 'negative'); }
   };
+  const setWeb = async (v) => {
+    try { await api('api/settings/prefs', { method: 'PUT', body: { webHttpsOnly: v } }); t.reload(); toast(v ? 'The web app now moves to HTTPS' : 'The web app may use plain HTTP again', 'positive'); } catch (e) { toast(e.message, 'negative'); }
+  };
   if (!tls) return null;
   return (
     <div style={{ marginTop: 30 }}>
@@ -297,6 +300,13 @@ function HttpsSection({ https, plain }) {
               <div><span>Plain HTTP Agents</span><strong>{plain}</strong><em>{plain ? 'Use Update to move them' : 'None left'}</em></div>
             </div>
             <SwitchRow title="Only Accept Agents Over HTTPS" desc="Refuse agent reports and agent downloads over plain HTTP. Turn on once every agent shows Encrypted." checked={Boolean(tls.only)} onChange={setOnly} />
+            <SwitchRow title="Use HTTPS For The Web App" desc={tls.web_forced_off ? 'Turned off with WEB_HTTPS_ONLY=off.' : `On (recommended): a browser that opens BmhDrives over plain HTTP from another machine moves to HTTPS on port ${tls.port}, so passwords and sessions are never sent in the clear. Scripts with an API key can still use HTTP.`} checked={Boolean(tls.web_only)} onChange={tls.web_forced_off ? () => {} : setWeb} />
+            {!tls.own && (
+              <div class="notice">
+                Browsers warn about BmhDrives’ own certificate until you trust it. Download it, check that its fingerprint matches <span class="mono">{tls.fingerprint}</span> (also in the server log), and add it to your system or browser as a trusted certificate.
+                <div class="toolbar" style={{ marginTop: 8 }}><a class="btn small" href="api/tls/certificate" download="bmhdrives.crt"><Icon name="download" size={15} />Download Certificate</a></div>
+              </div>
+            )}
           </>
         )}
       </Section>

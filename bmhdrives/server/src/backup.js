@@ -10,7 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { db, prefs, replaceDb } from './db.js';
+import { db, prefs, replaceDb, settings } from './db.js';
 import { MIGRATIONS } from './schema.js';
 import { tlsState } from './tls.js';
 import { HttpError } from './http.js';
@@ -30,10 +30,20 @@ const stamp = (t = new Date()) => {
 const tmpFile = (tag) => path.join(config.dataDir, `.${tag}-${crypto.randomBytes(6).toString('hex')}.db`);
 
 // A consistent copy of the live database, without stopping it.
-async function snapshot() {
+// Without a password, no credential leaves the server: saved tokens are dropped from the copy (the
+// integration key and setup token are made again after a restore; the Home Assistant token is entered again).
+async function snapshot({ secrets }) {
   const tmp = tmpFile('snapshot');
   try {
     await db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    if (!secrets) {
+      const { DatabaseSync } = await import('node:sqlite');
+      const c = new DatabaseSync(tmp);
+      try {
+        // secure_delete zeroes what's removed, and VACUUM rebuilds the file, so no old copy stays in free pages.
+        c.exec("PRAGMA secure_delete = ON; DELETE FROM settings WHERE key IN ('ha_integration_key', 'enroll', 'backup_password'); UPDATE settings SET value = json_set(value, '$.token', '') WHERE key = 'ha' AND json_valid(value); VACUUM;");
+      } finally { c.close(); }
+    }
     return fs.readFileSync(tmp);
   } finally { fs.rmSync(tmp, { force: true }); }
 }
@@ -49,11 +59,11 @@ async function counts() {
 }
 
 export async function makeBackup({ password = '', reason = 'manual' } = {}) {
-  const tls = ownTls();
+  const tls = password ? ownTls() : null; // the HTTPS private key only in a password-protected backup
   const inner = Buffer.from(JSON.stringify({ tls }));
   const n = Buffer.alloc(4); n.writeUInt32BE(inner.length);
-  let payload = zlib.gzipSync(Buffer.concat([n, inner, await snapshot()]));
-  const head = { format: 1, app_version: config.version, created_at: Date.now(), reason, encrypted: Boolean(password), counts: await counts() };
+  let payload = zlib.gzipSync(Buffer.concat([n, inner, await snapshot({ secrets: Boolean(password) })]));
+  const head = { format: 1, app_version: config.version, created_at: Date.now(), reason, encrypted: Boolean(password), secrets: Boolean(password), counts: await counts() };
   if (password) {
     const salt = crypto.randomBytes(16); const iv = crypto.randomBytes(12);
     const key = crypto.scryptSync(String(password), salt, 32, KDF);
@@ -174,7 +184,7 @@ export async function dailyBackup() {
   if (busy) return null;
   busy = true;
   try {
-    const name = save(await makeBackup({ reason: 'daily' }));
+    const name = save(await makeBackup({ reason: 'daily', password: (await settings.get('backup_password', '')) || '' }));
     for (const old of listBackups().filter((b) => b.reason === 'daily').slice(keep)) fs.rmSync(path.join(backupDir(), old.name), { force: true });
     // Safety copies from restores: keep the newest three.
     for (const old of listBackups().filter((b) => b.reason === 'before-restore').slice(3)) fs.rmSync(path.join(backupDir(), old.name), { force: true });

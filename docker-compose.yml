@@ -26,4 +26,6 @@ services:
       # EXTRA_DEVICES: "/dev/sda:megaraid,0; /dev/sda:megaraid,1"
       # TLS_CERT: /data/my-cert.pem  # your own certificate instead (with TLS_KEY)
       # TLS_KEY: /data/my-key.pem
-      # TRUST_PROXY: "1"        # behind a reverse proxy that sets X-Forwarded-For
+      # TRUST_PROXY: "1"        # only behind a reverse proxy that sets X-Forwarded-For and X-Forwarded-Proto
+      # HTTPS_PUBLIC_PORT: "9443"  # if you publish 8443 on another port (browsers are moved there)
+      # WEB_HTTPS_ONLY: "off"   # keep the web app on plain HTTP (not recommended)

@@ -37,6 +37,11 @@ export const config = {
     password: env.ADMIN_PASSWORD || opts.admin_password || '',
   },
   trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
+  // The web app over HTTPS: browsers on plain HTTP move to the HTTPS port. WEB_HTTPS_ONLY=off turns it off
+  // whatever Settings say (a way back in when HTTPS can't be reached). HTTPS_PUBLIC_PORT: the HTTPS port as
+  // browsers reach it, when Docker publishes it on another port.
+  webHttpsOff: ['off', '0', 'false'].includes(String(env.WEB_HTTPS_ONLY || '').toLowerCase()),
+  httpsPublicPort: Number(env.HTTPS_PUBLIC_PORT) || null,
   logLevel: env.LOG_LEVEL || opts.log_level || 'info',
   agentDir: env.AGENT_DIR || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../agent'),
   webDir: env.WEB_DIR || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../web/dist'),

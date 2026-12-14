@@ -28,7 +28,8 @@ function run(cmd, args, { timeout = 120000, maxBuffer = 32 * 1024 * 1024 } = {})
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 // Device names and types come from smartctl's own scan or the owner's settings; still, only allow
 // plain device-like text so nothing odd reaches smartctl's argument list.
-const SAFE = /^[\w./:,+\-\\[\]]{1,200}$/;
+// A leading dash would make the name an option to smartctl.
+const SAFE = /^(?!-)[\w./:,+\-\\[\]]{1,200}$/;
 const safeDev = (d) => d && SAFE.test(d.name || '') && (!d.type || SAFE.test(d.type));
 
 export async function smartctlVersion() {

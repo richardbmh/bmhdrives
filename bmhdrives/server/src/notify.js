@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import { db, newId, parseJson, settings } from './db.js';
 import { config } from './config.js';
-import { HttpError } from './http.js';
+import { HttpError, markdownEscape } from './http.js';
 import { bus, EVENT_KINDS } from './events.js';
 import { logger } from './log.js';
 
@@ -88,9 +88,11 @@ export async function send(channel, list) {
   if (channel.kind === 'homeassistant') {
     const ha = await haTarget();
     const [domain, service] = cfg.service === 'persistent_notification' ? ['persistent_notification', 'create'] : cfg.service.split('.');
-    await post(`${ha.url}/api/services/${domain}/${service}`, JSON.stringify({ title, message: text || title, ...(domain === 'persistent_notification' ? { notification_id: `bmhdrives_${list[0].id}` } : {}) }), { Authorization: `Bearer ${ha.token}` });
+    // Home Assistant's notifications panel renders Markdown; phone notifications show plain text.
+    const md = domain === 'persistent_notification' ? markdownEscape : (s) => s;
+    await post(`${ha.url}/api/services/${domain}/${service}`, JSON.stringify({ title: md(title), message: md(text || title), ...(domain === 'persistent_notification' ? { notification_id: `bmhdrives_${list[0].id}` } : {}) }), { Authorization: `Bearer ${ha.token}` });
   } else if (channel.kind === 'discord') {
-    await post(cfg.webhook_url, JSON.stringify({ username: 'BmhDrives', embeds: [{ title: title.slice(0, 256), description: (text || '').slice(0, 4000), color: LEVEL_COLOR[level] }] }));
+    await post(cfg.webhook_url, JSON.stringify({ username: 'BmhDrives', embeds: [{ title: markdownEscape(title).slice(0, 256), description: markdownEscape(text || '').slice(0, 4000), color: LEVEL_COLOR[level] }] }));
   } else if (channel.kind === 'telegram') {
     await post(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, JSON.stringify({ chat_id: cfg.chat_id, text: `${LEVEL_MARK[level] || ''} ${title}${text ? `\n\n${text}` : ''}`.slice(0, 4000), disable_web_page_preview: true }));
   } else if (channel.kind === 'webhook') {

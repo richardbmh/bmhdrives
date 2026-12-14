@@ -1,6 +1,7 @@
 // Users, roles, sessions, API keys and the audit trail.
 import crypto from 'node:crypto';
-import { db, newId, sha256 } from './db.js';
+import { db, newId, sha256, prefs } from './db.js';
+import { tlsState } from './tls.js';
 import { config } from './config.js';
 import { HttpError } from './http.js';
 import { logger } from './log.js';
@@ -86,14 +87,16 @@ export async function bootstrapAdmin() {
   }
   if (!config.isAddon) {
     setupCode = String(crypto.randomInt(0, 1e8)).padStart(8, '0');
-    log.info(`BmhDrives setup code: ${setupCode} (enter it on the first page to create the administrator)`);
+    // A warning, so it shows whatever the log level.
+    log.warn(`BmhDrives setup code: ${setupCode} (enter it on the first page to create the administrator)`);
   }
 }
 export const setupCodeRequired = () => Boolean(setupCode);
 export function setupAllowed(req, code) {
+  // The Home Assistant app: only through Home Assistant's own panel (ingress), never from its open port.
+  if (config.isAddon) return (req.socket.remoteAddress || '').replace(/^::ffff:/, '') === SUPERVISOR_IP;
   if (!setupCode) return true;
-  const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  if ((ip === '127.0.0.1' || ip === '::1') && !req.headers['x-forwarded-for']) return true;
+  // No shortcut for this machine: a reverse proxy on it would make every visitor look local.
   // Hashes have equal length whatever was typed, so any input compares without throwing.
   const hash = (s) => crypto.createHash('sha256').update(String(s)).digest();
   return crypto.timingSafeEqual(hash(String(code || '').trim()), hash(setupCode));
@@ -191,6 +194,8 @@ export async function authenticate(req) {
     return req.user;
   }
   if (token.startsWith('bda_')) throw new HttpError(403, 'Agent keys can only send reports.');
+  // A session over plain HTTP from another machine could be read on the way: use HTTPS (API keys still work, for scripts).
+  if (req.httpsAddress) throw new HttpError(403, 'Open BmhDrives over HTTPS to continue.', { https: req.httpsAddress });
   const s = await db.get('SELECT s.expires_at, u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?', [sha256(token)]);
   if (!s || s.expires_at < Date.now() || s.disabled) throw new HttpError(401, 'Your session ended. Sign in again.');
   // Sliding expiry, written at most once an hour.
@@ -220,6 +225,23 @@ export async function createApiKey({ name, scope }, req) {
   await db.run('INSERT INTO api_keys(id, name, prefix, key_hash, scope, created_by, created_at) VALUES(?,?,?,?,?,?,?)',
     [row.id, row.name, row.prefix, row.key_hash, row.scope, row.created_by, row.created_at]);
   return { ...row, key };
+}
+
+// The web app over plain HTTP from another machine would send passwords and sessions in the clear. Returns
+// the HTTPS address to use instead, or null where plain HTTP is fine: already HTTPS, this machine itself,
+// Home Assistant's panel, HTTPS off, or "Use HTTPS For The Web App" turned off.
+const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'forwarded', 'x-real-ip'];
+export async function httpsAddressFor(req) {
+  if (isSecure(req) || !tlsState.enabled || config.webHttpsOff) return null;
+  const ip = (req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+  if (config.isAddon && ip === SUPERVISOR_IP) return null;
+  if ((ip === '127.0.0.1' || ip === '::1') && !PROXY_HEADERS.some((h) => req.headers[h])) return null;
+  // The app's HTTPS port as Home Assistant publishes it (none: it was turned off, so stay on HTTP).
+  const port = config.httpsPublicPort || (config.isAddon ? tlsState.publicPort : tlsState.port);
+  if (!port || !(await prefs()).webHttpsOnly) return null;
+  let host;
+  try { host = new URL(`http://${req.headers.host || ''}`).hostname; } catch { return null; }
+  return host ? `https://${host}:${port}` : null;
 }
 
 // ---- audit trail ----------------------------------------------------------------------------

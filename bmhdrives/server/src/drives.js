@@ -88,7 +88,10 @@ export async function ingestReport(host, report) {
       r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, r.tests.supported == null ? null : r.tests.supported ? 1 : 0, now, now, d.id,
     ]);
     if (r.tests.running) anyRunning = true;
-    await db.run('INSERT INTO drive_raw(drive_id, ts, json) VALUES(?,?,?) ON CONFLICT(drive_id) DO UPDATE SET ts = excluded.ts, json = excluded.json', [d.id, now, JSON.stringify(entry.smart)]);
+    // The full smartctl output (Raw Output). Real drives send well under 1 MB; more isn't kept.
+    const rawJson = JSON.stringify(entry.smart);
+    if (rawJson.length <= 2 * 1024 * 1024) await db.run('INSERT INTO drive_raw(drive_id, ts, json) VALUES(?,?,?) ON CONFLICT(drive_id) DO UPDATE SET ts = excluded.ts, json = excluded.json', [d.id, now, rawJson]);
+    else log.warn(`${host.name}: smartctl output for ${dev.name} is ${Math.round(rawJson.length / 1048576)} MB; not kept`);
     if (m.temp != null) await db.run('INSERT OR REPLACE INTO temps(drive_id, ts, temp) VALUES(?,?,?)', [d.id, now, m.temp]);
 
     // History row: when a health-relevant value or the grade changed, otherwise once a day.

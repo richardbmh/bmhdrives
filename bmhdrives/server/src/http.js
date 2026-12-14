@@ -11,6 +11,9 @@ const FIELD_LABELS = {
 };
 export const fieldLabel = (k) => FIELD_LABELS[k] || titleCase(k);
 
+// Text from agents (drive names, models) shown where Markdown is rendered: links and formatting stay literal.
+export const markdownEscape = (s) => String(s ?? '').replace(/[\\`*_~|>#[\]()]/g, '\\$&');
+
 export class HttpError extends Error {
   constructor(status, message, extra = null) { super(message); this.status = status; this.extra = extra; }
 }
