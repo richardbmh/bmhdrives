@@ -18,7 +18,7 @@ const drives = (n) => (n == null ? null : `${n} drive${n === 1 ? '' : 's'}`);
 export function JoinRequests({ declined = false }) {
   const { can } = useApp();
   const admin = can('admin');
-  const q = useLoad(() => (admin ? api('api/joins') : Promise.resolve({ requests: [] })), [admin], { live: ['joins'], every: admin ? 30000 : 0 });
+  const q = useLoad(() => (admin ? api('api/joins') : Promise.resolve({ requests: [] })), [admin], { live: ['joins'], every: admin ? 15000 : 0 });
   const [busy, setBusy] = useState('');
   const list = q.data?.requests || [];
   const waiting = list.filter((r) => r.status !== 'declined');

@@ -20,10 +20,19 @@ export function useLoad(fn, deps = [], { every, live } = {}) {
       .catch((e) => { if (n === seq.current) setState((s) => ({ ...s, error: e.message, loading: false })); });
   }, deps);
   useEffect(() => () => { seq.current++; }, []);
+  // A page in a background tab doesn't reload: it notes that it missed something and catches up as
+  // soon as it's shown again, instead of waiting for the next tick.
+  const missed = useRef(false);
+  const soon = useCallback(() => { if (document.visibilityState === 'visible') reload(); else missed.current = true; }, [reload]);
+  useEffect(() => {
+    const shown = () => { if (document.visibilityState === 'visible' && missed.current) { missed.current = false; reload(); } };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
+  }, [reload]);
   useEffect(() => {
     reload();
     if (!every) return undefined;
-    const t = setInterval(() => document.visibilityState === 'visible' && reload(), every);
+    const t = setInterval(soon, every);
     return () => clearInterval(t);
   }, [reload]);
   // live: a list of kinds ('drives', 'tests', 'schedules', 'events') or true for any: reload as soon
@@ -33,7 +42,7 @@ export function useLoad(fn, deps = [], { every, live } = {}) {
     let timer = 0;
     const off = onLive((m) => {
       if (Array.isArray(live) && !m.kinds?.some((k) => live.includes(k))) return;
-      clearTimeout(timer); timer = setTimeout(() => document.visibilityState === 'visible' && reload(), 250);
+      clearTimeout(timer); timer = setTimeout(soon, 250);
     });
     return () => { off(); clearTimeout(timer); };
   }, [reload]);
