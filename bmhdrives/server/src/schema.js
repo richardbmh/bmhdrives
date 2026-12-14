@@ -100,4 +100,6 @@ export const MIGRATIONS = [
   // Self-test results read from the drives' own logs counted aborted tests as passed. Drop them: the next
   // report imports each drive's log again, read correctly.
   ['0010-reread-test-logs', ["DELETE FROM tests WHERE source = 'drive'"]],
+  // An admin replaced this host's key: it may only reconnect with that key, or with an admin's approval.
+  ['0011-key-replaced', ['ALTER TABLE hosts ADD COLUMN key_replaced INTEGER DEFAULT 0']],
 ];

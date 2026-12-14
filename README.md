@@ -712,6 +712,10 @@ All of them are stored as hashes and can be revoked.
 - Drives behind a RAID card or in a USB enclosure may not show up in the scan. Add them under **Extra Drives** on the host's page with their `smartctl` type, such as `/dev/sda:megaraid,0` or `/dev/sdb:sat`.
 - Some USB enclosures don't pass SMART through at all.
 
+**A new machine asks to join as a host that already exists.**
+- It has the same machine id, usually because it was cloned from a template or copied from another disk. The request says which host it matches. Decline it, then give the machine its own id and run the install command again: on Linux, `sudo rm /etc/machine-id && sudo systemd-machine-id-setup`; for a Docker agent, give the copy its own `/state` volume.
+- Approving it moves the existing host's key to the new machine.
+
 **The Home Assistant app shows no drives.**
 - Turn off **Protection Mode** in the app's **Info** tab, then restart the app.
 

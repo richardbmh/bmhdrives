@@ -22,7 +22,11 @@ export function Settings() {
 function Prefs({ s, onSaved }) {
   const [f, setF] = useState({ ...s.prefs });
   const set = (k) => (v) => setF({ ...f, [k]: v });
-  const save = async () => { try { await api('api/settings/prefs', { method: 'PUT', body: f }); toast('Settings saved', 'positive'); onSaved(); } catch (e) { toast(e.message, 'negative'); } };
+  // Send only what changed here, so settings saved elsewhere (Daily Backups) keep their value.
+  const save = async () => {
+    const changed = Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== s.prefs[k]));
+    try { await api('api/settings/prefs', { method: 'PUT', body: changed }); toast('Settings saved', 'positive'); onSaved(); } catch (e) { toast(e.message, 'negative'); }
+  };
   return (
     <>
       <Section title="Health Rules" desc="Limits that make a drive Replace Soon. A failed SMART check or self-test always counts.">

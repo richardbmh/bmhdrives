@@ -25,10 +25,12 @@ export function LastTest({ t, supported }) {
 }
 
 export function Warranty({ d }) {
+  const { prefs } = useApp();
   if (!d.warranty_until) return <span class="faint">—</span>;
   const left = daysUntil(d.warranty_until);
+  const warn = prefs?.warrantyWarnDays ?? 30; // the Warranty Reminder setting
   if (left < 0) return <span class="faint">Ended {dateStr(d.warranty_until)}</span>;
-  return <span class={left <= 30 ? 'pill warning' : ''}>{left <= 30 ? `${left} days left` : `Until ${dateStr(d.warranty_until)}`}</span>;
+  return <span class={left <= warn ? 'pill warning' : ''}>{left <= warn ? `${left} days left` : `Until ${dateStr(d.warranty_until)}`}</span>;
 }
 
 export function DriveTable({ drives, showHost = true }) {
