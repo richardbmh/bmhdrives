@@ -312,7 +312,7 @@ BmhDrives serves HTTPS on port **8443** with its own certificate. It makes the c
 
 **The web app uses HTTPS too.** A browser that opens BmhDrives over plain HTTP (port 8097) from another machine moves to HTTPS on 8443, so passwords and sessions never cross the network in the clear. Sign-in and sessions over plain HTTP are refused. Scripts and the Home Assistant integration can still use HTTP with an API key, and agents follow their own setting (below). Opening BmhDrives on the server itself (`localhost`) and Home Assistant's panel stay on HTTP.
 
-Browsers warn about BmhDrives' own certificate until you trust it. On the Agents page, under **Encryption**, select **Download Certificate**, check that its SHA-256 fingerprint matches the one shown there and in the server log, and add it to your system or browser as a trusted certificate. To turn this off, use **Use HTTPS For The Web App** on the same page. If HTTPS can't be reached, set `WEB_HTTPS_ONLY=off` to get back in. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to it.
+Browsers warn about BmhDrives' own certificate, because no public authority signed it. Accept the warning at your own risk, or put BmhDrives behind a reverse proxy with a trusted certificate (see [Security](#security)): a proxy that tells BmhDrives the request came over HTTPS (`X-Forwarded-Proto: https`) is never moved. **Download Certificate** under **Encryption** on the Agents page gives you the certificate and its SHA-256 fingerprint, if you'd rather trust it in your system; some browsers may still warn. To turn this off, use **Use HTTPS For The Web App** on the same page. If HTTPS can't be reached, set `WEB_HTTPS_ONLY=off` to get back in. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to it.
 
 Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** on the Agents page. BmhDrives then refuses plain-HTTP reports and agent downloads.
 
@@ -672,6 +672,7 @@ All of them are stored as hashes and can be revoked.
 
 **Behind a reverse proxy**
 - Set `TRUST_PROXY=1`. Sign-in throttling then sees the real client address, and `X-Forwarded-Proto` counts as HTTPS.
+- A proxy that serves HTTPS should send `X-Forwarded-Proto: https`. BmhDrives then doesn't move the browser to its own HTTPS port, even without `TRUST_PROXY`. Point the proxy at port 8097.
 - Set it only behind a proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto` itself. Without one, any client could claim another address (escaping sign-in throttling) or claim HTTPS (getting past **Only Accept Agents Over HTTPS** and the move to HTTPS).
 
 **Backups**
@@ -711,6 +712,8 @@ All of them are stored as hashes and can be revoked.
 | Host Not Reporting After | 0 | 0 means after three missed readings. |
 | Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
 | Read Hard Drives Only While Spinning | On | A sleeping drive is never woken to be read. |
+| Use HTTPS For The Web App | On | Agents page, under Encryption. Browsers on plain HTTP from another machine move to HTTPS. |
+| Password For Saved Backups | None | Under Backup And Restore. With one, daily and saved backups are encrypted and keep the HTTPS key and tokens. |
 | Look For New Drives Every | 6 hours | |
 | Wake A Sleeping Drive Every | Never | Shown when Read Hard Drives Only While Spinning is off. |
 | Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |

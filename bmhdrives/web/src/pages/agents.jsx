@@ -303,7 +303,7 @@ function HttpsSection({ https, plain }) {
             <SwitchRow title="Use HTTPS For The Web App" desc={tls.web_forced_off ? 'Turned off with WEB_HTTPS_ONLY=off.' : `On (recommended): a browser that opens BmhDrives over plain HTTP from another machine moves to HTTPS on port ${tls.port}, so passwords and sessions are never sent in the clear. Scripts with an API key can still use HTTP.`} checked={Boolean(tls.web_only)} onChange={tls.web_forced_off ? () => {} : setWeb} />
             {!tls.own && (
               <div class="notice">
-                Browsers warn about BmhDrives’ own certificate until you trust it. Download it, check that its fingerprint matches <span class="mono">{tls.fingerprint}</span> (also in the server log), and add it to your system or browser as a trusted certificate.
+                Browsers warn about BmhDrives’ own certificate because no public authority signed it. You can accept the warning at your own risk, or put BmhDrives behind a reverse proxy with a trusted certificate. If you trust the certificate instead, check that its fingerprint matches <span class="mono">{tls.fingerprint}</span> (also in the server log). Some browsers may still warn.
                 <div class="toolbar" style={{ marginTop: 8 }}><a class="btn small" href="api/tls/certificate" download="bmhdrives.crt"><Icon name="download" size={15} />Download Certificate</a></div>
               </div>
             )}

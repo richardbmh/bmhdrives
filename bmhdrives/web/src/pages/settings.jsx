@@ -206,6 +206,7 @@ function Backups() {
           <p style={{ margin: 0 }}>BmhDrives now has the data from {dateTime(done.created_at)}{done.counts ? `: ${done.counts.hosts} hosts, ${done.counts.drives} drives` : ''}.</p>
           <p class="muted" style={{ margin: 0 }}>Sign in with an account from the backup if you’re asked to. The data from before the restore is saved as a Before Restore backup.</p>
           {done.key_restored && <div class="notice warning">The HTTPS key from the backup is back in use. Reinstall any agent set up after this backup.</div>}
+          {!done.secrets && <div class="notice warning">This backup had no password, so it held no saved tokens. If you use them: enter the Home Assistant token again under Settings, and copy the install command again from Add Agent (the setup token is new). Agents already set up keep working.</div>}
         </Modal>
       )}
     </Section>

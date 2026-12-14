@@ -586,7 +586,8 @@ const afterRestore = async (req, out, from) => {
   // The restored database has its own users and sessions; this audit entry goes into it.
   await audit({ req, user: null, username: req.user?.username, action: 'backup.restore', summary: `Restored ${from} (made ${new Date(out.head.created_at).toISOString()}, BmhDrives ${out.head.app_version})` });
   bus.emit('changed', { kinds: ['drives', 'tests', 'events', 'schedules'] });
-  return { restored: true, created_at: out.head.created_at, app_version: out.head.app_version, counts: out.head.counts, key_restored: out.keyRestored };
+  // Backups from before 0.5.x have no `secrets` flag: they held everything.
+  return { restored: true, created_at: out.head.created_at, app_version: out.head.app_version, counts: out.head.counts, key_restored: out.keyRestored, secrets: out.head.secrets !== false };
 };
 router.post('/api/backups/:name/restore', role('admin'), async (req) => {
   const b = await readJson(req);

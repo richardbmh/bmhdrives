@@ -71,6 +71,15 @@ test('HTTPS: a browser on plain HTTP from another machine moves to HTTPS; script
   assert.equal((await fetch(`${base}/api/tls/certificate`, { headers: remote })).status, 403, 'the certificate only over HTTPS');
   const cert = await fetch(`${base}/api/tls/certificate`);
   assert.match(await cert.text(), /BEGIN CERTIFICATE/);
+  // Behind a reverse proxy that serves HTTPS (it says so), nothing moves, even without TRUST_PROXY.
+  const proxied = { ...remote, 'X-Forwarded-Proto': 'https' };
+  assert.notEqual((await fetch(`${base}/drives`, { headers: proxied, redirect: 'manual' })).status, 308);
+  const viaProxy = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { ...proxied, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'wrong-password' }) });
+  assert.equal(viaProxy.status, 401, 'sign-in reaches the password check');
+  // No Strict-Transport-Security: browsers apply it to every port of the host name.
+  const nodeHttps = await import('node:https');
+  const hsts = await new Promise((resolve, reject) => nodeHttps.get({ host: '127.0.0.1', port: httpsPort, path: '/health', rejectUnauthorized: false }, (r) => { r.resume(); resolve(r.headers['strict-transport-security']); }).on('error', reject));
+  assert.equal(hsts, undefined);
   // Turned off in Settings: plain HTTP works again.
   await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { webHttpsOnly: false } });
   assert.notEqual((await fetch(`${base}/drives`, { headers: remote, redirect: 'manual' })).status, 308);
@@ -383,6 +392,7 @@ test('backup and restore: a password-protected backup brings the data back; bad 
   assert.ok((await fetch(`${base}/health`)).ok);
   const saved = (await call('/api/backups', { token: admin })).data.backups;
   assert.ok(saved.some((b) => b.reason === 'before-restore'), 'the data before the restore was saved');
+  assert.equal(saved.find((b) => b.reason === 'before-restore').secrets, true, 'the safety copy keeps the HTTPS key and tokens');
   // The safety copy restores the host made after the backup.
   const back = await call(`/api/backups/${saved.find((b) => b.reason === 'before-restore').name}/restore`, { method: 'POST', token: admin, body: {} });
   assert.equal(back.status, 200, JSON.stringify(back.data));
