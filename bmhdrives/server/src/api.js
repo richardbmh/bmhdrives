@@ -462,7 +462,9 @@ router.post('/api/schedules/:id/run', role('operator'), async (req) => {
   if (!s) throw new HttpError(404, 'That schedule wasn’t found.');
   const b = await readJson(req);
   // A schedule allowed to wake drives doesn't ask again on Run Now.
-  await mustBeAwake(await targetDrives(publicSchedule(s).targets), b.wake === true || Boolean(s.wake_drives));
+  // Drives on hosts that aren't reporting are skipped by the run, so they aren't part of the question either.
+  const live = new Set((await db.all('SELECT id FROM hosts WHERE offline = 0 AND disabled = 0')).map((r) => r.id));
+  await mustBeAwake((await targetDrives(publicSchedule(s).targets)).filter((d) => live.has(d.host_id)), b.wake === true || Boolean(s.wake_drives));
   const out = await runSchedule(s, req.user.username);
   await audit({ req, action: 'schedule.run', entity_type: 'schedule', entity_id: s.id, summary: `Ran schedule “${s.name}” now (${out.started} tests)` });
   return out;
@@ -591,6 +593,10 @@ router.put('/api/settings/prefs', role('admin'), async (req) => {
   }
   await settings.set('prefs', next);
   await audit({ req, action: 'settings.update', summary: 'Updated settings', changes: diff(cur, next) });
+  // Hosts learn reading settings with their next report: ask for one now (no fresh drive listing, which can wake drives).
+  if (['standby', 'scanHours', 'wakeHours', 'intervalMin'].some((k) => next[k] !== cur[k])) {
+    for (const h of await db.all('SELECT id FROM hosts WHERE disabled = 0')) await requestReport(h.id, { fresh: false }).catch(() => {});
+  }
   return { prefs: next };
 });
 router.put('/api/settings/ha', role('admin'), async (req) => {

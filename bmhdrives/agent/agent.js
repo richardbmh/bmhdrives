@@ -330,7 +330,8 @@ function restart() {
   if (how === 'openrc') { spawn('rc-service', [process.env.RC_SVCNAME, 'restart'], { detached: true, stdio: 'ignore' }).unref(); return; }
   // Task Scheduler doesn't restart a program that exits on its own: run the task again a few seconds after this exits.
   if (how === 'task') {
-    spawn('cmd.exe', ['/c', 'timeout /t 5 /nobreak >nul & schtasks /Run /TN "BmhDrives Agent"'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // ping waits ~5 s without a console (timeout.exe exits at once when it has none).
+    spawn('cmd.exe', ['/c', 'ping -n 6 127.0.0.1 >nul & schtasks /Run /TN "BmhDrives Agent"'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     process.exit(0);
   }
   if (how && how !== 'homeassistant') process.exit(75); // its service manager starts it again
@@ -380,7 +381,7 @@ async function run(c) {
   if (c.action === 'update') return update(a);
   if (c.action === 'test') { await startTest(a.device, a.kind); return `Started a ${a.kind} self-test on ${a.device?.name}`; }
   if (c.action === 'abort') { await abortTest(a.device); return `Stopped the self-test on ${a.device?.name}`; }
-  if (c.action === 'report') { freshScan = true; return 'Reading now'; }
+  if (c.action === 'report') { if (a.fresh !== false) freshScan = true; return 'Reading now'; }
   if (c.action === 'power') {
     // Which of the listed drives are spun down, without waking any: their positions, as "0,3".
     const asleep = [];

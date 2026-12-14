@@ -45,6 +45,7 @@ export function JoinRequests({ declined = false }) {
           <div class="join-text">
             <strong>{r.name} wants to join BmhDrives{r.drives != null ? ` with ${drives(r.drives)}` : ''}</strong>
             <span>{[osLine(r), r.ip && `from ${r.ip}`, `asked ${ago(r.created_at)}`].filter(Boolean).join(' · ')}</span>
+            {r.same_as && <span class="notice warning">Same machine id as {r.same_as}, which is already a host. If this is a cloned machine, decline it, give it a new machine id and install the agent again. Approving moves {r.same_as}’s key to this machine.</span>}
           </div>
           {r.status === 'approved'
             ? <span class="join-wait"><Icon name="check" size={15} /> Approved, joining…</span>

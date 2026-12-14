@@ -56,7 +56,7 @@ export async function enroll(body, ip = null) {
   let h = await db.get('SELECT * FROM hosts WHERE machine_id = ? AND local = 0', [machine]);
   // ...but not while that host's agent is still reporting: then an admin approves it, so nobody can take its key.
   const quiet = !h?.last_seen || now - h.last_seen > 10 * 60000;
-  if (h && quiet) {
+  if (h && quiet && !h.key_replaced) {
     await db.run('DELETE FROM join_requests WHERE machine_id = ?', [machine]); // nothing left to approve
     return { status: 200, body: await issueKey(h, false), changed: true };
   }
@@ -115,7 +115,7 @@ const newKey = () => 'bda_' + crypto.randomBytes(30).toString('base64url');
 async function issueKey(h, created) {
   const key = newKey();
   // A host an admin turned off stays off: its agent gets a key but is refused (403) until it's turned back on.
-  await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ? WHERE id = ?', [sha256(key), key.slice(0, 10), h.id]);
+  await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ?, key_replaced = 0 WHERE id = ?', [sha256(key), key.slice(0, 10), h.id]);
   return { key, created, host: { id: h.id, name: h.name } };
 }
 
@@ -126,7 +126,9 @@ export async function joinRequests() {
   const now = Date.now();
   // A request nobody answered and whose agent stopped asking a week ago is dropped.
   await db.run("DELETE FROM join_requests WHERE (status != 'declined' AND last_seen < ?) OR (status = 'declined' AND decided_at < ?)", [now - 7 * 86400000, now - 90 * 86400000]);
-  const rows = await db.all('SELECT id, name, platform, os, ip, drives, agent_version, status, created_at, last_seen, decided_at, decided_by FROM join_requests ORDER BY created_at DESC');
+  // same_as: the host that already has this machine's id (a cloned machine, or a reinstall while it still reports).
+  const rows = await db.all(`SELECT j.id, j.name, j.platform, j.os, j.ip, j.drives, j.agent_version, j.status, j.created_at, j.last_seen, j.decided_at, j.decided_by,
+    h.name AS same_as FROM join_requests j LEFT JOIN hosts h ON h.machine_id = j.machine_id AND h.local = 0 ORDER BY j.created_at DESC`);
   return rows.map((r) => ({ ...r, waiting: r.status === 'approved' }));
 }
 

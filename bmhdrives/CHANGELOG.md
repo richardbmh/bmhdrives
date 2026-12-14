@@ -20,6 +20,13 @@
 - Windows: after a one-click update, the agent starts its scheduled task again itself.
 - macOS: the agent's log is rotated at 5 MB (3 old copies kept).
 - The Agents page says *Pull the new image* for outdated Docker agents, and Docker hosts keep showing their own OS.
+- **Replace Agent Key** now locks the old agent out: it can't get a new key with the setup token until an administrator approves it.
+- A machine asking to join with the same machine id as an existing host (a cloned VM, say) is flagged on the request, with what to do.
+- Windows: the restart after a one-click update waits correctly when there is no console window.
+- Changes to reading settings reach every host at once, instead of at its next report.
+- Fixed: saving Settings could undo a Daily Backups change made since the page loaded.
+- Fixed: commands queued together with an agent update were lost when the agent restarted.
+- Notification retries skip a channel that was turned off. The warranty badge follows the Warranty Reminder setting. Run Now asks only about drives on hosts that are reporting.
 - Note: after updating, test results that drives no longer reporting had in their own logs are gone; their other history is kept.
 - Smaller fixes: warranty end dates at the end of a month, Linux RAID arrays with flags such as *(auto-read-only)*, drives renamed between boots, the sudo hint in the Linux install command, links from Home Assistant to the app, and SSD sensors in Home Assistant.
 

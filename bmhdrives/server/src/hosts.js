@@ -111,7 +111,7 @@ export async function createHost(name) {
 
 export async function newHostKey(id) {
   const key = 'bda_' + crypto.randomBytes(30).toString('base64url');
-  await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ? WHERE id = ? AND local = 0', [sha256(key), key.slice(0, 10), id]);
+  await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ?, key_replaced = 1 WHERE id = ? AND local = 0', [sha256(key), key.slice(0, 10), id]);
   return key;
 }
 
@@ -122,6 +122,7 @@ export async function agentAuth(req) {
   const host = await db.get('SELECT * FROM hosts WHERE key_hash = ? AND local = 0', [sha256(token)]);
   if (!host) throw new HttpError(401, 'This agent key isn’t valid. Copy it again from Hosts in BmhDrives.');
   if (host.disabled) throw new HttpError(403, 'This host is turned off in BmhDrives.');
+  if (host.key_replaced) await db.run('UPDATE hosts SET key_replaced = 0 WHERE id = ?', [host.id]); // the new key is in use
   return host;
 }
 
@@ -177,7 +178,8 @@ export async function queueCommand(hostId, { action, drive = null, args = {}, te
 // Agent long poll: answers at once with waiting work, or after up to `wait` seconds.
 export async function poll(host, wait = 25) {
   const take = async () => {
-    const rows = await db.all("SELECT * FROM commands WHERE host_id = ? AND status = 'pending' ORDER BY created_at LIMIT 20", [host.id]);
+    // An update restarts the agent: hand it out after everything else in the batch.
+    const rows = await db.all("SELECT * FROM commands WHERE host_id = ? AND status = 'pending' ORDER BY action = 'update', created_at LIMIT 20", [host.id]);
     if (rows.length) await db.run(`UPDATE commands SET status = 'sent', sent_at = ? WHERE id IN (${rows.map(() => '?').join(',')})`, [Date.now(), ...rows.map((r) => r.id)]);
     return rows.map((r) => ({ id: r.id, action: r.action, args: parseJson(r.args, {}) }));
   };
@@ -225,7 +227,6 @@ export async function lastUpdates() {
   return Object.fromEntries(rows.map((r) => [r.host_id, r]));
 }
 
-// Starts a self-test (or queues it for the drive's host). Returns the test row.
 // Whether a self-test can be asked of this drive now. Checked before the wake prompt too, so nobody is
 // asked to wake a drive that would be refused anyway.
 export async function checkTestable(drive, kind = 'short') {
@@ -241,6 +242,7 @@ export async function checkTestable(drive, kind = 'short') {
   if (host?.offline) throw new HttpError(409, `${host.name} isn’t reporting, so it can’t start a self-test now. Try again when it’s back.`);
 }
 
+// Starts a self-test (or queues it for the drive's host). Returns the test row.
 export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false, wakeAt = null } = {}) {
   await checkTestable(drive, kind);
   const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [drive.id]);
@@ -317,10 +319,10 @@ export async function sleepingDrives(drives) {
     const devices = list.map((d) => ({ name: d.device, type: d.dev_type }));
     let idx = null;
     try {
-      if (host?.local) {
+      if (host?.local && config.localDrives) {
         idx = [];
         for (const [i, dev] of devices.entries()) if ((await collector.powerState(dev)) === 'standby') idx.push(i); // one at a time
-      } else if (host && !host.offline && !host.disabled && parseJson(host.agent_info, {})?.caps?.includes('power')) {
+      } else if (host && !host.local && !host.offline && !host.disabled && parseJson(host.agent_info, {})?.caps?.includes('power')) {
         idx = await askAgentPower(host.id, devices);
       }
     } catch (e) { log.warn(`power check on ${host?.name}: ${e.message}`); idx = null; }
@@ -344,8 +346,8 @@ async function askAgentPower(hostId, devices, waitMs = 15000) {
   return answer.message.split(',').filter(Boolean).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < devices.length);
 }
 
-export async function requestReport(hostId) {
-  await queueCommand(hostId, { action: 'report' });
+export async function requestReport(hostId, { fresh = true } = {}) {
+  await queueCommand(hostId, { action: 'report', args: { fresh } });
 }
 
 // ---- this server's own drives ----------------------------------------------------------------------------
@@ -416,8 +418,8 @@ async function runLocalBatch() {
     // Claim it: skip a command that was cancelled or taken since the list was read.
     const claimed = await db.run("UPDATE commands SET status = 'sent', sent_at = ? WHERE id = ? AND status = 'pending'", [Date.now(), c.id]);
     if (!claimed.changes) continue;
-    if (c.action === 'report') fresh = true;
     const a = parseJson(c.args, {});
+    if (c.action === 'report' && a.fresh !== false) fresh = true;
     try {
       if (c.action === 'test') await collector.startTest(a.device, a.kind);
       else if (c.action === 'abort') await collector.abortTest(a.device);

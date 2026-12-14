@@ -115,7 +115,7 @@ async function deliver(channelId, retry = null, attempt = 0) {
   const q = retry || queues.get(channelId);
   if (!retry) queues.delete(channelId);
   const c = await db.get('SELECT * FROM channels WHERE id = ?', [channelId]);
-  if (!c || !q?.list.length) return;
+  if (!c || !c.enabled || !q?.list.length) return; // a channel turned off since doesn't get retries
   try {
     await send(c, q.list);
     await db.run('UPDATE channels SET last_sent = ?, last_error = NULL WHERE id = ?', [Date.now(), c.id]);

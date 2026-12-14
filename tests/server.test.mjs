@@ -188,6 +188,25 @@ test('setup token: one command adds a machine, the same machine comes back as th
   assert.equal((await call('/api/agent/enroll', { method: 'POST', body: other })).status, 403);
   assert.equal((await call(`/api/joins/${stranger.id}`, { method: 'DELETE', token: admin })).status, 200);
   assert.equal((await call('/api/agent/enroll', { method: 'POST', body: other })).status, 202);
+  // After an admin replaces the host's key, its machine can't just reconnect with the setup token, even once
+  // the host is quiet. The request names the host it matches, and approving it re-keys that host.
+  const hostId = first.data.host.id;
+  const quietHost = async () => { const q = new (await import('node:sqlite')).DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db')); q.prepare('UPDATE hosts SET last_seen = ? WHERE id = ?').run(Date.now() - 3600000, hostId); q.close(); };
+  assert.equal((await call(`/api/hosts/${hostId}/key`, { method: 'POST', token: admin })).status, 200);
+  await quietHost();
+  const rq = { ...body, token: fresh, request: 'q'.repeat(32) };
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: rq })).status, 202, 'a replaced key needs approval');
+  const match = (await call('/api/joins', { token: admin })).data.requests.find((r) => r.same_as);
+  assert.equal(match.same_as, 'Garage NAS');
+  assert.equal((await call(`/api/joins/${match.id}/approve`, { method: 'POST', token: admin })).status, 200);
+  const back = await call('/api/agent/enroll', { method: 'POST', body: rq });
+  assert.equal(back.status, 200);
+  assert.equal(back.data.host.id, hostId, 'the same host, not a second one');
+  assert.equal((await call('/api/agent/poll?wait=0', { token: back.data.key })).status, 200);
+  // A quiet host whose key wasn't replaced reconnects at once, and leaves no join request behind.
+  await quietHost();
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: rq })).status, 200);
+  assert.equal((await call('/api/joins', { token: admin })).data.requests.filter((r) => r.same_as).length, 0);
   // Only admins see the token.
   const viewer = (await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } })).data.token;
   assert.equal((await call('/api/enroll', { token: viewer })).status, 403);
