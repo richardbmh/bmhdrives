@@ -13,6 +13,7 @@ const base = `http://127.0.0.1:${port}`;
 const httpsPort = port + 2500;
 let server;
 let admin;
+let serverLog = ''; // the server's output: the setup code is printed there
 
 async function call(p, { method = 'GET', body, token } = {}) {
   const res = await fetch(base + p, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -26,20 +27,80 @@ before(async () => {
   server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
     cwd: path.join(root, 'bmhdrives/server'),
     env: { ...process.env, HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', SCHEDULE_TICK_MS: '500', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'ignore'],
   });
+  server.stdout.on('data', (b) => { serverLog += b; });
   await until(async () => (await fetch(`${base}/health`).catch(() => null))?.ok);
 });
 after(() => { server?.kill(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
-test('first run: create the administrator from this machine', async () => {
+test('first run: the administrator needs the setup code from the log, even on this machine', async () => {
   const st = await call('/api/auth/status');
   assert.equal(st.data.setup_needed, true);
-  const out = await call('/api/auth/setup', { method: 'POST', body: { username: 'admin', name: 'Admin', password: 'a-good-password' } });
+  assert.equal(st.data.setup_code, true);
+  const setup = { username: 'admin', name: 'Admin', password: 'a-good-password' };
+  assert.equal((await call('/api/auth/setup', { method: 'POST', body: setup })).status, 403, 'no shortcut for localhost');
+  const code = await until(() => /setup code: (\d{8})/.exec(serverLog)?.[1]);
+  const out = await call('/api/auth/setup', { method: 'POST', body: { ...setup, setup_code: code } });
   assert.equal(out.status, 200, JSON.stringify(out.data));
   admin = out.data.token;
   const again = await call('/api/auth/setup', { method: 'POST', body: { username: 'x', name: 'x', password: 'another-password' } });
   assert.notEqual(again.status, 200);
+});
+
+test('Home Assistant app: the first administrator only through Home Assistant’s panel', () => {
+  const auth = path.join(root, 'bmhdrives/server/src/auth.js');
+  const out = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e',
+    `const a = await import(${JSON.stringify(auth)}); const r = (ip) => ({ socket: { remoteAddress: ip }, headers: {} }); console.log(JSON.stringify([a.setupAllowed(r('192.168.1.20')), a.setupAllowed(r('::ffff:172.30.32.2'))]));`],
+  { env: { ...process.env, SUPERVISOR_TOKEN: 'test', DATA_DIR: path.join(tmp, 'addon'), LOG_LEVEL: 'error' }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(out.trim().split('\n').pop()), [false, true], 'the open port is refused; ingress is allowed');
+});
+
+test('HTTPS: a browser on plain HTTP from another machine moves to HTTPS; scripts with an API key don’t', async () => {
+  const remote = { 'X-Forwarded-For': '192.168.1.50' }; // without TRUST_PROXY this marks a request as not from this machine
+  const page = await fetch(`${base}/drives?x=1`, { headers: remote, redirect: 'manual' });
+  assert.equal(page.status, 308);
+  assert.equal(page.headers.get('location'), `https://127.0.0.1:${httpsPort}/drives?x=1`);
+  const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { ...remote, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'a-good-password' }) });
+  assert.equal(login.status, 403);
+  assert.equal((await login.json()).https, `https://127.0.0.1:${httpsPort}`);
+  assert.equal((await fetch(`${base}/api/me`, { headers: { ...remote, Authorization: `Bearer ${admin}` } })).status, 403, 'no session over plain HTTP');
+  assert.equal((await fetch(`${base}/health`, { headers: remote })).status, 200);
+  const key = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'script', scope: 'read' } })).data.key;
+  assert.equal((await fetch(`${base}/api/integration/state`, { headers: { ...remote, Authorization: `Bearer ${key}` } })).status, 200, 'API keys still work over HTTP');
+  assert.equal((await fetch(`${base}/api/tls/certificate`, { headers: remote })).status, 403, 'the certificate only over HTTPS');
+  const cert = await fetch(`${base}/api/tls/certificate`);
+  assert.match(await cert.text(), /BEGIN CERTIFICATE/);
+  // Turned off in Settings: plain HTTP works again.
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { webHttpsOnly: false } });
+  assert.notEqual((await fetch(`${base}/drives`, { headers: remote, redirect: 'manual' })).status, 308);
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { webHttpsOnly: true } });
+});
+
+test('backups without a password leave out the HTTPS key and saved tokens', async () => {
+  const enroll = (await call('/api/enroll', { token: admin })).data.token;
+  await call('/api/settings/ha', { method: 'PUT', token: admin, body: { url: 'http://ha.local:8123', token: 'ha-secret-token-for-test' } });
+  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: '' }) });
+  assert.equal(res.status, 200);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const hl = buf.readUInt32BE(8);
+  const head = JSON.parse(buf.subarray(12, 12 + hl).toString());
+  assert.equal(head.secrets, false);
+  const all = (await import('node:zlib')).gunzipSync(buf.subarray(12 + hl));
+  const n = all.readUInt32BE(0);
+  assert.equal(JSON.parse(all.subarray(4, 4 + n).toString()).tls, null, 'no HTTPS private key');
+  const sqlite = all.subarray(4 + n);
+  assert.ok(sqlite.length > 1000);
+  assert.ok(!sqlite.includes(Buffer.from(enroll)), 'no setup token, not even in free pages');
+  assert.ok(!sqlite.includes(Buffer.from('ha-secret-token-for-test')), 'no Home Assistant token');
+  await call('/api/settings/ha', { method: 'PUT', token: admin, body: { url: '', clear_token: true } });
+});
+
+test('an agent can report at most 256 drives', async () => {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Too many' } });
+  const drives = Array.from({ length: 257 }, (_, i) => ({ device: { name: `/dev/sd${i}` }, asleep: true }));
+  assert.equal((await call('/api/agent/report', { method: 'POST', token: made.data.key, body: { drives } })).status, 400);
+  await call(`/api/hosts/${made.data.host.id}`, { method: 'DELETE', token: admin });
 });
 
 test('the server reads its own drives without an agent', async () => {

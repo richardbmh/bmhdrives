@@ -31,7 +31,7 @@ function useRoute() {
 }
 
 // ---- sign in / first run (as in BmhTalk and BmhFleet) -------------------------------------------------
-function Login({ setup, needCode, onDone }) {
+function Login({ setup, needCode, inHa, onDone }) {
   const [f, setF] = useState({ username: '', name: '', password: '', password2: '', code: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,6 +45,8 @@ function Login({ setup, needCode, onDone }) {
       session.set(out.token); onDone(out.user);
     } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
   };
+  // The Home Assistant app makes its first administrator from Home Assistant's own panel only.
+  if (setup && inHa) return <div class="login"><form><Mark size={44} /><h1>Set Up BmhDrives</h1><p>Open BmhDrives from Home Assistant’s sidebar to create the administrator. You can sign in here afterwards.</p></form></div>;
   return (
     <div class="login">
       <form onSubmit={submit}>
@@ -194,7 +196,7 @@ function App() {
 
   if (!status) return null;
   if (!user && status.offline) return <div class="login"><form><Mark size={44} /><h1>BmhDrives</h1><p>Can’t reach the BmhDrives server. Start it, then reload this page.</p><button type="button" class="btn primary" onClick={() => location.reload()}>Reload Page</button></form></div>;
-  if (!user) return <><Login setup={status.setup_needed} needCode={status.setup_code} onDone={(u) => { setStatus({ ...status, setup_needed: false }); signedIn(u); }} /><Toasts /></>;
+  if (!user) return <><Login setup={status.setup_needed} needCode={status.setup_code} inHa={status.setup_in_ha} onDone={(u) => { setStatus({ ...status, setup_needed: false }); signedIn(u); }} /><Toasts /></>;
 
   const signOut = async () => { await api('api/auth/logout', { method: 'POST' }).catch(() => {}); session.set(null); setUser(null); location.hash = '#/'; };
   const can = (role) => ['viewer', 'operator', 'admin'].indexOf(user.role) >= ['viewer', 'operator', 'admin'].indexOf(role);

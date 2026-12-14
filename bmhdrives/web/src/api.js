@@ -32,6 +32,8 @@ export async function api(path, { method = 'GET', body, raw, headers = {} } = {}
   let data = null;
   if (res.headers.get('content-type')?.includes('json')) { try { data = await res.json(); } catch { data = null; } }
   if (res.status === 401 && !path.includes('auth/')) { session.set(null); onAuthLost(); throw new AuthError(data?.error || 'Your session ended. Sign in again.'); }
+  // Opened over plain HTTP from another machine: carry on over HTTPS.
+  if (res.status === 403 && data?.https && location.protocol === 'http:') { location.href = data.https + location.pathname + location.search + location.hash; }
   if (!res.ok) throw Object.assign(new Error(data?.error || 'Something went wrong. Try again.'), { status: res.status, data });
   return data;
 }

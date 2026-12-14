@@ -9,7 +9,7 @@ import { bootstrapAdmin, pruneSessions } from './auth.js';
 import { logger } from './log.js';
 import { loadTls, tlsState } from './tls.js';
 import { prefs } from './db.js';
-import { isSecure } from './auth.js';
+import { isSecure, httpsAddressFor } from './auth.js';
 
 const log = logger('main');
 process.on('unhandledRejection', (e) => log.error(`unhandled: ${e?.stack || e}`));
@@ -31,6 +31,15 @@ async function onRequest(req, res) {
   req.query = url.searchParams;
   const p = url.pathname;
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  // Browsers on plain HTTP from another machine move to HTTPS. Agents and health checks keep their own rules.
+  if (p !== '/health' && !p.startsWith('/agent/') && !p.startsWith('/api/agent/')) {
+    const secure = await httpsAddressFor(req);
+    if (secure && p.startsWith('/api/')) req.httpsAddress = secure; // the API refuses sign-in and sessions
+    else if (secure && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(308, { Location: secure + (req.url.startsWith('/') ? req.url : '/'), 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+  }
   if (p.startsWith('/api/')) {
     if (await router.handle(req, res, p)) return;
     return json(res, 404, { error: 'That address doesn’t exist.' });
@@ -60,7 +69,7 @@ server.listen(config.httpPort, () => log.info(`BmhDrives ${config.version} liste
 if (config.httpsPort) {
   try {
     const t = loadTls(config.dataDir);
-    Object.assign(tlsState, { enabled: true, port: config.httpsPort, pin: t.pin, fingerprint: t.fingerprint, own: t.own, valid_to: t.valid_to, subject: t.subject });
+    Object.assign(tlsState, { enabled: true, port: config.httpsPort, pin: t.pin, fingerprint: t.fingerprint, own: t.own, valid_to: t.valid_to, subject: t.subject, cert: t.cert });
     const secure = https.createServer({ cert: t.cert, key: t.key, minVersion: 'TLSv1.2' }, (req, res) => {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000');
       handle(req, res);
@@ -71,7 +80,7 @@ if (config.httpsPort) {
       const n = loadTls(config.dataDir);
       if (n.pin === tlsState.pin) return false;
       secure.setSecureContext({ cert: n.cert, key: n.key, minVersion: 'TLSv1.2' });
-      Object.assign(tlsState, { pin: n.pin, fingerprint: n.fingerprint, valid_to: n.valid_to, subject: n.subject });
+      Object.assign(tlsState, { pin: n.pin, fingerprint: n.fingerprint, valid_to: n.valid_to, subject: n.subject, cert: n.cert });
       log.info(`HTTPS key replaced from a backup, key pin ${n.pin}`);
       return true;
     };
@@ -79,7 +88,7 @@ if (config.httpsPort) {
     // A client that drops the connection during the handshake (a Windows installer, a wrong pin): say why.
     // A reset is an agent closing its certificate check (agents before 0.4.1 do this): not a failure.
     secure.on('tlsClientError', (e, sock) => log[e.code === 'ECONNRESET' ? 'debug' : 'warn'](`HTTPS handshake with ${sock?.remoteAddress?.replace(/^::ffff:/, '') || 'a client'} failed: ${e.code || e.message}`));
-    secure.listen(config.httpsPort, () => log.info(`HTTPS on :${config.httpsPort} with ${t.own ? 'your certificate' : 'BmhDrives’ own certificate'}, key pin ${t.pin}`));
+    secure.listen(config.httpsPort, () => log.info(`HTTPS on :${config.httpsPort} with ${t.own ? 'your certificate' : 'BmhDrives’ own certificate'}, key pin ${t.pin}, SHA-256 fingerprint ${t.fingerprint}`));
   } catch (e) { log.error(`HTTPS is off: ${e.message}`); }
 }
 for (const s of servers) {

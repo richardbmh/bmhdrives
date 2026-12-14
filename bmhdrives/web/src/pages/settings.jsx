@@ -145,10 +145,14 @@ function Backups() {
   const [dl, setDl] = useState(false);
   const [restore, setRestore] = useState(null); // 'file' or a saved backup
   const [done, setDone] = useState(null);
+  const [bpw, setBpw] = useState(''); // a new password for saved backups
   if (!q.data) return null;
   const list = q.data.backups;
   const k = keep ?? q.data.keep;
   const saveKeep = async () => { try { await api('api/settings/prefs', { method: 'PUT', body: { backupKeep: k } }); toast('Daily backups saved', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
+  const savePw = async (clear) => {
+    try { await api('api/settings/backup-password', { method: 'PUT', body: { password: clear ? '' : bpw } }); setBpw(''); toast(clear ? 'Saved backups no longer have a password' : 'Saved backups now have a password', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
+  };
   const saveNow = async () => { try { await api('api/backups', { method: 'POST' }); toast('Backup saved on this server', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   const get = async (b) => { try { await download(`api/backups/${encodeURIComponent(b.name)}`, b.name); } catch (e) { toast(e.message, 'negative'); } };
   const del = async (b) => {
@@ -156,7 +160,7 @@ function Backups() {
     try { await api(`api/backups/${encodeURIComponent(b.name)}`, { method: 'DELETE' }); toast('Backup deleted'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
   };
   return (
-    <Section title="Backup And Restore" desc="A backup holds every setting, host, drive and its history, user, channel and this server’s HTTPS key.">
+    <Section title="Backup And Restore" desc="A backup holds every setting, host, drive and its history, user and channel. With a password, also this server’s HTTPS key and saved tokens.">
       <div class="toolbar">
         <button class="btn primary" onClick={() => setDl(true)}><Icon name="download" size={16} />Download Backup</button>
         <button class="btn" onClick={() => setRestore('file')}><Icon name="upload" size={16} />Restore From File</button>
@@ -164,6 +168,13 @@ function Backups() {
       {q.data.addon && <p class="muted" style={{ margin: 0 }}>Home Assistant backups include BmhDrives too.</p>}
       <div class="form-grid">
         <Field label="Keep Daily Backups" help="Saved each night on this server. 0 turns them off">{(id) => <Num id={id} value={k} onInput={setKeep} unit="days" />}</Field>
+      </div>
+      <div class="form-grid">
+        <Field label="Password For Saved Backups" help={q.data.password_set ? 'Set. Saved backups are encrypted and hold everything. Enter a new one to replace it.' : 'Optional. Without one, saved backups leave out the HTTPS key and saved tokens.'}>{(id) => <Text id={id} type="password" value={bpw} onInput={setBpw} autoComplete="new-password" />}</Field>
+      </div>
+      <div class="toolbar">
+        <button class="btn small" disabled={bpw.length > 0 && bpw.length < 8 || !bpw} onClick={() => savePw(false)}>Save Password</button>
+        {q.data.password_set && <button class="btn small quiet" onClick={() => savePw(true)}>Remove Password</button>}
       </div>
       <div class="toolbar">
         <button class="btn small" disabled={k === q.data.keep} onClick={saveKeep}>Save Daily Backups</button>
@@ -216,7 +227,7 @@ function DownloadBackup({ onClose }) {
       <button class="btn" onClick={onClose}>Cancel</button>
       <button class="btn primary" disabled={busy || (pw.length > 0 && pw.length < 8)} onClick={go}>{busy ? 'Making Backup…' : 'Download Backup'}</button>
     </>}>
-      <Field label="Password (Optional)" help="At least 8 characters. Without one, anyone with the file can read saved passwords and tokens. A lost password can’t be recovered">
+      <Field label="Password (Optional)" help="At least 8 characters; a lost password can’t be recovered. With one, the backup holds everything, encrypted. Without one, it leaves out the HTTPS key and saved tokens: restored on another machine, agents need installing again and Home Assistant’s token entering again">
         {(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="new-password" />}
       </Field>
     </Modal>

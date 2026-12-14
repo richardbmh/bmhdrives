@@ -100,6 +100,7 @@ export const DEFAULT_PREFS = {
   scanHours: 6,           // with standby: look for new or removed drives this often (listing can wake drives)
   wakeHours: 0,           // with standby: read a drive that slept through every reading this often (0: never, only while spinning)
   agentsHttpsOnly: false, // refuse agents (and agent downloads) over plain HTTP
+  webHttpsOnly: true,     // browsers on plain HTTP from another machine move to HTTPS (sign-in and sessions never in the clear)
   readingsDays: 730,      // attribute history kept
   tempsDays: 365,         // temperature history kept
   auditDays: 0,           // 0 keeps everything

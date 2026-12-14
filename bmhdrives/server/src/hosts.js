@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const log = logger('hosts');
-const SAFE_DEV = /^[\w./:,+\-\\[\]]{1,200}$/;
+const MAX_DRIVES = 256; // per report: more is a broken or hostile agent, not a machine
+const SAFE_DEV = /^(?!-)[\w./:,+\-\\[\]]{1,200}$/; // no leading dash: it would be a smartctl option
 
 export function publicHost(h, extra = {}) {
   if (!h) return null;
@@ -129,6 +130,7 @@ export async function agentAuth(req) {
 // A report from an agent or from this server's own collector.
 export async function receiveReport(host, report, ip = null, secure = null) {
   if (!report || !Array.isArray(report.drives)) throw new HttpError(400, 'The report couldn’t be read.');
+  if (report.drives.length > MAX_DRIVES) throw new HttpError(400, `A host can report up to ${MAX_DRIVES} drives.`);
   const sys = report.system || {};
   const now = Date.now();
   const wasOffline = host.offline;
@@ -484,6 +486,10 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
   if (!container && info.version !== rel.version) args.files = rel.files;
   const move = secure ? secureAddressFor(info.url) : null;
   if (move) Object.assign(args, move);
+  // Agents take new code only over HTTPS: one on plain HTTP with nowhere to move must be installed again.
+  if (args.files && !args.url && !String(info.url || '').startsWith('https:')) {
+    throw new HttpError(409, `The agent on ${h.name} connects over plain HTTP, and agents take updates only over HTTPS. Turn on HTTPS, or run the HTTPS install command on that machine.`);
+  }
   const howToUpdate = info.managed === 'docker' ? `${h.name} runs the agent in Docker: pull the new bmhdrives-agent image and recreate the container.` : `${h.name} runs the agent as a Home Assistant app: update it in Home Assistant.`;
   if (!args.files && !args.url) throw new HttpError(409, container && info.version !== rel.version ? howToUpdate : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);
   await queueCommand(h.id, { action: 'update', args });

@@ -310,7 +310,9 @@ BmhDrives serves HTTPS on port **8443** with its own certificate. It makes the c
 - The agent talks only to the server that holds that key. Nobody on the network can read the traffic or pose as BmhDrives.
 - An agent given the wrong pin refuses the server before sending anything, including its Enrollment Token.
 
-Port 8097 stays plain HTTP for the web app. You can also open the app over HTTPS on 8443; your browser asks you once to trust the certificate.
+**The web app uses HTTPS too.** A browser that opens BmhDrives over plain HTTP (port 8097) from another machine moves to HTTPS on 8443, so passwords and sessions never cross the network in the clear. Sign-in and sessions over plain HTTP are refused. Scripts and the Home Assistant integration can still use HTTP with an API key, and agents follow their own setting (below). Opening BmhDrives on the server itself (`localhost`) and Home Assistant's panel stay on HTTP.
+
+Browsers warn about BmhDrives' own certificate until you trust it. On the Agents page, under **Encryption**, select **Download Certificate**, check that its SHA-256 fingerprint matches the one shown there and in the server log, and add it to your system or browser as a trusted certificate. To turn this off, use **Use HTTPS For The Web App** on the same page. If HTTPS can't be reached, set `WEB_HTTPS_ONLY=off` to get back in. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to it.
 
 Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** on the Agents page. BmhDrives then refuses plain-HTTP reports and agent downloads.
 
@@ -644,7 +646,8 @@ Administrators find these under **Settings → Backup And Restore**:
 ## Security
 
 **Signing in**
-- Creating the first account needs the setup code from the server log. The exceptions are creating it from the server itself, or setting `ADMIN_PASSWORD`.
+- Creating the first account needs the setup code from the server log, also on the server itself, unless `ADMIN_PASSWORD` is set. The Home Assistant app creates it only from Home Assistant's panel, never from its open port.
+- Passwords and sessions travel only over HTTPS from other machines (see [Encryption](#encryption)).
 - Passwords are hashed with scrypt.
 - Failed sign-ins are throttled per address and per account.
 
@@ -662,13 +665,18 @@ All of them are stored as hashes and can be revoked.
 **Agents and drives**
 - Device names are checked strictly, then passed to `smartctl` as separate arguments, never through a shell.
 - Agents talk to the server over HTTPS with a pinned key (see [Encryption](#encryption)). The server can refuse plain-HTTP agents.
-- Agent updates are checked file by file against SHA-256 checksums before any file is replaced.
+- Agent updates come only over HTTPS (with the pinned key, or a trusted certificate), and each file is checked against its SHA-256 checksum before any file is replaced. The server can move an agent from HTTP to HTTPS only on the same machine.
+- Device names that start with `-` are refused, so they can't become `smartctl` options.
+- A host can report up to 256 drives, and Markdown in drive names stays literal in notifications.
+- The Enrollment Token stays on each agent host, so an agent can set itself up again after losing its key. After installing a batch of agents, select **New Token** on the Agents page: hosts already set up keep their keys.
 
 **Behind a reverse proxy**
 - Set `TRUST_PROXY=1`. Sign-in throttling then sees the real client address, and `X-Forwarded-Proto` counts as HTTPS.
+- Set it only behind a proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto` itself. Without one, any client could claim another address (escaping sign-in throttling) or claim HTTPS (getting past **Only Accept Agents Over HTTPS** and the move to HTTPS).
 
 **Backups**
-- Saved backups are readable only by the server's user (mode 600). Downloads can be encrypted; see [Backup and restore](#backup-and-restore).
+- Saved backups are readable only by the server's user (mode 600).
+- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key and saved tokens (the Home Assistant token, the integration key and the Enrollment Token). Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
 
 ## Settings reference
 
@@ -680,6 +688,8 @@ All of them are stored as hashes and can be revoked.
 | `HTTPS_PORT` | `8443` | HTTPS with BmhDrives' own certificate. `0` turns it off. |
 | `TLS_CERT`, `TLS_KEY` | | Your own certificate and key (PEM), used instead. |
 | `TLS_NAMES` | | Extra names for BmhDrives' own certificate, such as `nas.home.lan`. |
+| `HTTPS_PUBLIC_PORT` | `HTTPS_PORT` | The HTTPS port as browsers reach it, when Docker publishes 8443 on another port. |
+| `WEB_HTTPS_ONLY` | on | `off` keeps the web app on plain HTTP whatever Settings say: a way back in when HTTPS can't be reached. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | The database, the HTTPS key and daily backups. |
 | `LOCAL_DRIVES` | `on` | `off` if this server shouldn't read its own drives. |
 | `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`, such as `/dev/sda:megaraid,0; /dev/sda:megaraid,1`. |

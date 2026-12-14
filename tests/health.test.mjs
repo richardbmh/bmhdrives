@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { assess, identity, driveKey, selfTests } from '../bmhdrives/server/src/health.js';
+import { readDrive } from '../bmhdrives/server/src/collector.js';
+import { markdownEscape } from '../bmhdrives/server/src/http.js';
 
 const fixture = (n) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), 'utf8'));
 
@@ -88,4 +90,13 @@ test('self-test log: aborted and interrupted are not passed; a failure at 0% rem
   const row = (value, string) => ({ type: { string: 'Short offline' }, status: { value, string, passed: false }, lifetime_hours: 100 });
   const log = selfTests({ device: { protocol: 'ATA' }, ata_smart_self_test_log: { standard: { table: [row(0x10, 'Aborted by host'), row(0x20, 'Interrupted'), row(0x70, 'Completed: read failure')] } } }).log;
   assert.deepEqual(log.map((x) => x.result), ['aborted', 'aborted', 'failed']);
+});
+
+test('a device name or type that starts with a dash never reaches smartctl', async () => {
+  assert.equal((await readDrive({ name: '--set=standby,now' })).error, 'Invalid device name.');
+  assert.equal((await readDrive({ name: '/dev/sda', type: '-T' })).error, 'Invalid device name.');
+});
+
+test('agent text in Markdown notifications stays literal', () => {
+  assert.equal(markdownEscape('[click](http://x) *bold*'), '\\[click\\]\\(http://x\\) \\*bold\\*');
 });

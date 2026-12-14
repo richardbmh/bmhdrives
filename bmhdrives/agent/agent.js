@@ -29,7 +29,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState } from './collector.js';
 
-export const VERSION = '0.5.1';
+export const VERSION = '0.5.2';
 const CAPS = ['update', 'tls', 'reading', 'power'];
 const HA_OPTIONS = '/data/options.json';
 
@@ -345,20 +345,26 @@ function restart() {
 // cut the agent off.
 const UPDATABLE = new Set(['agent.js', 'collector.js', 'package.json']);
 async function update(a) {
-  const files = Object.entries(a.files || {});
-  const got = [];
-  for (const [f, hash] of files) {
-    if (!UPDATABLE.has(f) || !/^[a-f0-9]{64}$/.test(String(hash))) throw new Error(`The update lists an unexpected file ${f}.`);
-    const r = await request('GET', `/agent/${f}`, { timeout: 60000 });
-    if (r.status !== 200) throw new Error(`Downloading ${f} failed (${r.status}).`);
-    if (sha256(r.body).toString('hex') !== hash) throw new Error(`${f} didn’t match its checksum, so nothing was changed.`);
-    got.push([f, r.body]);
-  }
+  // Move first (HTTP to HTTPS), then fetch any new code over the new connection.
   let next = null;
   if (a.url) {
     next = { url: String(a.url).replace(/\/+$/, ''), pin: String(a.pin || '') };
     if (!/^https?:\/\/\S+$/.test(next.url) || (next.pin && !PIN_RE.test(next.pin))) throw new Error('The new address isn’t valid.');
+    // Only to the same machine (its HTTPS port), so nobody can send this agent, and its key, to another server.
+    if (new URL(next.url).hostname !== new URL(conn.url).hostname) throw new Error(`The new address must be the same machine as ${conn.url}.`);
     try { await call('/api/agent/hello', { base: next, timeout: 20000 }); } catch (e) { throw new Error(`Couldn’t reach BmhDrives at ${next.url} (${e.message}), so the agent stays on ${conn.url}.`); }
+  }
+  // New code runs as root: take it only from a server whose identity is checked (pinned key, or a trusted certificate).
+  const via = next || conn;
+  const files = Object.entries(a.files || {});
+  if (files.length && !via.url.startsWith('https:')) throw new Error('Updates come only over HTTPS. Install the agent again with the HTTPS command from Agents in BmhDrives.');
+  const got = [];
+  for (const [f, hash] of files) {
+    if (!UPDATABLE.has(f) || !/^[a-f0-9]{64}$/.test(String(hash))) throw new Error(`The update lists an unexpected file ${f}.`);
+    const r = await request('GET', `/agent/${f}`, { timeout: 60000, base: via });
+    if (r.status !== 200) throw new Error(`Downloading ${f} failed (${r.status}).`);
+    if (sha256(r.body).toString('hex') !== hash) throw new Error(`${f} didn’t match its checksum, so nothing was changed.`);
+    got.push([f, r.body]);
   }
   if (got.length && process.env.BMHDRIVES_NO_SELF_UPDATE) throw new Error('This agent is updated with its app or image, not remotely.');
   for (const [f, b] of got) fs.writeFileSync(path.join(HERE, `${f}.new`), b);

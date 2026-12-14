@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Security:
+- **The web app uses HTTPS with BmhDrives' own certificate.** Browsers that open it over plain HTTP from another machine move to HTTPS, so passwords and sessions never cross the network in the clear; sign-in and sessions over plain HTTP are refused. Download the certificate under Agents → Encryption to trust it. API keys still work over HTTP. Turn it off with **Use HTTPS For The Web App**, or `WEB_HTTPS_ONLY=off`.
+- **Home Assistant app: the first administrator is created only from Home Assistant's panel.** Before, anyone who could reach port 8097 could create it until someone opened the panel.
+- **Agents take new code only over HTTPS**, and the server can move an agent only to the same machine. Before, someone between an agent on plain HTTP and the server could send it code or redirect it. Agent 0.5.2.
+- **Backups without a password leave out the HTTPS private key and saved tokens.** Set **Password For Saved Backups** to keep everything in daily backups, encrypted.
+- The setup code is needed on the server itself too (a reverse proxy on the same machine made every visitor look local).
+- Device names starting with `-` are refused; Markdown in drive names stays literal in notifications; a report can hold up to 256 drives.
+
 - **A self-test never wakes a sleeping hard drive by surprise.** Starting one by hand, or **Run Now** on a schedule, first checks whether the drives are spinning, without waking them. If one is asleep, BmhDrives asks: **Wake And Continue** or **Stop**. In Home Assistant, press the test button a second time within 60 seconds to wake the drive. Agents check drives live from 0.5.1; older agents answer from their last reading.
 - **Each schedule chooses what to do with a sleeping hard drive:** wait for it (the default), wait 1 to 6 days and then wake it, or wake it now. This replaces the global **Run Self-Tests Only While Spinning** setting; schedules made while it was off keep waking drives.
 - Fixed: self-tests that were aborted or interrupted were recorded as passed, which could hide an earlier failed test. Each drive's own self-test log is read again after updating.

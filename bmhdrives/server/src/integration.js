@@ -8,6 +8,7 @@ import { listDrives, counts } from './drives.js';
 import { listHosts, bayName } from './hosts.js';
 import { publicSchedule } from './schedules.js';
 import { logger } from './log.js';
+import { tlsState } from './tls.js';
 
 const log = logger('integration');
 
@@ -59,6 +60,9 @@ export async function announceToHomeAssistant() {
     try {
       const info = await fetch('http://supervisor/addons/self/info', { headers: { Authorization: `Bearer ${process.env.SUPERVISOR_TOKEN}` }, signal: AbortSignal.timeout(5000) }).then((r) => r.json());
       if (info?.data?.hostname) host = info.data.hostname;
+      // The host port Home Assistant publishes 8443 on (null: turned off), for moving browsers to HTTPS.
+      const net = info?.data?.network;
+      if (net && typeof net === 'object' && '8443/tcp' in net) tlsState.publicPort = Number(net['8443/tcp']) || null;
       if (info?.data?.slug) slug = info.data.slug;
     } catch { /* keep the container hostname */ }
     const res = await fetch('http://supervisor/discovery', {

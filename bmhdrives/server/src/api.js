@@ -29,8 +29,14 @@ const role = requireRole;
 const ingressPeer = (req) => (req.socket.remoteAddress || '').replace(/^::ffff:/, '') === '172.30.32.2';
 
 // ---- auth ---------------------------------------------------------------------------------------
+// Passwords never cross the network in the clear: over plain HTTP from another machine, sign in over HTTPS.
+const noPlainSignIn = (req) => {
+  if (req.httpsAddress) throw new HttpError(403, 'Sign in over HTTPS, so your password isn’t sent in the clear.', { https: req.httpsAddress });
+};
 router.get('/api/auth/status', async (req) => ({
   setup_needed: (await userCount()) === 0,
+  // The Home Assistant app creates its first administrator only from Home Assistant's panel.
+  setup_in_ha: config.isAddon && !ingressPeer(req),
   setup_code: setupCodeRequired(),
   ingress: config.ingressSso && ingressPeer(req) && Boolean(req.headers['x-remote-user-id']),
   version: config.version,
@@ -39,6 +45,8 @@ router.get('/api/auth/status', async (req) => ({
 let setupLock = Promise.resolve();
 router.post('/api/auth/setup', async (req) => {
   const b = await readJson(req);
+  noPlainSignIn(req);
+  if (config.isAddon && !ingressPeer(req)) throw new HttpError(403, 'Open BmhDrives from Home Assistant’s sidebar to set it up.');
   const key = `setup|${clientIp(req)}`;
   if (throttled(key, 10, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
   if (!setupAllowed(req, b.setup_code)) { fail(key, 10, Date.now()); throw new HttpError(403, 'The setup code is wrong. Find it in the BmhDrives log (docker logs bmhdrives).'); }
@@ -55,6 +63,7 @@ router.post('/api/auth/setup', async (req) => {
 
 router.post('/api/auth/login', async (req) => {
   const b = await readJson(req);
+  noPlainSignIn(req);
   const { token, user } = await login(b.username, b.password, req);
   return { token, user: publicUser(user) };
 });
@@ -317,10 +326,20 @@ router.put('/api/hosts/:id/layout', role('operator'), async (req) => {
   return { host: publicHost(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])) };
 });
 
+// This server's certificate, to trust in a browser or the system so it stops warning. Public, but handed
+// out only over HTTPS (or to this machine), so nobody on the way can swap it.
+router.get('/api/tls/certificate', async (req, res) => {
+  if (req.httpsAddress) throw new HttpError(403, 'Download the certificate over HTTPS.', { https: req.httpsAddress });
+  if (!tlsState.enabled || !tlsState.cert) throw new HttpError(404, 'HTTPS is off, so there is no certificate.');
+  res.writeHead(200, { 'Content-Type': 'application/x-pem-file', 'Content-Disposition': 'attachment; filename="bmhdrives.crt"', 'Cache-Control': 'no-store' });
+  res.end(tlsState.cert);
+});
+
 // ---- adding machines with one command (setup token) ----------------------------------------------------
 const tlsInfo = async () => ({
   enabled: tlsState.enabled, port: tlsState.port || null, pin: tlsState.enabled && !tlsState.own ? tlsState.pin : null, own: Boolean(tlsState.own),
   fingerprint: tlsState.fingerprint || null, cert_sha256: tlsState.fingerprint ? tlsState.fingerprint.replace(/:/g, '') : null, only: (await prefs()).agentsHttpsOnly,
+  web_only: (await prefs()).webHttpsOnly && !config.webHttpsOff, web_forced_off: config.webHttpsOff,
 });
 router.get('/api/enroll', role('admin'), async () => {
   const t = await enrollToken();
@@ -527,7 +546,17 @@ const sendBackup = (res, name, file) => {
   res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${name}"`, 'Content-Length': file.length, 'Cache-Control': 'no-store' });
   res.end(file);
 };
-router.get('/api/backups', role('admin'), async () => ({ backups: listBackups(), keep: (await prefs()).backupKeep, folder: backupDir(), addon: config.isAddon }));
+router.get('/api/backups', role('admin'), async () => ({ backups: listBackups(), keep: (await prefs()).backupKeep, folder: backupDir(), addon: config.isAddon, password_set: Boolean(await settings.get('backup_password', '')) }));
+// The password for backups kept on this server (daily, and Save Backup Now). With one, they hold everything,
+// encrypted; without, they leave out the HTTPS key and saved tokens.
+router.put('/api/settings/backup-password', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const pw = String(b.password || '');
+  if (pw && pw.length < 8) throw new HttpError(400, 'Use a password of at least 8 characters, or leave it empty.');
+  await settings.set('backup_password', pw);
+  await audit({ req, action: 'backup.password', summary: pw ? 'Set the password for saved backups' : 'Removed the password for saved backups' });
+  return { password_set: Boolean(pw) };
+});
 // Download a new backup now (optionally with a password). Not kept on the server.
 router.post('/api/backups/download', role('admin'), async (req, res) => {
   const b = await readJson(req);
@@ -539,7 +568,7 @@ router.post('/api/backups/download', role('admin'), async (req, res) => {
 });
 // Save a backup on the server now.
 router.post('/api/backups', role('admin'), async (req) => {
-  const name = saveBackup(await makeBackup({ reason: 'manual' }));
+  const name = saveBackup(await makeBackup({ reason: 'manual', password: (await settings.get('backup_password', '')) || '' }));
   await audit({ req, action: 'backup.create', summary: `Saved backup ${name}` });
   return { name };
 });
@@ -578,7 +607,7 @@ router.get('/api/settings', role('admin'), async () => {
 });
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
-  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
+  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), webHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);
