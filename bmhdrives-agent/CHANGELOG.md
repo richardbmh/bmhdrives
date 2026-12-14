@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0 (2026-12-14)
+
+Agent 0.5.2.
+
+- **BmhDrives can move the agent only to the same machine** (from HTTP to its HTTPS address). Before, someone between the agent on plain HTTP and the server could redirect it, and its key, to another server.
+- Checks live whether a hard drive is spinning, without waking it, so BmhDrives can ask before a self-test wakes a sleeping drive.
+- A failed drive scan keeps this host's name, system and logo in BmhDrives instead of clearing them until the next good report.
+- Device names starting with `-` are refused.
+
+## 0.5.0
+
+- **Asks to join, and an administrator approves it.** With a setup token, the agent asks BmhDrives to join and waits; an administrator sees the request with **Approve** and **Decline**. A host that already joined reconnects as before.
+- Closes its certificate check cleanly, so the BmhDrives log no longer shows resets.
+
+## 0.4.0
+
+- **Hard drives are read only while spinning by default**, from the moment the agent starts, so restarting it no longer wakes sleeping drives.
+
 ## 0.3.0
 
 - Connects over HTTPS with BmhDrives' key pin (`server_pin`): encrypted, and only to your BmhDrives server.

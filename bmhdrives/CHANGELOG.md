@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-14)
 
 Security:
 - **Everyone signs in once after updating:** browsers keep the session separately for the HTTP and HTTPS addresses.
@@ -12,6 +12,7 @@ Security:
 - The setup code is needed on the server itself too (a reverse proxy on the same machine made every visitor look local).
 - Device names starting with `-` are refused; Markdown in drive names stays literal in notifications; a report can hold up to 256 drives.
 
+Self-tests, schedules and fixes:
 - **A self-test never wakes a sleeping hard drive by surprise.** Starting one by hand, or **Run Now** on a schedule, first checks whether the drives are spinning, without waking them. If one is asleep, BmhDrives asks: **Wake And Continue** or **Stop**. In Home Assistant, press the test button a second time within 60 seconds to wake the drive. Agents check drives live from 0.5.1; older agents answer from their last reading.
 - **Each schedule chooses what to do with a sleeping hard drive:** wait for it (the default), wait 1 to 6 days and then wake it, or wake it now. This replaces the global **Run Self-Tests Only While Spinning** setting; schedules made while it was off keep waking drives.
 - Fixed: self-tests that were aborted or interrupted were recorded as passed, which could hide an earlier failed test. Each drive's own self-test log is read again after updating.
