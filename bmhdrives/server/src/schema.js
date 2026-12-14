@@ -86,4 +86,8 @@ export const MIGRATIONS = [
   // Trends: SSD wear in the history, each drive's projections, and when it was last really read.
   ['0006-trends', ['ALTER TABLE readings ADD COLUMN wear_pct REAL', 'ALTER TABLE drives ADD COLUMN trends TEXT', 'ALTER TABLE drives ADD COLUMN last_read INTEGER',
     'UPDATE drives SET last_read = (SELECT ts FROM drive_raw WHERE drive_raw.drive_id = drives.id)']],
+  // New machines ask to join and wait until an admin approves or declines them.
+  ['0007-joins', [`CREATE TABLE join_requests (id TEXT PRIMARY KEY, machine_id TEXT NOT NULL UNIQUE, secret_hash TEXT NOT NULL, name TEXT, platform TEXT,
+    os TEXT, ip TEXT, drives INTEGER, agent_version TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+    decided_at INTEGER, decided_by TEXT)`]],
 ];

@@ -141,6 +141,7 @@ EOF
   sleep 3
   if systemctl is-active --quiet bmhdrives-agent; then
     say "Done. The BmhDrives agent is running$([ -n "$PIN" ] && echo ', encrypted with the pinned key'); this host shows in BmhDrives within a minute."
+    if [ -n "$ENROLL" ]; then echo "    A new host asks to join first: approve it on the Drives page in BmhDrives."; fi
     echo "    Status: systemctl status bmhdrives-agent    Log: journalctl -u bmhdrives-agent -f"
     echo "    Remove: systemctl disable --now bmhdrives-agent; rm -rf /etc/systemd/system/bmhdrives-agent.service $DIR $STATE $ENV_FILE; systemctl daemon-reload"
   else
@@ -164,6 +165,7 @@ EOF
   rc-update add bmhdrives-agent default >/dev/null
   rc-service bmhdrives-agent restart
   say "Done. The BmhDrives agent is running. Log: /var/log/bmhdrives-agent.log"
+  if [ -n "$ENROLL" ]; then echo "    A new host asks to join first: approve it on the Drives page in BmhDrives."; fi
   echo "    Remove: rc-service bmhdrives-agent stop; rc-update del bmhdrives-agent; rm -rf /etc/init.d/bmhdrives-agent $DIR $STATE $ENV_FILE /var/log/bmhdrives-agent.log"
 else
   say "Installed in $DIR. This system has no systemd or OpenRC: start it at boot with"

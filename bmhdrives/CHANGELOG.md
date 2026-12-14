@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- **New machines ask to join, and you approve them.** The install command no longer adds a host by itself. The agent asks to join, and administrators see **pve-01 wants to join BmhDrives with 4 drives** at the top of the Drives, Agents and Add Agent pages, with **Approve** and **Decline**. Approved, it joins within seconds; declined, it gets no key and can't join until you select **Allow Again** under Declined on the Agents page. Hosts already set up, and a known host running the command again, connect as before. A new notification, *A machine asks to join BmhDrives*, is on by default (Home Assistant event `bmhdrives_host_join`). Agents older than 0.5.0 can't ask, so new machines need the current install command.
+- **Windows: the agent runs as `node.exe` directly.** The scheduled task no longer goes through a `run.cmd` batch file, whose empty Node.js path stopped the agent with *'""' is not recognized as an internal or external command*. The installer finds `node.exe` by its full path and checks its version, keeps the settings in `settings.json` (administrators only), and the agent writes its own log, kept under 5 MB. Reinstalling over an older install reads its settings back and stops the old agent.
+- Windows: running the installer again no longer fails with *Cannot index into a null array*.
+- The Windows installer waits until the agent has joined or asked to join, keeps its window open on a problem, and shows the task's result and the agent's log.
+- Windows hosts show their edition, such as *Windows 11 Pro*.
+- The agent closes its certificate check cleanly, so the server log no longer shows resets.
+- SSD wear trends need at least a week of history.
+
 ## 0.4.0
 
 - **Trends.** Each drive's history is turned into projections: SSD life used per month and when it reaches the limit, damaged sectors and media errors that keep growing and when the drive becomes Unhealthy at that pace, a drive running warmer than the month before or close to its heat limit, and the age limit. They're on the drive's page, under Needs Attention (*Unhealthy in about 5 weeks at this pace*, and **Trending Worse** for Healthy drives), in a new notification (*A drive is heading toward Replace Soon or Unhealthy*, on by default), and in Home Assistant (`trends` and `trending_worse` attributes, `bmhdrives_trend` event).

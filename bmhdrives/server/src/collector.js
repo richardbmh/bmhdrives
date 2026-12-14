@@ -131,7 +131,11 @@ export function system() {
     else if (fs.existsSync('/etc/unraid-version')) flavour = 'unraid';
     else if (process.env.SUPERVISOR_TOKEN) flavour = 'homeassistant';
     else flavour = 'linux';
-  } else if (IS_WIN) flavour = 'windows';
+  } else if (IS_WIN) {
+    flavour = 'windows';
+    // "Windows 11 Pro" rather than "Windows_NT 10.0.22631".
+    try { if (os.version()) osName = os.version(); } catch { /* older Node */ }
+  }
   else if (process.platform === 'darwin') {
     flavour = 'macos';
     const v = /<key>ProductVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(readText('/System/Library/CoreServices/SystemVersion.plist'));

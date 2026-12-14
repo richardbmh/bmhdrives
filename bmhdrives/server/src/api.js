@@ -1,5 +1,5 @@
 // REST API. Every change is checked against the caller's role and written to the activity log.
-import { Router, HttpError, readJson } from './http.js';
+import { Router, HttpError, readJson, json } from './http.js';
 import { db, settings, prefs, DEFAULT_PREFS, sha256, parseJson } from './db.js';
 import { config } from './config.js';
 import {
@@ -13,7 +13,7 @@ import {
   requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost, readingFor, requestUpdate, agentRelease, lastUpdates,
 } from './hosts.js';
 import { tlsState } from './tls.js';
-import { enroll, enrollToken, newEnrollToken, setEnrollEnabled } from './enroll.js';
+import { enroll, enrollToken, newEnrollToken, setEnrollEnabled, joinRequests, decideJoin } from './enroll.js';
 import { saveSchedule, setEnabled, publicSchedule, runSchedule, targetDrives } from './schedules.js';
 import { publicChannel, cleanChannel, sendTest, KINDS as CHANNEL_KINDS } from './notify.js';
 import { EVENT_KINDS, bus } from './events.js';
@@ -341,20 +341,40 @@ router.get('/api/agent/hello', async (req) => {
   const host = await agentAuth(req);
   return { ok: true, host: host.name, secure: isSecure(req) };
 });
-router.post('/api/agent/enroll', async (req) => {
+router.post('/api/agent/enroll', async (req, res) => {
   await agentTransport(req);
   const key = `enroll|${clientIp(req)}`;
   if (throttled(key, 10, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
   const b = await readJson(req);
   try {
-    const out = await enroll(b);
-    await audit({ req, user: null, username: 'agent', action: out.created ? 'host.enroll' : 'host.reenroll', entity_type: 'host', entity_id: out.host.id, summary: `${out.created ? 'Added' : 'Reconnected'} host ${out.host.name} with the setup token` });
-    bus.emit('changed', { kinds: ['drives'] });
-    return out;
+    const out = await enroll(b, clientIp(req));
+    if (out.status === 200) {
+      const h = out.body.host;
+      await audit({ req, user: null, username: 'agent', action: out.body.created ? 'host.enroll' : 'host.reenroll', entity_type: 'host', entity_id: h.id, summary: `${out.body.created ? 'Added' : 'Reconnected'} host ${h.name} with the setup token` });
+      bus.emit('changed', { kinds: ['drives', 'joins'] });
+    } else if (out.changed) bus.emit('changed', { kinds: ['joins'] });
+    json(res, out.status, out.body);
   } catch (e) {
     if (e.status === 401) fail(key, 10, Date.now());
     throw e;
   }
+});
+
+// Machines asking to join: the admin approves or declines each one.
+router.get('/api/joins', role('admin'), async () => ({ requests: await joinRequests() }));
+for (const [action, past] of [['approve', 'Approved'], ['decline', 'Declined']]) {
+  router.post(`/api/joins/:id/${action}`, role('admin'), async (req) => {
+    const r = await decideJoin(req.params.id, action, req.user?.username);
+    await audit({ req, action: `join.${action}`, summary: `${past} ${r.name || 'a machine'}${r.ip ? ` (${r.ip})` : ''} joining BmhDrives` });
+    bus.emit('changed', { kinds: ['joins'] });
+    return { requests: await joinRequests() };
+  });
+}
+router.delete('/api/joins/:id', role('admin'), async (req) => {
+  const r = await decideJoin(req.params.id, 'forget');
+  await audit({ req, action: 'join.forget', summary: `Let ${r.name || 'a machine'}${r.ip ? ` (${r.ip})` : ''} ask to join again` });
+  bus.emit('changed', { kinds: ['joins'] });
+  return { requests: await joinRequests() };
 });
 
 router.post('/api/hosts/:id/key', role('admin'), async (req) => {

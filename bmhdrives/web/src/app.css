@@ -362,3 +362,21 @@ label.check { display: flex; gap: 10px; align-items: center; font-weight: 500; c
 }
 /* Phone: long stat labels wrap rather than cut off. */
 @media (max-width: 480px) { .strip > div > span:first-child { white-space: normal; } }
+
+/* Machines asking to join */
+.joins { display: grid; gap: 10px; margin-bottom: 18px; }
+.join { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.join .drive-ico { flex: none; }
+.join-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.join-text strong { font-size: 15px; font-weight: 600; color: var(--text); }
+.join-text > span { font-size: 13px; opacity: .85; }
+.join-actions { display: flex; gap: 8px; flex: none; }
+.join-wait { display: flex; align-items: center; gap: 6px; font-size: 13px; flex: none; }
+.join.declined { background: var(--raised); color: var(--muted); align-items: flex-start; }
+.join.declined ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.join.declined li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+@media (max-width: 640px) {
+  .join { flex-wrap: wrap; }
+  .join-actions { width: 100%; }
+  .join-actions .btn { flex: 1; }
+}

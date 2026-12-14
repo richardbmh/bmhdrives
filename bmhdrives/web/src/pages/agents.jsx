@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { Brand, HostLogo } from '../brands.jsx';
+import { JoinRequests } from '../joins.jsx';
 import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateStr, Section, PLATFORM, SwitchRow, Empty, ago, bytes, age } from '../ui.jsx';
 
 export const SYSTEMS = [
@@ -227,6 +228,7 @@ export function AgentList() {
   };
   return (
     <>
+      <JoinRequests declined />
       <div class="title-row">
         <div>
           <h1>Agents</h1>
@@ -365,7 +367,8 @@ export function AddAgent() {
   return (
     <>
       <a class="back" href="#/agents"><Icon name="back" size={16} />Agents</a>
-      <div class="title-row"><div><h1>Add Agent</h1><p>Run one command on the host. It appears here with its drives.</p></div></div>
+      <div class="title-row"><div><h1>Add Agent</h1><p>Run one command on the host. It asks to join, and you approve it right here, or on the Drives page.</p></div></div>
+      <JoinRequests />
 
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
         <div class="panel-head"><h2>What does the host run?</h2></div>
@@ -406,11 +409,11 @@ export function AddAgent() {
             ))}
           </div>
         ) : null}
-        <div class="waiting"><span class="dot" />{arrived.length ? 'Waiting for more machines… Use the same command on each one.' : 'Waiting for the first machine… It appears here a few seconds after the command finishes.'}</div>
+        <div class="waiting"><span class="dot" />{arrived.length ? 'Waiting for more machines… Use the same command on each one.' : 'Waiting for the first machine… When it asks to join, approve it at the top of this page.'}</div>
       </div>
 
       {t && (
-        <Section title="Enrollment Token" desc="Lets a new host join. It’s in the commands above; keep it secret.">
+        <Section title="Enrollment Token" desc="Lets a new machine ask to join; you still approve each one. It’s in the commands above; keep it secret.">
           <div class="toolbar">
             <Pill tone={t.enabled ? 'positive' : ''}>{t.enabled ? 'On' : 'Off'}</Pill>
             <span class="muted">Made {dateStr(new Date(t.created_at).toISOString().slice(0, 10))}</span>

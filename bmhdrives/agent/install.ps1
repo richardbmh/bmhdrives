@@ -8,7 +8,9 @@
 # scheduled task "BmhDrives Agent" (as SYSTEM, which smartctl needs to read drives).
 $ErrorActionPreference = 'Stop'
 $Dir = Join-Path $env:ProgramData 'BmhDrives\Agent'
-$Cmd = Join-Path $Dir 'run.cmd'
+$Cmd = Join-Path $Dir 'run.cmd'          # before 0.5: settings as environment variables
+$Settings = Join-Path $Dir 'settings.json'
+$Log = Join-Path $Dir 'agent.log'
 
 function Say($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 function Fail($m) { Write-Host "Error: $m" -ForegroundColor Red; throw $m }
@@ -17,16 +19,17 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) { Fail 'Open PowerShell as administrator and run this again.' }
 
 $Url = $env:BMHDRIVES_URL; $Key = $env:BMHDRIVES_KEY; $Enroll = $env:BMHDRIVES_ENROLL; $Name = $env:BMHDRIVES_NAME; $Pin = $env:BMHDRIVES_PIN; $Cert = $env:BMHDRIVES_CERT
-if (Test-Path $Cmd) {
-  # Keep the existing settings on an update.
-  $old = Get-Content $Cmd
-  # A setting that isn't there gives $null (indexing a missing match would throw).
-  $get = { param($n) $m = $old | Select-String "^set `"$n=(.*)`"$" | Select-Object -First 1; if ($m) { $m.Matches[0].Groups[1].Value } else { $null } }
-  if (-not $Url) { $Url = & $get 'BMHDRIVES_URL' }
-  if (-not $Key -and -not $Enroll) { $Key = & $get 'BMHDRIVES_KEY'; $Enroll = & $get 'BMHDRIVES_ENROLL' }
-  if (-not $Name) { $Name = & $get 'BMHDRIVES_NAME' }
-  if (-not $Pin -and -not $env:BMHDRIVES_URL) { $Pin = & $get 'BMHDRIVES_PIN' }
+# Keep the existing settings on an update: from settings.json, or run.cmd before 0.5.
+$old = @{}
+if (Test-Path $Settings) {
+  try { (Get-Content $Settings -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $old[$_.Name] = $_.Value } } catch { }
+} elseif (Test-Path $Cmd) {
+  foreach ($line in Get-Content $Cmd) { if ($line -match '^set "BMHDRIVES_([A-Z]+)=(.*)"$') { $old[$Matches[1].ToLower()] = $Matches[2] } }
 }
+if (-not $Url) { $Url = $old['url'] }
+if (-not $Key -and -not $Enroll) { $Key = $old['key']; $Enroll = $old['enroll'] }
+if (-not $Name) { $Name = $old['name'] }
+if (-not $Pin -and -not $env:BMHDRIVES_URL) { $Pin = $old['pin'] }
 if ($Pin) {
   if ($Pin -notmatch '^sha256//[A-Za-z0-9+/]{43}=$') { Fail 'BMHDRIVES_PIN isn''t a valid pin. Copy the whole line again from Agents in BmhDrives.' }
   if ($Cert -and $Cert -notmatch '^[A-Fa-f0-9]{64}$') { Fail 'BMHDRIVES_CERT isn''t valid. Copy the whole line again from Agents in BmhDrives.' }
@@ -60,19 +63,28 @@ if (-not (Test-Path $smartctl)) {
   if (-not (Test-Path $smartctl)) { Fail 'smartmontools didn’t install. Install it from https://www.smartmontools.org, then run this again.' }
 }
 
+# node.exe itself, by its full path: the task runs it as SYSTEM, so it must not depend on this
+# user's PATH, a version manager's shim or a script wrapper.
+function Find-Node {
+  $found = @('C:\Program Files\nodejs\node.exe') + @(Get-Command node.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+  foreach ($p in $found) {
+    if ($p -and $p -like '*.exe' -and (Test-Path -LiteralPath $p -PathType Leaf)) {
+      try { if ([int](& $p -p 'process.versions.node.split(".")[0]') -ge 22) { return $p } } catch { }
+    }
+  }
+  return $null
+}
 Refresh-Path
-$node = (Get-Command node -ErrorAction SilentlyContinue).Source
-$ok = $false
-if ($node) { $ok = [int](& $node -p 'process.versions.node.split(".")[0]') -ge 22 }
-if (-not $ok) {
+$node = Find-Node
+if (-not $node) {
   Say 'Installing Node.js LTS'
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail 'Install Node.js 22 or newer from https://nodejs.org, then run this again.' }
   winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
   Refresh-Path
-  $node = (Get-Command node -ErrorAction SilentlyContinue).Source
-  if (-not $node) { $node = 'C:\Program Files\nodejs\node.exe' }
-  if (-not (Test-Path $node)) { Fail 'Node.js didn’t install. Install Node.js 22 or newer from https://nodejs.org, then run this again.' }
+  $node = Find-Node
+  if (-not $node) { Fail 'Node.js 22 or newer didn’t install. Install it from https://nodejs.org (for all users), then run this again.' }
 }
+Say "Using Node.js at $node"
 
 Say "Downloading the agent from $Url"
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -80,46 +92,60 @@ foreach ($f in 'agent.js', 'collector.js', 'package.json') {
   Invoke-WebRequest -UseBasicParsing -Uri "$Url/agent/$f" -OutFile (Join-Path $Dir $f)
 }
 
-# The key is in run.cmd: only SYSTEM and administrators can read the folder.
-$lines = @('@echo off', "set `"BMHDRIVES_URL=$Url`"", "set `"BMHDRIVES_STATE=$Dir\state`"", "set `"SMARTCTL=$smartctl`"")
-if ($Key) { $lines += "set `"BMHDRIVES_KEY=$Key`"" }
-if ($Enroll) { $lines += "set `"BMHDRIVES_ENROLL=$Enroll`"" }
-if ($Pin) { $lines += "set `"BMHDRIVES_PIN=$Pin`"" }
-if ($Name) { $lines += "set `"BMHDRIVES_NAME=$Name`"" }
-$lines += "`"$node`" `"$Dir\agent.js`" >> `"$Dir\agent.log`" 2>&1"
-$lines | Set-Content -Encoding ASCII $Cmd
+# The key is in settings.json: only SYSTEM and administrators can read the folder.
+$conf = [ordered]@{ url = $Url; state = "$Dir\state"; smartctl = $smartctl; log_file = $Log }
+if ($Key) { $conf.key = $Key }
+if ($Enroll) { $conf.enroll = $Enroll }
+if ($Pin) { $conf.pin = $Pin }
+if ($Name) { $conf.name = $Name }
+[IO.File]::WriteAllText($Settings, ($conf | ConvertTo-Json))   # UTF-8 without a byte order mark
+Remove-Item -LiteralPath $Cmd -Force -ErrorAction SilentlyContinue
 icacls $Dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 
+# The task runs node.exe directly (no batch file in between), as SYSTEM, at startup, and again after
+# it exits (an update finishes by exiting).
 $task = 'BmhDrives Agent'
 Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$Cmd`""
+$action = New-ScheduledTaskAction -Execute $node -Argument "`"$Dir\agent.js`"" -WorkingDirectory $Dir
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest | Out-Null
-Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-# Only what this start writes counts: a reinstall keeps the old log and key.
-$log = Join-Path $Dir 'agent.log'
-$before = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
+# An agent still running from before (an older install ran it through cmd.exe) stops first.
+Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like "*$Dir\agent.js*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# Only what this start writes counts: a reinstall keeps the old log.
+$before = if (Test-Path $Log) { @(Get-Content $Log).Count } else { 0 }
 Start-ScheduledTask -TaskName $task
+$newLines = { if (Test-Path $Log) { @(Get-Content $Log | Select-Object -Skip $before) } else { @() } }
 
-# Wait until the agent logs that it has joined BmhDrives or reported, so a problem shows here
-# instead of a "Done" for an agent that isn't reporting.
+# Wait until the agent has joined or reported, so a problem shows here instead of a "Done" for an
+# agent that isn't reporting. A new machine waits for an admin to approve it in BmhDrives.
 Say 'Waiting for the agent to reach BmhDrives'
-$joined = $false
-for ($i = 0; $i -lt 60 -and -not $joined; $i++) {
+$state = ''; $told = $false
+for ($i = 0; $i -lt 600 -and $state -ne 'joined'; $i++) {
   Start-Sleep -Seconds 1
-  if (Test-Path $log) { $joined = [bool](Get-Content $log | Select-Object -Skip $before | Select-String -Pattern 'set up as a new host|reconnected to host|reported \d+ drive' -Quiet) }
+  $text = (& $newLines) -join "`n"
+  if ($text -match 'set up as a new host|reconnected to host|reported \d+ drive') { $state = 'joined' }
+  elseif ($text -match 'waiting for approval') {
+    $state = 'waiting'
+    if (-not $told) { Say "This PC asked to join. Approve `"$env:COMPUTERNAME`" on the Drives page in BmhDrives (waiting up to 10 minutes)."; $told = $true }
+  }
+  elseif ($i -ge 60 -and $state -ne 'waiting') { break }
 }
-if (-not $joined) {
+if ($state -eq 'waiting') {
+  Say 'Not approved yet. The agent keeps waiting: this PC joins as soon as you approve it in BmhDrives.'
+} elseif ($state -ne 'joined') {
   $info = Get-ScheduledTaskInfo -TaskName $task -ErrorAction SilentlyContinue
   Write-Host ''
   Write-Host "The agent is installed but hasn't reached BmhDrives at $Url yet." -ForegroundColor Yellow
-  Write-Host "Task 'BmhDrives Agent': $((Get-ScheduledTask -TaskName $task).State), last result $($info.LastTaskResult)."
-  if (Test-Path $log) { Write-Host 'The end of its log:'; Get-Content $log | Select-Object -Skip $before | Select-Object -Last 15 | ForEach-Object { Write-Host "    $_" } }
-  else { Write-Host "It hasn't written a log yet. Node.js: $node" }
+  Write-Host "Task '$task': $((Get-ScheduledTask -TaskName $task).State), last result $($info.LastTaskResult). Node.js: $node"
+  $tail = & $newLines | Select-Object -Last 15
+  if ($tail) { Write-Host 'The end of its log:'; $tail | ForEach-Object { Write-Host "    $_" } }
+  else { Write-Host "It wrote nothing to its log. To see why, run it here:  & '$node' '$Dir\agent.js'" }
   # Fail throws: `exit` would close the window when the script runs through `irm | iex`.
   Fail 'Send the lines above to whoever runs BmhDrives, or check the address and that Windows Firewall lets Node.js connect out.'
+} else {
+  Say 'Done. The BmhDrives agent is running and this PC is in BmhDrives.'
 }
-Say "Done. The BmhDrives agent is running; this PC shows as Reporting in BmhDrives within a minute."
-Write-Host "    Log: $Dir\agent.log"
+Write-Host "    Log: $Log"
 Write-Host "    Remove: the command is under 'Remove the agent from a machine' on BmhDrives' Add Agent page."

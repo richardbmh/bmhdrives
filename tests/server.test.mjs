@@ -139,12 +139,32 @@ test('agent files are served, and nothing else from that folder', async () => {
 test('setup token: one command adds a machine, the same machine comes back as the same host', async () => {
   const tok = (await call('/api/enroll', { token: admin })).data.token;
   assert.match(tok, /^bde_/);
-  const body = { token: tok, machine_id: 'a'.repeat(40), name: 'Garage NAS.local', platform: 'truenas' };
+  const body = { token: tok, machine_id: 'a'.repeat(40), name: 'Garage NAS.local', platform: 'truenas', approval: true, request: 'r'.repeat(32), drives: 6, os: 'TrueNAS SCALE' };
   assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, token: 'bde_wrong' } })).status, 401);
+  // An agent too old to ask for approval is refused; a new machine waits for an admin.
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, approval: undefined } })).status, 403);
+  const asked = await call('/api/agent/enroll', { method: 'POST', body });
+  assert.equal(asked.status, 202, JSON.stringify(asked.data));
+  assert.equal(asked.data.pending, true);
+  assert.equal(asked.data.key, undefined);
+  const viewer0 = (await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } })).data.token;
+  assert.equal((await call('/api/joins', { token: viewer0 })).status, 403);
+  const [req] = (await call('/api/joins', { token: admin })).data.requests;
+  assert.equal(req.name, 'Garage NAS');
+  assert.equal(req.drives, 6);
+  assert.equal(req.status, 'pending');
+  assert.ok((await call('/api/events', { token: admin })).data.events.some((e) => e.kind === 'host_join' && /Garage NAS wants to join BmhDrives with 6 drives/.test(e.title)));
+  assert.equal((await call(`/api/joins/${req.id}/approve`, { method: 'POST', token: viewer0 })).status, 403);
+  // Someone else with the machine's id can't take over the request while its agent is asking.
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, request: 'z'.repeat(32) } })).status, 202);
+  assert.equal((await call(`/api/joins/${req.id}/approve`, { method: 'POST', token: admin })).status, 200);
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, request: 'z'.repeat(32) } })).status, 202);
   const first = await call('/api/agent/enroll', { method: 'POST', body });
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.created, true);
   assert.equal(first.data.host.name, 'Garage NAS');
+  assert.deepEqual((await call('/api/joins', { token: admin })).data.requests, []);
+  // A machine that is already a host reconnects without asking again.
   const again = await call('/api/agent/enroll', { method: 'POST', body: { ...body, name: 'Renamed' } });
   assert.equal(again.data.created, false);
   assert.equal(again.data.host.id, first.data.host.id);
@@ -160,6 +180,14 @@ test('setup token: one command adds a machine, the same machine comes back as th
   assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, token: fresh } })).status, 401);
   await call('/api/enroll', { method: 'PUT', token: admin, body: { enabled: true } });
   assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...body, token: fresh, machine_id: 'x' } })).status, 400);
+  // A declined machine is refused until an admin allows it again.
+  const other = { ...body, token: fresh, machine_id: 'c'.repeat(40), name: 'Stranger', request: 's'.repeat(32) };
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: other })).status, 202);
+  const stranger = (await call('/api/joins', { token: admin })).data.requests.find((r) => r.name === 'Stranger');
+  assert.equal((await call(`/api/joins/${stranger.id}/decline`, { method: 'POST', token: admin })).status, 200);
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: other })).status, 403);
+  assert.equal((await call(`/api/joins/${stranger.id}`, { method: 'DELETE', token: admin })).status, 200);
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: other })).status, 202);
   // Only admins see the token.
   const viewer = (await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } })).data.token;
   assert.equal((await call('/api/enroll', { token: viewer })).status, 403);
@@ -219,6 +247,11 @@ test('HTTPS: an agent with the pin connects encrypted; a wrong pin is refused; H
   const b = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], { env: agentEnv(bad, 'sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=') });
   b.stdout.on('data', (d) => { badLog += d; }); b.stderr.on('data', (d) => { badLog += d; });
   try {
+    // The real agent asks to join and waits; once approved, it joins on its own.
+    const req = await until(async () => (await call('/api/joins', { token: admin })).data.requests.find((r) => r.name === 'secure-box' && r.status === 'pending'), 20000);
+    assert.equal(req.drives, 1);
+    assert.equal((await call('/api/hosts', { token: admin })).data.hosts.some((x) => x.name === 'secure-box'), false);
+    assert.equal((await call(`/api/joins/${req.id}/approve`, { method: 'POST', token: admin })).status, 200);
     const h = await until(async () => (await call('/api/hosts', { token: admin })).data.hosts.find((x) => x.name === 'secure-box' && x.secure === true && x.agent?.caps?.includes('update')), 30000);
     assert.equal(h.agent.pinned, true);
     await until(async () => /doesn’t hold the expected key/.test(badLog), 15000);

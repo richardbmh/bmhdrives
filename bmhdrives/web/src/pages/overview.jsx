@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import { Chassis } from '../bays.jsx';
+import { JoinRequests } from '../joins.jsx';
 import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill } from '../ui.jsx';
 
 export function DriveCell({ d }) {
@@ -92,6 +93,7 @@ export function Overview() {
 
   return (
     <>
+      <JoinRequests />
       <div class="title-row">
         <div>
           <h1>Drives</h1>

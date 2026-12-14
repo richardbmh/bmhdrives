@@ -145,6 +145,7 @@ sudo launchctl bootstrap system "$PLIST"
 sleep 3
 if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then
   say "Done. The BmhDrives agent is running$([ -n "$PIN" ] && echo ', encrypted with the pinned key'); this Mac shows up in BmhDrives within a minute."
+  if [ -n "$ENROLL" ]; then echo "    A new host asks to join first: approve it on the Drives page in BmhDrives."; fi
   echo "    Log: sudo tail -f /var/log/bmhdrives-agent.log"
   echo "    Remove: sudo launchctl bootout system/$LABEL; sudo rm -rf $PLIST $DIR /var/log/bmhdrives-agent.log"
 else

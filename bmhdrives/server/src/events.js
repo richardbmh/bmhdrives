@@ -15,6 +15,7 @@ export const EVENT_KINDS = {
   test_passed: { label: 'A self-test passes', default: false },
   host_offline: { label: 'A host stops reporting', default: true },
   host_back: { label: 'A host is back', default: false },
+  host_join: { label: 'A machine asks to join BmhDrives', default: true },
   host_new: { label: 'A new host is set up', default: false },
   agent_update: { label: 'An agent is updated, or its update fails', default: false },
   drive_missing: { label: 'A drive goes missing', default: true },

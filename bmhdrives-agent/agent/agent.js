@@ -13,6 +13,10 @@
 //   BMHDRIVES_STATE   folder where the agent keeps its key after setting itself up
 //   SMARTCTL          path to smartctl, if it isn't on the PATH
 //   LOG_LEVEL         debug, info (default), warn or error
+// or from settings.json next to this file (Windows: url, pin, key, enroll, name, state, smartctl,
+// log_level, log_file), for anything the environment doesn't set.
+//
+// A new machine asks to join with the setup token and waits until an admin approves it in BmhDrives.
 // No dependencies: Node 22 or newer and smartmontools 7 or newer.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,17 +27,27 @@ import https from 'node:https';
 import tls from 'node:tls';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { collect, startTest, abortTest, smartctlVersion, system } from './collector.js';
+import { collect, startTest, abortTest, smartctlVersion, system, scan } from './collector.js';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 const CAPS = ['update', 'tls', 'reading'];
 const HA_OPTIONS = '/data/options.json';
 
 function settings() {
   const env = {
     url: process.env.BMHDRIVES_URL, pin: process.env.BMHDRIVES_PIN, key: process.env.BMHDRIVES_KEY, enroll: process.env.BMHDRIVES_ENROLL,
-    name: process.env.BMHDRIVES_NAME, state: process.env.BMHDRIVES_STATE, level: process.env.LOG_LEVEL,
+    name: process.env.BMHDRIVES_NAME, state: process.env.BMHDRIVES_STATE, level: process.env.LOG_LEVEL, logFile: null,
   };
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const file = path.join(here, 'settings.json');
+  if (fs.existsSync(file)) {
+    try {
+      const o = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      env.url ||= o.url; env.pin ||= o.pin; env.key ||= o.key; env.enroll ||= o.enroll; env.name ||= o.name; env.state ||= o.state;
+      env.level ||= o.log_level; env.logFile = o.log_file || null;
+      if (o.smartctl && !process.env.SMARTCTL) process.env.SMARTCTL = o.smartctl;
+    } catch (e) { console.error(`${file} couldn’t be read: ${e.message}`); }
+  }
   if (fs.existsSync(HA_OPTIONS)) {
     try {
       const o = JSON.parse(fs.readFileSync(HA_OPTIONS, 'utf8'));
@@ -42,18 +56,27 @@ function settings() {
       if (o.smartctl && !process.env.SMARTCTL) process.env.SMARTCTL = o.smartctl;
     } catch { /* not a Home Assistant app */ }
   }
-  const here = path.dirname(fileURLToPath(import.meta.url));
   return {
     url: String(env.url || '').trim().replace(/\/+$/, ''), pin: String(env.pin || '').trim(), key: String(env.key || '').trim(), enroll: String(env.enroll || '').trim(),
-    name: String(env.name || '').trim(), state: env.state || here, level: env.level || 'info',
+    name: String(env.name || '').trim(), state: env.state || here, level: env.level || 'info', logFile: env.logFile,
   };
 }
 
 const cfg = settings();
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
+// With log_file (Windows, where nothing collects the console), lines go to that file, kept under 5 MB.
+function toFile(line) {
+  try {
+    if (fs.statSync(cfg.logFile, { throwIfNoEntry: false })?.size > 5 * 1024 * 1024) fs.renameSync(cfg.logFile, `${cfg.logFile}.1`);
+    fs.appendFileSync(cfg.logFile, line + '\n');
+  } catch { /* no log, but keep running */ }
+}
 const log = Object.fromEntries(Object.keys(LEVELS).map((l) => [l, (msg) => {
-  if (LEVELS[l] >= (LEVELS[cfg.level] || 20)) console[l === 'debug' ? 'log' : l](`${new Date().toISOString()} ${l.toUpperCase().padEnd(5)} ${msg}`);
+  if (LEVELS[l] < (LEVELS[cfg.level] || 20)) return;
+  const line = `${new Date().toISOString()} ${l.toUpperCase().padEnd(5)} ${msg}`;
+  if (cfg.logFile) toFile(line); else console[l === 'debug' ? 'log' : l](line);
 }]));
+process.on('uncaughtException', (e) => { log.error(e.stack || e.message); process.exit(1); });
 
 if (!/^https?:\/\/[^\s]+$/.test(cfg.url) || !(cfg.key.startsWith('bda_') || cfg.enroll.startsWith('bde_'))) {
   log.error('Set BMHDRIVES_URL (such as https://192.168.1.10:8443) and BMHDRIVES_ENROLL (the setup token from Agents in BmhDrives).');
@@ -153,39 +176,78 @@ function machineName() {
   return cfg.name || read('/etc/host-hostname') || os.hostname().replace(/\.local$/i, '');
 }
 
+// The secret of this machine's join request, kept so a restart goes on waiting for the same approval.
+const joinFile = () => path.join(cfg.state, 'join-request');
+function joinSecret() {
+  let s = read(joinFile());
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(s)) {
+    s = crypto.randomBytes(24).toString('base64url');
+    try { fs.mkdirSync(cfg.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(joinFile(), s, { mode: 0o600 }); } catch { /* asked again with a new one after a restart */ }
+  }
+  return s;
+}
+// How many drives this machine has, for "wants to join with 4 drives". Listed once every 10 minutes.
+let counted = { at: 0, n: null };
+async function driveCount() {
+  if (Date.now() - counted.at > 600000) {
+    let n = null;
+    try { n = (await scan(options.extra || [])).length; } catch { /* no smartctl yet */ }
+    counted = { at: Date.now(), n };
+  }
+  return counted.n;
+}
+
+// One request: { pending: true, retry } while an admin hasn't approved it yet; the key once joined.
 async function enroll() {
   const sys = system();
   const res = await request('POST', '/api/agent/enroll', {
-    body: JSON.stringify({ token: cfg.enroll, machine_id: machineId(), name: machineName(), platform: sys.platform }), timeout: 30000,
+    body: JSON.stringify({ token: cfg.enroll, machine_id: machineId(), name: machineName(), platform: sys.platform, os: sys.os, version: VERSION, approval: true, request: joinSecret(), drives: await driveCount() }), timeout: 30000,
   });
   const data = parseBody(res) || {};
+  if (res.status === 202) return { pending: true, retry: Math.min(60, Math.max(5, Number(data.retry_s) || 10)) * 1000 };
   if (res.status >= 300) { const e = new Error(data.error || `${res.status} ${res.statusText}`); e.status = res.status; throw e; }
   cfg.key = data.key;
   try {
     fs.mkdirSync(cfg.state, { recursive: true, mode: 0o700 });
     fs.writeFileSync(keyFile(), data.key, { mode: 0o600 });
+    fs.rmSync(joinFile(), { force: true });
   } catch (e) { log.warn(`couldn’t keep the agent key in ${cfg.state} (${e.message}); it is asked for again at the next start`); }
   log.info(`${data.created ? 'set up as a new host' : 'reconnected to host'} “${data.host.name}”`);
+  return { pending: false };
 }
 
-// The key to use: the one given, or the one kept from setting up, or set up now.
+// Asks until BmhDrives lets this machine in: approved by an admin, or already one of its hosts.
+async function join() {
+  let told = false;
+  for (;;) {
+    try {
+      const r = await enroll();
+      if (!r.pending) return true;
+      if (!told) log.info(`waiting for approval: approve “${machineName()}” on the Drives page in BmhDrives`);
+      told = true;
+      await sleep(r.retry);
+    } catch (e) {
+      log.warn(`joining BmhDrives at ${conn.url} failed: ${e.message}`);
+      told = false;
+      // Declined or a wrong token doesn't fix itself quickly: ask again every 5 minutes.
+      await sleep(e.status === 401 || e.status === 403 ? 300000 : 20000);
+    }
+  }
+}
+
+// The key to use: the one given, or the one kept from setting up, or join now.
 async function ensureKey() {
   if (cfg.key) return;
   const kept = read(keyFile());
   if (kept.startsWith('bda_')) { cfg.key = kept; return; }
-  for (;;) {
-    try { await enroll(); return; } catch (e) {
-      log.warn(`setting up with BmhDrives at ${conn.url} failed: ${e.message}`);
-      await sleep(e.status === 401 ? 300000 : 20000);
-    }
-  }
+  await join();
 }
 let fromEnroll = false;
 let reenrolling = null;
 // A kept key that was revoked (or a host deleted in BmhDrives): set up again with the token.
 async function keyRefused() {
   if (!fromEnroll || !cfg.enroll) return false;
-  reenrolling ||= enroll().then(() => true, (e) => { log.warn(`setting up again failed: ${e.message}`); return false; }).finally(() => { reenrolling = null; });
+  reenrolling ||= join().finally(() => { reenrolling = null; });
   return reenrolling;
 }
 

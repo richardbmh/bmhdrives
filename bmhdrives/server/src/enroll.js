@@ -34,8 +34,14 @@ function same(a, b) {
   return crypto.timingSafeEqual(x, y);
 }
 
-// POST /api/agent/enroll { token, machine_id, name, platform } -> { key, host }
-export async function enroll(body) {
+// POST /api/agent/enroll { token, machine_id, name, platform, approval: true, request, drives, os, version }
+//   200 { key, host, created }   joined: a machine BmhDrives already knows, or one an admin approved
+//   202 { pending: true }       waiting for an admin: ask again in a few seconds
+//   403 { declined: true }      an admin declined it
+// A new machine never gets a key by itself: it asks to join, and an admin approves or declines it on
+// the Drives or Agents page. `request` is a secret the agent keeps, so only the machine that asked
+// collects the key once it's approved.
+export async function enroll(body, ip = null) {
   const t = await enrollToken({ create: false });
   if (!t?.token || !t.enabled || !same(String(body.token || ''), t.token)) {
     throw new HttpError(401, 'This setup token isn’t valid. Copy the command again from Add Agent in BmhDrives.');
@@ -44,18 +50,80 @@ export async function enroll(body) {
   if (!/^[a-z0-9._:-]{8,128}$/.test(machine)) throw new HttpError(400, 'The agent didn’t send a machine id. Update the agent.');
   const name = String(body.name || '').trim().replace(/\.local$/i, '').slice(0, 80) || 'New host';
   const platform = PLATFORMS.has(body.platform) ? body.platform : null;
-  const key = 'bda_' + crypto.randomBytes(30).toString('base64url');
+  const now = Date.now();
+
+  // A machine that's already a host (the command run again, a container recreated) reconnects.
   let h = await db.get('SELECT * FROM hosts WHERE machine_id = ? AND local = 0', [machine]);
-  let created = false;
-  if (h) {
-    await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ?, disabled = 0 WHERE id = ?', [sha256(key), key.slice(0, 10), h.id]);
-  } else {
-    const id = newId('h_');
-    await db.run('INSERT INTO hosts(id, name, local, key_hash, key_prefix, machine_id, platform, created_at) VALUES(?,?,0,?,?,?,?,?)',
-      [id, name, sha256(key), key.slice(0, 10), machine, platform, Date.now()]);
-    created = true;
+  if (h) return { status: 200, body: await issueKey(h, false) };
+
+  if (body.approval !== true) throw new HttpError(403, 'BmhDrives now asks you to approve new machines, and this agent is too old to ask. Install it again with the command from Add Agent.');
+  const secret = String(body.request || '');
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(secret)) throw new HttpError(400, 'The agent didn’t send a join request. Update the agent.');
+  const facts = {
+    name, platform, ip: ip ? String(ip).slice(0, 64) : null, os: body.os ? String(body.os).slice(0, 120) : null,
+    drives: Number.isInteger(body.drives) && body.drives >= 0 && body.drives < 10000 ? body.drives : null,
+    agent_version: body.version ? String(body.version).slice(0, 20) : null,
+  };
+  const r = await db.get('SELECT * FROM join_requests WHERE machine_id = ?', [machine]);
+  if (!r) {
+    const id = newId('j_');
+    await db.run(`INSERT INTO join_requests(id, machine_id, secret_hash, name, platform, os, ip, drives, agent_version, status, created_at, last_seen)
+      VALUES(?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`, [id, machine, sha256(secret), facts.name, facts.platform, facts.os, facts.ip, facts.drives, facts.agent_version, now, now]);
+    await emit('host_join', { level: 'warning', title: `${facts.name} wants to join BmhDrives${facts.drives != null ? ` with ${facts.drives} drive${facts.drives === 1 ? '' : 's'}` : ''}`,
+      message: [[PLATFORM_LABEL[facts.platform], facts.os, facts.ip && `from ${facts.ip}`].filter(Boolean).join(' · '), 'Approve or decline it on the Drives page in BmhDrives.'].filter(Boolean).join('\n') });
+    return { status: 202, body: { pending: true, retry_s: 10 }, changed: true };
   }
-  h = await db.get('SELECT * FROM hosts WHERE machine_id = ?', [machine]);
-  if (created) await emit('host_new', { level: 'info', host: h, title: `New host: ${h.name}`, message: 'Added with the Enrollment Token.' });
+  const update = (status, secretHash = r.secret_hash) => db.run(
+    'UPDATE join_requests SET name = ?, platform = ?, os = ?, ip = ?, drives = ?, agent_version = ?, last_seen = ?, status = ?, secret_hash = ? WHERE id = ?',
+    [facts.name, facts.platform, facts.os, facts.ip, facts.drives, facts.agent_version, now, status, secretHash, r.id]);
+  if (r.status === 'declined') {
+    await db.run('UPDATE join_requests SET last_seen = ? WHERE id = ?', [now, r.id]);
+    throw Object.assign(new HttpError(403, 'An admin declined this machine in BmhDrives. To ask again, remove it from Declined on the Agents page.'), { declined: true });
+  }
+  const mine = crypto.timingSafeEqual(Buffer.from(sha256(secret)), Buffer.from(r.secret_hash));
+  if (r.status === 'approved' && mine) {
+    const id = newId('h_');
+    const key = newKey();
+    await db.run('INSERT INTO hosts(id, name, local, key_hash, key_prefix, machine_id, platform, created_at) VALUES(?,?,0,?,?,?,?,?)',
+      [id, facts.name, sha256(key), key.slice(0, 10), machine, facts.platform, now]);
+    await db.run('DELETE FROM join_requests WHERE id = ?', [r.id]);
+    h = await db.get('SELECT * FROM hosts WHERE id = ?', [id]);
+    await emit('host_new', { level: 'info', host: h, title: `New host: ${h.name}`, message: `Joined BmhDrives, approved by ${r.decided_by || 'an admin'}.` });
+    return { status: 200, body: { key, created: true, host: { id: h.id, name: h.name } }, changed: true };
+  }
+  // Another asker with this machine's id while the first one is still asking: it changes nothing, so
+  // it can't take over a request (and its key) that an admin is about to approve.
+  if (!mine && now - r.last_seen < 120000) return { status: 202, body: { pending: true, retry_s: 30 }, changed: false };
+  // Still waiting; or a reinstalled agent with a new secret, after the old one stopped asking, which
+  // must be approved again.
+  const changed = r.status !== 'pending' || !mine;
+  await update('pending', mine ? r.secret_hash : sha256(secret));
+  return { status: 202, body: { pending: true, retry_s: 10 }, changed };
+}
+
+const newKey = () => 'bda_' + crypto.randomBytes(30).toString('base64url');
+async function issueKey(h, created) {
+  const key = newKey();
+  await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ?, disabled = 0 WHERE id = ?', [sha256(key), key.slice(0, 10), h.id]);
   return { key, created, host: { id: h.id, name: h.name } };
+}
+
+const PLATFORM_LABEL = { linux: 'Linux', proxmox: 'Proxmox VE', truenas: 'TrueNAS', unraid: 'Unraid', windows: 'Windows', macos: 'macOS', homeassistant: 'Home Assistant', docker: 'Docker' };
+
+// Join requests for the admin: waiting ones, and the declined ones of the last 90 days.
+export async function joinRequests() {
+  const now = Date.now();
+  // A request nobody answered and whose agent stopped asking a week ago is dropped.
+  await db.run("DELETE FROM join_requests WHERE (status != 'declined' AND last_seen < ?) OR (status = 'declined' AND decided_at < ?)", [now - 7 * 86400000, now - 90 * 86400000]);
+  const rows = await db.all('SELECT id, name, platform, os, ip, drives, agent_version, status, created_at, last_seen, decided_at, decided_by FROM join_requests ORDER BY created_at DESC');
+  return rows.map((r) => ({ ...r, waiting: r.status === 'approved' }));
+}
+
+export async function decideJoin(id, decision, username) {
+  const r = await db.get('SELECT * FROM join_requests WHERE id = ?', [id]);
+  if (!r) throw new HttpError(404, 'That request is gone: the machine may have joined already, or stopped asking.');
+  if (decision === 'forget') { await db.run('DELETE FROM join_requests WHERE id = ?', [id]); return r; }
+  const status = decision === 'approve' ? 'approved' : 'declined';
+  await db.run('UPDATE join_requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ?', [status, Date.now(), username || null, id]);
+  return r;
 }

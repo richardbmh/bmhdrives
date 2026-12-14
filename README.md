@@ -130,7 +130,7 @@ A host's page has these sections:
 
 <p align="center"><img src="docs/screenshot-add-agent.png" alt="Add Agent: pick the system, copy one command" width="900"></p>
 
-Pick what the host runs, then copy the one command shown and paste it on that host. The host appears under **See it here** a few seconds later. See [Add hosts](#add-hosts).
+Pick what the host runs, then copy the one command shown and paste it on that host. The host then asks to join, and you approve it at the top of the page. See [Add hosts](#add-hosts).
 
 ### Schedules
 
@@ -273,21 +273,30 @@ The command carries three things:
 - an **Enrollment Token** (`bde_…`)
 - the **key pin** of BmhDrives' certificate, when HTTPS is on (the default)
 
-The agent uses the token once to add itself as a host, and gets its own **Agent Key** (`bda_…`). A few seconds later the host and its drives appear on the same page.
+The token only lets a machine **ask** to join. Nothing joins until an administrator says yes:
+
+1. The agent starts and asks to join. At the top of the **Drives**, **Agents** and **Add Agent** pages, administrators see a card such as **pve-01 wants to join BmhDrives with 4 drives**, with what it runs, the address it asked from, and when.
+2. Select **Approve**, and it joins within seconds: it gets its own **Agent Key** (`bda_…`), and the host and its drives appear. Select **Decline**, and it gets no key and can't join.
+3. Declined machines are listed under **Declined** on the Agents page. **Allow Again** lets one ask again.
+
+While it waits, the agent asks again every few seconds and reads nothing. A request that nobody answers is dropped once its agent has stopped asking for a week. The notification **A machine asks to join BmhDrives** (on by default) tells you when one is waiting.
+
+A host that BmhDrives already knows, such as one where you run the command again or recreate its container, reconnects without asking.
 
 | Platform | How |
 |---|---|
 | **Linux, Proxmox VE** | Run this as root. On Proxmox, use the node's **Shell**:<br>`curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install.sh \| BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh`<br>The script installs smartmontools if needed. It uses Node.js 22 or newer if installed, or downloads a private copy and checks it against its published checksum. The agent runs as the `bmhdrives-agent` service (systemd, or OpenRC on Alpine). In a Proxmox cluster, run it once on each node. |
 | **macOS** | Run the same line with `install-macos.sh` in Terminal, as yourself. The script installs smartmontools with Homebrew and downloads Node.js if needed, checking its checksum. The agent runs at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests. USB drives need an enclosure that passes SMART through. |
-| **Windows** | Run the line from the page in Windows PowerShell as administrator. It downloads the agent only from a server that has BmhDrives' certificate. It installs smartmontools and Node.js with winget and runs the agent at startup with Task Scheduler. Needs Windows 10 or 11, or Windows Server 2019 or newer. |
+| **Windows** | Run the line from the page in Windows PowerShell as administrator. It downloads the agent only from a server that has BmhDrives' certificate. It installs smartmontools and Node.js with winget if needed, and runs the agent at startup with Task Scheduler, as `node.exe` by its full path. The agent's settings are in `%ProgramData%\BmhDrives\Agent\settings.json`, which only administrators can read. The installer waits until the PC has asked to join, and tells you to approve it. Needs Windows 10 or 11, or Windows Server 2019 or newer. |
 | **Docker, Unraid** | `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/os-release:/etc/host-os-release:ro -v /etc/hostname:/etc/host-hostname:ro -v bmhdrives-agent:/state -e BMHDRIVES_URL=https://SERVER:8443 -e BMHDRIVES_PIN=sha256//… -e BMHDRIVES_ENROLL=bde_… ghcr.io/richardbmh/bmhdrives-agent`<br>Keep the `/state` volume. It holds the agent's key. |
 | **TrueNAS SCALE** | A custom app with the same image. The page gives the YAML to paste under **Apps → Discover Apps → ⋮ → Install via YAML**. |
 | **Home Assistant** | Install the **BmhDrives Agent** app from this repository. Enter the address, pin and Enrollment Token. |
 
 Good to know:
 
-- **No duplicates.** Running a command again on the same host reconnects it with a new key.
+- **No duplicates.** Running a command again on the same host reconnects it with a new key, without asking again.
 - **You can replace or turn off the Enrollment Token** on the Add Agent page once your hosts are set up. Hosts already set up keep working.
+- **Hosts from before 0.5.0 stay connected.** Approval applies only to machines that join from now on. Agents older than 0.5.0 can't ask for approval, so a new machine needs the current install command.
 - **A host's own key also works.** Use `BMHDRIVES_KEY=bda_…`, from the host's page, in place of the Enrollment Token.
 - **The agent only connects out.** It reads drives with `smartctl`, and starts or stops a self-test when asked. It never writes to a drive.
 - **Drives behind a RAID card** can be added on the host's page under **Extra Drives**, for example `/dev/sda:megaraid,0`.
@@ -527,6 +536,7 @@ Each channel chooses what it sends. These are on by default for a new channel:
 | A self-test passes | |
 | A host stops reporting | Yes |
 | A host is back | |
+| A machine asks to join BmhDrives | Yes |
 | A new host is set up | |
 | An agent is updated, or its update fails | |
 | A drive goes missing | Yes |
@@ -568,7 +578,7 @@ Every new notification is also fired as an event, whether or not a Home Assistan
 
 - `bmhdrives_grade_worse`, `bmhdrives_grade_better`
 - `bmhdrives_test_failed`, `bmhdrives_test_passed`
-- `bmhdrives_host_offline`, `bmhdrives_host_back`, `bmhdrives_host_new` (when turned on)
+- `bmhdrives_host_join`, `bmhdrives_host_offline`, `bmhdrives_host_back`, `bmhdrives_host_new` (when turned on)
 - `bmhdrives_drive_missing`, `bmhdrives_drive_new`
 - `bmhdrives_trend`, `bmhdrives_warranty`, `bmhdrives_agent_update`, `bmhdrives_backup_failed`
 
@@ -638,7 +648,7 @@ Administrators find these under **Settings → Backup And Restore**:
 | Secret | Format | What it allows |
 |---|---|---|
 | Setup Code | 8 digits | Creating the first administrator. It's shown only in the server log. |
-| Enrollment Token | `bde_…` | Adding or reconnecting a host, and nothing else. It's checked in constant time, failed tries are throttled, and it can be replaced or turned off. |
+| Enrollment Token | `bde_…` | Asking to join, which an administrator must approve, or reconnecting a known host, and nothing else. It's checked in constant time, failed tries are throttled, and it can be replaced or turned off. A request is tied to a secret its agent keeps, so only the machine that asked gets the key once approved. |
 | Agent Key | `bda_…` | Only its own host's agent endpoints. It's made when the agent joins, and can be replaced on the host's page. |
 | API Key | `bdk_…` | Read only, or *View And Run Self-Tests*. For the Home Assistant integration and scripts. |
 
@@ -710,6 +720,14 @@ All of them are stored as hashes and can be revoked.
 - Copy the Windows command again from **Add Agent**. Since 0.4.0, the command checks the server's certificate with a small compiled check. In older commands, the check was a PowerShell script block, which Windows PowerShell can run on a thread where it fails, and the download stopped before it began.
 - Use **Windows PowerShell** (as administrator), not PowerShell 7.
 - If it still fails, the BmhDrives log shows the reason, for example `HTTPS handshake with 10.0.0.25 failed: …`.
+
+**A new host doesn't appear.**
+- It's waiting for approval. Approve it at the top of the **Drives** or **Agents** page. The agent's log says `waiting for approval`.
+- If it isn't listed there, it may have been declined: look under **Declined** on the Agents page and select **Allow Again**.
+
+**Windows: "'""' is not recognized as an internal or external command", or "Cannot index into a null array".**
+- Both came from installers before 0.5.0. Run the install command again: the agent now runs as `node.exe` directly, with its settings in `settings.json`, and a reinstall reads the old settings back safely.
+- If the agent still doesn't start, the installer shows the scheduled task's result and the end of the agent's log, and the command to run the agent by hand to see the error.
 
 **An agent shows Not Encrypted.**
 - Select **Update** on the Agents page to move the agent to HTTPS.
