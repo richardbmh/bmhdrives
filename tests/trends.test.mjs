@@ -99,3 +99,12 @@ test('certificate: strict DER that Windows accepts', () => {
   assert.ok(der.includes(Buffer.from('0603551d0f0101ff040403020284', 'hex')));
   try { execFileSync('openssl', ['x509', '-noout', '-ext', 'keyUsage'], { input: cert }); } catch { /* openssl not installed: the bytes check above is enough */ }
 });
+
+test('trends: a wear jump of whole percents over a few days is not a pace', () => {
+  const drive = { protocol: 'NVMe', type: 'nvme', grade: 'healthy' };
+  const readings = [{ ts: now - 3 * DAY, wear_pct: 85, attrs: {} }, { ts: now, wear_pct: 87, attrs: {} }];
+  assert.deepEqual(analyze({ drive, readings, rules, now }), []);
+  // The same rise over two weeks is real, and close to the limit it's a warning.
+  const slow = [{ ts: now - 14 * DAY, wear_pct: 85, attrs: {} }, { ts: now, wear_pct: 87, attrs: {} }];
+  assert.equal(analyze({ drive, readings: slow, rules, now })[0].level, 'warning');
+});

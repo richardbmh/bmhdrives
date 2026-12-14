@@ -80,7 +80,8 @@ export function analyze({ drive, readings = [], temps = null, rules = {}, now = 
   const wearLimit = rules.nvmeWearPct ?? 90;
   const wear = readings.filter((r) => r.wear_pct != null && r.ts >= now - 180 * DAY).map((r) => [r.ts, r.wear_pct]);
   const w = slope(wear);
-  if (w && w.to > w.from && (w.days >= 30 || w.to - w.from >= 2)) {
+  // Wear moves in whole percents: a week at least, so one rounding step can't pass for a fast pace.
+  if (w && w.to > w.from && w.days >= 7 && (w.days >= 30 || w.to - w.from >= 2)) {
     const perMonth = w.perDay * MONTH;
     const target = w.to < wearLimit ? wearLimit : 100;
     const days = w.to < 100 ? eta((target - w.to) / w.perDay) : null;

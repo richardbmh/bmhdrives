@@ -77,7 +77,8 @@ if (config.httpsPort) {
     };
     secure.on('error', (e) => log.error(`HTTPS on :${config.httpsPort} is off: ${e.message}`));
     // A client that drops the connection during the handshake (a Windows installer, a wrong pin): say why.
-    secure.on('tlsClientError', (e, sock) => log.warn(`HTTPS handshake with ${sock?.remoteAddress?.replace(/^::ffff:/, '') || 'a client'} failed: ${e.code || e.message}`));
+    // A reset is an agent closing its certificate check (agents before 0.4.1 do this): not a failure.
+    secure.on('tlsClientError', (e, sock) => log[e.code === 'ECONNRESET' ? 'debug' : 'warn'](`HTTPS handshake with ${sock?.remoteAddress?.replace(/^::ffff:/, '') || 'a client'} failed: ${e.code || e.message}`));
     secure.listen(config.httpsPort, () => log.info(`HTTPS on :${config.httpsPort} with ${t.own ? 'your certificate' : 'BmhDrives’ own certificate'}, key pin ${t.pin}`));
   } catch (e) { log.error(`HTTPS is off: ${e.message}`); }
 }

@@ -83,7 +83,7 @@ function pinnedCa(base) {
   const u = new URL(base.url);
   const p = new Promise((resolve, reject) => {
     const s = tls.connect({ host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || 443, servername: /^[\d.]+$|:/.test(u.hostname) ? undefined : u.hostname, rejectUnauthorized: false, timeout: 15000 }, () => {
-      const c = s.getPeerCertificate(); s.destroy();
+      const c = s.getPeerCertificate(); s.end(); // close politely: the server would log a reset
       if (!c?.raw) return reject(new Error(`${u.host} sent no certificate`));
       const got = pinOf(c.raw);
       if (got !== base.pin) return reject(Object.assign(new Error(`the server at ${u.host} doesn’t hold the expected key (pin ${got}). If BmhDrives was reinstalled, copy the install command again from Agents.`), { pinMismatch: true }));
