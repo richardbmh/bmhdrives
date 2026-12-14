@@ -35,6 +35,7 @@ It runs as a Home Assistant app, as a Docker container, or with Node.js. Small a
 - [Home Assistant](#home-assistant)
 - [Users and roles](#users-and-roles)
 - [Backup and restore](#backup-and-restore)
+- [Ports and connections](#ports-and-connections)
 - [Security](#security)
 - [Settings reference](#settings-reference)
 - [Troubleshooting](#troubleshooting)
@@ -643,6 +644,41 @@ Administrators find these under **Settings → Backup And Restore**:
   An older backup is brought up to date. The HTTPS key is restored too, so agents set up before the backup keep connecting.
 - As a Home Assistant app, BmhDrives is also included in Home Assistant's own backups.
 
+## Ports and connections
+
+BmhDrives listens on two ports, both on the server. Agents open no port: they connect out to the server, so nothing listens on the machines with the drives.
+
+**On the BmhDrives server**
+
+| Port | Protocol | What uses it | Why it's open |
+|---|---|---|---|
+| **8443** | HTTPS | Browsers, agents, the install commands | The web app, encrypted with BmhDrives' own certificate. Agents report and pick up commands here, checking the server's pinned key. The install commands download the agent from here. |
+| **8097** | HTTP | Browsers (moved to 8443), Home Assistant, scripts, older agents, health checks | Browsers that open it from another machine are moved to 8443, and sign-in over plain HTTP is refused. It stays open for the Home Assistant integration and scripts that use an API key, agents set up before HTTPS (until they're moved with **Update**), the app's own health check (`/health`), and a reverse proxy in front of BmhDrives. |
+
+Both listen on every network interface. Change them with `HTTP_PORT` and `HTTPS_PORT`; `HTTPS_PORT=0` turns HTTPS off. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to that port so browsers are sent to the right one.
+
+What you can close:
+
+- **8097 from other machines**, once every agent shows **Encrypted** on the Agents page and nothing else uses it: you then reach BmhDrives on 8443 only, like Proxmox on 8006. Keep it open if the Home Assistant integration (outside the app) or a script talks to BmhDrives over HTTP, or a reverse proxy points at it.
+- **8443**, in the Home Assistant app, if BmhDrives only reads Home Assistant's own drives and you open it from the sidebar: the sidebar panel and the integration reach the app inside Home Assistant. Keep 8097: Home Assistant's watchdog checks the app through it. Agents on other machines need 8443.
+- Never publish either port to the internet. BmhDrives is built for a local network; put it behind a VPN or a reverse proxy with sign-in if you need it from outside.
+
+**On the machines with drives (agents)**
+
+No listening port. Each agent connects out to the server's port 8443 (or 8097 for an agent still on HTTP) and holds one long-polling request open, so commands such as **Run Short Self-Test** reach it at once without a port being opened on that machine.
+
+**Connections BmhDrives makes**
+
+| From | To | When |
+|---|---|---|
+| The server | The mail server you set (usually port 587 or 465) | Email notifications |
+| The server | `discord.com`, `api.telegram.org` (443) | Discord and Telegram notifications |
+| The server | The webhook address you set | Webhook notifications |
+| The server | Home Assistant (for example port 8123), or the Supervisor inside the app | Home Assistant notifications, and offering the integration |
+| The install commands | The server (8443), your package manager, `nodejs.org` | Installing: smartmontools comes from apt, dnf, Homebrew or winget, and Node.js from `nodejs.org` or winget when the machine has no Node.js 22 |
+
+The server makes no other connections: it doesn't check for updates or send usage data.
+
 ## Security
 
 **Signing in**
@@ -694,7 +730,10 @@ All of them are stored as hashes and can be revoked.
 | `DATA_DIR` | `./data` (`/data` in Docker) | The database, the HTTPS key and daily backups. |
 | `LOCAL_DRIVES` | `on` | `off` if this server shouldn't read its own drives. |
 | `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`, such as `/dev/sda:megaraid,0; /dev/sda:megaraid,1`. |
-| `ADMIN_PASSWORD` | | Creates the `admin` user at the first start. |
+| `ADMIN_PASSWORD` | | Creates the first administrator at the first start (it must change its password when it first signs in). |
+| `ADMIN_USERNAME` | `admin` | The username of the administrator `ADMIN_PASSWORD` creates. |
+| `HA_URL`, `HA_TOKEN` | | Home Assistant's address and a long-lived token, for Home Assistant notifications outside the app. Also settable under Settings. |
+| `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
 | `SMARTCTL` | `smartctl` | The path to smartctl. |
 | `TRUST_PROXY` | off | Reads the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |

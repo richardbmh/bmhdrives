@@ -10,7 +10,7 @@ Drive health for every host you own: SMART readings and history, a clear grade f
 
 ## Add other hosts
 
-In BmhDrives, open **Add Agent**, pick what the host runs (Linux and Proxmox, macOS, Windows, Docker, TrueNAS SCALE, Unraid or Home Assistant), copy the one command and paste it on the host. It appears with its drives a few seconds later. Agents connect to this app on port **8097**, so that port must be reachable from them (it's open by default; the address is this host's IP, such as `http://192.168.1.10:8097`). The install commands use HTTPS on port **8443** with this app's pinned key. Opening BmhDrives directly in a browser moves to HTTPS on 8443 too, so passwords aren't sent in the clear.
+In BmhDrives, open **Add Agent**, pick what the host runs (Linux and Proxmox, macOS, Windows, Docker, TrueNAS SCALE, Unraid or Home Assistant), copy the one command and paste it on the host. It appears with its drives a few seconds later. Agents connect to this app on port **8443** over HTTPS, checking this app's pinned key, so that port must be reachable from them (it's open by default, on this host's IP). Agents set up before HTTPS use port **8097** until you select **Update** for them on the Agents page. Opening BmhDrives directly in a browser moves to HTTPS on 8443 too, so passwords aren't sent in the clear.
 
 ## Options
 
