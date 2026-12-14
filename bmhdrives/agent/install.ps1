@@ -20,7 +20,8 @@ $Url = $env:BMHDRIVES_URL; $Key = $env:BMHDRIVES_KEY; $Enroll = $env:BMHDRIVES_E
 if (Test-Path $Cmd) {
   # Keep the existing settings on an update.
   $old = Get-Content $Cmd
-  $get = { param($n) ($old | Select-String "^set `"$n=(.*)`"$").Matches.Groups[1].Value }
+  # A setting that isn't there gives $null (indexing a missing match would throw).
+  $get = { param($n) $m = $old | Select-String "^set `"$n=(.*)`"$" | Select-Object -First 1; if ($m) { $m.Matches[0].Groups[1].Value } else { $null } }
   if (-not $Url) { $Url = & $get 'BMHDRIVES_URL' }
   if (-not $Key -and -not $Enroll) { $Key = & $get 'BMHDRIVES_KEY'; $Enroll = & $get 'BMHDRIVES_ENROLL' }
   if (-not $Name) { $Name = & $get 'BMHDRIVES_NAME' }
