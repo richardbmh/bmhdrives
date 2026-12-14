@@ -226,13 +226,23 @@ export async function lastUpdates() {
 }
 
 // Starts a self-test (or queues it for the drive's host). Returns the test row.
-export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false, wakeAt = null } = {}) {
+// Whether a self-test can be asked of this drive now. Checked before the wake prompt too, so nobody is
+// asked to wake a drive that would be refused anyway.
+export async function checkTestable(drive, kind = 'short') {
   if (!['short', 'long', 'conveyance'].includes(kind)) throw new HttpError(400, 'Choose a short or long test.');
   if (drive.missing) throw new HttpError(409, 'This drive is missing from its host, so it can’t be tested.');
   if (drive.test_running) throw new HttpError(409, 'A self-test is already running on this drive. Wait for it to finish or stop it.');
   if (drive.tests_supported === 0 || drive.tests_supported === false) throw new HttpError(409, 'This drive doesn’t support self-tests. Its health is still read with every report.');
   const busy = await db.get("SELECT id FROM tests WHERE drive_id = ? AND status IN ('queued','running','until_awake')", [drive.id]);
   if (busy) throw new HttpError(409, 'A self-test is already waiting or running on this drive.');
+  // A host that isn't reporting can't start it: say so now, not with an error 30 minutes later.
+  const host = await db.get('SELECT name, offline, disabled FROM hosts WHERE id = ?', [drive.host_id]);
+  if (host?.disabled) throw new HttpError(409, `${host.name} is turned off in BmhDrives, so it can’t start a self-test.`);
+  if (host?.offline) throw new HttpError(409, `${host.name} isn’t reporting, so it can’t start a self-test now. Try again when it’s back.`);
+}
+
+export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false, wakeAt = null } = {}) {
+  await checkTestable(drive, kind);
   const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [drive.id]);
   const baseline = raw ? testLogSignature(selfTests(parseJson(raw.json, {})).log) : null;
   const t = { id: newId('t_'), drive_id: drive.id, kind, source: scheduleId ? 'schedule' : 'manual', schedule_id: scheduleId, requested_by: by, requested_at: Date.now(), status: untilAwake ? 'until_awake' : 'queued', hours: drive.power_on_hours ?? null };
@@ -253,7 +263,9 @@ export async function startWaitingTests(hostId) {
 
 // "Wait, then wake": self-tests whose wait is over start now, waking their drive.
 export async function wakeDueTests(now = Date.now()) {
-  const due = await db.all("SELECT t.id AS test_id, t.kind, d.* FROM tests t JOIN drives d ON d.id = t.drive_id WHERE t.status = 'until_awake' AND t.wake_at IS NOT NULL AND t.wake_at <= ? AND d.missing = 0", [now]);
+  // Only on hosts that are reporting: on one that isn't, the test waits (and is skipped 7 days after its wake time).
+  const due = await db.all(`SELECT t.id AS test_id, t.kind, d.* FROM tests t JOIN drives d ON d.id = t.drive_id JOIN hosts h ON h.id = d.host_id
+    WHERE t.status = 'until_awake' AND t.wake_at IS NOT NULL AND t.wake_at <= ? AND d.missing = 0 AND h.offline = 0 AND h.disabled = 0`, [now]);
   await startWaiting(due, 'waited long enough: waking it for');
   if (due.length) bus.emit('changed', { kinds: ['tests'] });
   return due.length;

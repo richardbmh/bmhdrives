@@ -45,7 +45,8 @@ export async function scan(extra = []) {
   if (r.missing) throw Object.assign(new Error('smartctl isn’t installed on this machine. Install smartmontools.'), { code: 'NO_SMARTCTL' });
   const j = parse(r.stdout);
   // A failed listing (timeout, no permission) is not "no drives": without this, every drive would be marked missing.
-  if (!Array.isArray(j?.devices)) throw new Error(`Listing the drives failed: ${r.stderr.trim() || `smartctl exited with code ${r.code}`}`);
+  // No list and no error from smartctl means no drives.
+  if (!j || (!Array.isArray(j.devices) && r.code & 3)) throw new Error(`Listing the drives failed: ${r.stderr.trim() || `smartctl exited with code ${r.code}`}`);
   const out = [];
   const seen = new Set();
   let found = j.devices || [];
@@ -144,7 +145,7 @@ export function system() {
     else if (/truenas/i.test(readText('/etc/version')) || fs.existsSync('/usr/local/bin/midclt')) flavour = 'truenas';
     else if (fs.existsSync('/etc/unraid-version')) flavour = 'unraid';
     else if (process.env.SUPERVISOR_TOKEN) flavour = 'homeassistant';
-    else flavour = fs.existsSync('/.dockerenv') ? 'docker' : 'linux';
+    else flavour = 'linux';
   } else if (IS_WIN) {
     flavour = 'windows';
     // "Windows 11 Pro" rather than "Windows_NT 10.0.22631".

@@ -334,6 +334,14 @@ test('schedules: every 3 months; a scheduled self-test on a sleeping hard drive 
   assert.equal(hdd.type, 'hdd');
   await send({ ...report, drives: [{ device: report.drives[0].device, asleep: true }] });
   assert.equal((await call(`/api/drives/${hdd.id}`, { token: admin })).data.drive.asleep, true);
+  // A host that isn't reporting is refused at once, before any wake prompt.
+  const dOff = new (await import('node:sqlite')).DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
+  dOff.prepare('UPDATE hosts SET offline = 1 WHERE id = ?').run(made.data.host.id);
+  const off = await call(`/api/drives/${hdd.id}/test`, { method: 'POST', token: admin, body: { kind: 'short' } });
+  assert.equal(off.status, 409);
+  assert.match(off.data.error, /isn’t reporting/);
+  assert.equal(off.data.confirm, undefined, 'no wake prompt for a test that would be refused');
+  dOff.prepare('UPDATE hosts SET offline = 0 WHERE id = ?').run(made.data.host.id); dOff.close();
   // Started by hand on a spun-down drive: the server asks first and queues nothing.
   const asked = await call(`/api/drives/${hdd.id}/test`, { method: 'POST', token: admin, body: { kind: 'short' } });
   assert.equal(asked.status, 409);

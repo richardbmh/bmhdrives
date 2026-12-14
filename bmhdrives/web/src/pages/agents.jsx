@@ -52,7 +52,7 @@ export const UNINSTALL = {
   },
   macos: {
     where: 'In Terminal, as yourself (it asks for your password):',
-    code: 'sudo launchctl bootout system/com.bmhsmart.bmhdrives-agent 2>/dev/null; sudo rm -rf /Library/LaunchDaemons/com.bmhsmart.bmhdrives-agent.plist /usr/local/bmhdrives-agent /var/log/bmhdrives-agent.log && echo "BmhDrives agent removed"',
+    code: 'sudo launchctl bootout system/com.bmhsmart.bmhdrives-agent 2>/dev/null; sudo rm -rf /Library/LaunchDaemons/com.bmhsmart.bmhdrives-agent.plist /usr/local/bmhdrives-agent /var/log/bmhdrives-agent.log* /etc/newsyslog.d/bmhdrives-agent.conf && echo "BmhDrives agent removed"',
     extra: 'smartmontools stays installed. To remove it too: brew uninstall smartmontools',
   },
   windows: {
@@ -169,7 +169,8 @@ export function agentState(h, latest) {
     canUpdate: Array.isArray(a.caps) && a.caps.includes('update'),
     secure: h.secure,
     pinned: Boolean(a.pinned),
-    viaApp: a.managed === 'homeassistant' || h.platform === 'homeassistant',
+    viaApp: a.managed === 'homeassistant' || h.platform === 'homeassistant' || a.managed === 'docker',
+    viaImage: a.managed === 'docker',
   };
 }
 
@@ -198,7 +199,7 @@ function UpdateCell({ h, s, latest, last, onChange, admin }) {
   if (pending) return <span class="muted updating"><span class="dot" />Updating…</span>;
   const needs = (s.outdated && !s.viaApp) || s.secure === false;
   if (!needs || !admin || s.status === 'off') {
-    if (s.outdated && s.viaApp) return <span class="muted">Update in Home Assistant</span>;
+    if (s.outdated && s.viaApp) return <span class="muted">{s.viaImage ? 'Pull the new image' : 'Update in Home Assistant'}</span>;
     return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last update failed</span> : <span class="faint">Up to date</span>;
   }
   if (!s.canUpdate) return <a class="btn small" href={`#/agents/add?system=${h.platform || 'linux'}`} onClick={(e) => e.stopPropagation()}>Reinstall Once</a>;
