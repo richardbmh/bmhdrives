@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **A self-test never wakes a sleeping hard drive by surprise.** Starting one by hand, or **Run Now** on a schedule, first checks whether the drives are spinning, without waking them. If one is asleep, BmhDrives asks: **Wake And Continue** or **Stop**. In Home Assistant, press the test button a second time within 60 seconds to wake the drive. Agents check drives live from 0.5.1; older agents answer from their last reading.
+- **Each schedule chooses what to do with a sleeping hard drive:** wait for it (the default), wait 1 to 6 days and then wake it, or wake it now. This replaces the global **Run Self-Tests Only While Spinning** setting; schedules made while it was off keep waking drives.
+- Fixed: self-tests that were aborted or interrupted were recorded as passed, which could hide an earlier failed test. Each drive's own self-test log is read again after updating.
+- Fixed: self-tests on the server's own drives could be started more than once at a time.
+- Fixed: a self-test that a host never started stayed queued forever. It's now given up after 30 minutes, with a notification.
+- Fixed: one failed drive scan on the server marked all of its drives missing.
+- Fixed: stopping a self-test that the agent had already received didn't stop it.
+- Fixed: re-running the install command turned a disabled host back on. A host that is still reporting now needs an administrator's approval to get a new key.
+- Trends reach Home Assistant (`trends` and `trending_worse` on the health sensor), and bursts of more than 50 notifications all fire as Home Assistant events.
+- Docker agents are updated by pulling the new image; the Agents page says so.
+- A run missed by more than 2 hours while BmhDrives was off waits for its next time instead of starting late.
+- Temperatures in grades follow the °C/°F setting. Failed notifications are tried again after 1, 5 and 30 minutes.
+- Smaller fixes: warranty end dates at the end of a month, Linux RAID arrays with flags such as *(auto-read-only)*, drives renamed between boots, the sudo hint in the Linux install command, links from Home Assistant to the app, and SSD sensors in Home Assistant.
+
 ## 0.5.0
 
 - **New machines ask to join, and you approve them.** The install command no longer adds a host by itself. The agent asks to join, and administrators see **pve-01 wants to join BmhDrives with 4 drives** at the top of the Drives, Agents and Add Agent pages, with **Approve** and **Decline**. Approved, it joins within seconds; declined, it gets no key and can't join until you select **Allow Again** under Declined on the Agents page. Hosts already set up, and a known host running the command again, connect as before. A new notification, *A machine asks to join BmhDrives*, is on by default (Home Assistant event `bmhdrives_host_join`). Agents older than 0.5.0 can't ask, so new machines need the current install command.

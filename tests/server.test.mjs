@@ -334,11 +334,16 @@ test('schedules: every 3 months; a scheduled self-test on a sleeping hard drive 
   assert.equal(hdd.type, 'hdd');
   await send({ ...report, drives: [{ device: report.drives[0].device, asleep: true }] });
   assert.equal((await call(`/api/drives/${hdd.id}`, { token: admin })).data.drive.asleep, true);
+  // Started by hand on a spun-down drive: the server asks first and queues nothing.
+  const asked = await call(`/api/drives/${hdd.id}/test`, { method: 'POST', token: admin, body: { kind: 'short' } });
+  assert.equal(asked.status, 409);
+  assert.equal(asked.data.confirm, 'wake');
+  assert.equal((await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.filter((t) => ['queued', 'until_awake'].includes(t.status)).length, 0);
 
   const s = (await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Spin check', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', targets: { drives: [hdd.id] } } })).data.schedule;
   const { DatabaseSync } = await import('node:sqlite');
   const d = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
-  d.prepare('UPDATE schedules SET next_run = 1 WHERE id = ?').run(s.id); d.close();
+  d.prepare('UPDATE schedules SET next_run = ? WHERE id = ?').run(Date.now() - 60000, s.id); d.close();
   const waiting = await until(async () => (await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.find((t) => t.status === 'until_awake'));
   assert.equal(waiting.kind, 'short');
   assert.equal((await call('/api/agent/poll?wait=1', { token: key })).data.commands.length, 0, 'the sleeping drive isn’t woken');
@@ -351,4 +356,37 @@ test('schedules: every 3 months; a scheduled self-test on a sleeping hard drive 
   assert.equal(got.data.commands[0].args.kind, 'short');
   assert.equal((await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.find((t) => t.id === waiting.id).status, 'queued');
   await call(`/api/schedules/${s.id}`, { method: 'DELETE', token: admin });
+
+  // A schedule set to wake spun-down drives starts the self-test on a sleeping drive at once.
+  await call(`/api/drives/${hdd.id}/abort`, { method: 'POST', token: admin });
+  await send({ ...report, drives: [{ device: report.drives[0].device, asleep: true }] });
+  const w = (await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Wake check', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', wake_drives: true, targets: { drives: [hdd.id] } } })).data.schedule;
+  assert.equal(w.wake_drives, true);
+  const d2 = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
+  d2.prepare('UPDATE schedules SET next_run = ? WHERE id = ?').run(Date.now() - 60000, w.id); d2.close();
+  const woke = await until(async () => (await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.find((t) => t.schedule_id === w.id));
+  assert.equal(woke.status, 'queued', 'queued at once, not waiting for spin-up');
+  const sent = await call('/api/agent/poll?wait=5', { token: key });
+  assert.equal(sent.data.commands.find((c) => c.action === 'test')?.args.kind, 'short');
+  await call(`/api/schedules/${w.id}`, { method: 'DELETE', token: admin });
+
+  // "Wait, then wake": the test waits for the drive, then wakes it once its days are up.
+  await call(`/api/drives/${hdd.id}/abort`, { method: 'POST', token: admin });
+  await send({ ...report, drives: [{ device: report.drives[0].device, asleep: true }] });
+  const bad = await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Bad', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', wake_after_days: 9, targets: { drives: [hdd.id] } } });
+  assert.equal(bad.status, 400);
+  const l = (await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Later check', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', wake_after_days: 3, targets: { drives: [hdd.id] } } })).data.schedule;
+  assert.equal(l.wake_after_days, 3);
+  const d3 = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
+  d3.prepare('UPDATE schedules SET next_run = ? WHERE id = ?').run(Date.now() - 60000, l.id); d3.close();
+  const later = await until(async () => (await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.find((t) => t.schedule_id === l.id));
+  assert.equal(later.status, 'until_awake');
+  assert.ok(Math.abs(later.wake_at - (Date.now() + 3 * 86400000)) < 120000, 'wakes in 3 days');
+  // Three days pass (moved forward in the database): the next tick wakes the drive.
+  const d4 = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
+  d4.prepare('UPDATE tests SET wake_at = ? WHERE id = ?').run(Date.now() - 1000, later.id); d4.close();
+  await until(async () => (await call(`/api/drives/${hdd.id}/tests`, { token: admin })).data.tests.find((t) => t.id === later.id && t.status === 'queued'));
+  const woken = await call('/api/agent/poll?wait=5', { token: key });
+  assert.equal(woken.data.commands.find((c) => c.action === 'test')?.args.kind, 'short');
+  await call(`/api/schedules/${l.id}`, { method: 'DELETE', token: admin });
 });

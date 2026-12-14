@@ -37,7 +37,7 @@ export const SCHEMA = [
     UNIQUE(host_id, dkey))`,
   // Latest full smartctl output per drive (the Raw Output view).
   `CREATE TABLE IF NOT EXISTS drive_raw (drive_id TEXT PRIMARY KEY REFERENCES drives(id) ON DELETE CASCADE, ts INTEGER, json TEXT)`,
-  // Attribute history: kept when something changed, and at most hourly otherwise.
+  // Attribute history: kept when something changed, and once a day otherwise.
   `CREATE TABLE IF NOT EXISTS readings (
     drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE, ts INTEGER NOT NULL, grade TEXT,
     power_on_hours INTEGER, attrs TEXT, PRIMARY KEY(drive_id, ts))`,
@@ -90,4 +90,14 @@ export const MIGRATIONS = [
   ['0007-joins', [`CREATE TABLE join_requests (id TEXT PRIMARY KEY, machine_id TEXT NOT NULL UNIQUE, secret_hash TEXT NOT NULL, name TEXT, platform TEXT,
     os TEXT, ip TEXT, drives INTEGER, agent_version TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL,
     decided_at INTEGER, decided_by TEXT)`]],
+  // Each schedule says whether it may wake spun-down drives (off: its self-tests wait for them to spin up).
+  // This replaces the global "Run Self-Tests Only While Spinning": schedules made while it was off keep waking drives.
+  ['0008-schedule-wake', ['ALTER TABLE schedules ADD COLUMN wake_drives INTEGER DEFAULT 0',
+    "UPDATE schedules SET wake_drives = 1 WHERE (SELECT json_extract(value, '$.testsWhenSpinning') FROM settings WHERE key = 'prefs') = 0"]],
+  // "Wait, then wake": a schedule's self-test on a sleeping drive waits this many days, then wakes the
+  // drive (null: wait only). Each waiting test keeps the time it wakes its drive (wake_at).
+  ['0009-wake-after', ['ALTER TABLE schedules ADD COLUMN wake_after_days INTEGER', 'ALTER TABLE tests ADD COLUMN wake_at INTEGER']],
+  // Self-test results read from the drives' own logs counted aborted tests as passed. Drop them: the next
+  // report imports each drive's log again, read correctly.
+  ['0010-reread-test-logs', ["DELETE FROM tests WHERE source = 'drive'"]],
 ];

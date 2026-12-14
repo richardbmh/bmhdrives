@@ -11,10 +11,12 @@ import { logger } from './log.js';
 
 const log = logger('integration');
 
-export async function integrationState() {
+export async function integrationState({ since = null } = {}) {
   const [drives, hosts, schedules, c, events] = await Promise.all([
     listDrives(), listHosts(), db.all('SELECT * FROM schedules ORDER BY name'), counts(),
-    db.all('SELECT id, ts, kind, level, drive_id, host_id, title, message FROM events ORDER BY ts DESC LIMIT 50'),
+    since
+      ? db.all('SELECT id, ts, kind, level, drive_id, host_id, title, message FROM events WHERE ts >= ? ORDER BY ts DESC LIMIT 500', [since])
+      : db.all('SELECT id, ts, kind, level, drive_id, host_id, title, message FROM events ORDER BY ts DESC LIMIT 50'),
   ]);
   const layouts = new Map(hosts.map((h) => [h.id, h.layout]));
   return {
@@ -24,12 +26,13 @@ export async function integrationState() {
       id: d.id, name: d.name, label: d.label, model: d.model, family: d.family, serial: d.serial, firmware: d.firmware, device: d.device,
       host_id: d.host_id, host_name: d.host_name, bay: bayName(layouts.get(d.host_id), d.id), type: d.type, protocol: d.protocol, capacity: d.capacity, location: d.location,
       grade: d.grade, reasons: d.reasons.filter((r) => r.level !== 'healthy').map((r) => r.text), smart_passed: d.smart_passed,
+      trends: (d.trends || []).map((t) => ({ key: t.key, level: t.level, title: t.title, text: t.text, eta_days: t.eta_days, eta_grade: t.eta_grade })),
       temp: d.temp, power_on_hours: d.power_on_hours, power_cycles: d.power_cycles, wear_pct: d.wear_pct, spare_pct: d.spare_pct,
       bytes_written: d.bytes_written, test_running: d.test_running, tests_supported: d.tests_supported, test_remaining: d.test_remaining, test_kind: d.test_kind,
       last_test: d.last_test, warranty_until: d.warranty_until, missing: d.missing, asleep: d.asleep, last_seen: d.last_seen,
     })),
     hosts: hosts.map((h) => ({ id: h.id, name: h.name, platform: h.platform, os: h.os, local: h.local, offline: h.offline, last_seen: h.last_seen, drive_count: h.drive_count, agent_version: h.agent_version })),
-    schedules: schedules.map(publicSchedule).map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, kind: s.kind, frequency: s.frequency, time: s.time, next_run: s.next_run, last_run: s.last_run })),
+    schedules: schedules.map(publicSchedule).map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, wake_drives: s.wake_drives, wake_after_days: s.wake_after_days, kind: s.kind, frequency: s.frequency, time: s.time, next_run: s.next_run, last_run: s.last_run })),
     events: events.reverse(),
   };
 }
@@ -52,15 +55,16 @@ export async function announceToHomeAssistant() {
   if (!config.isAddon) return;
   try {
     const key = await integrationKey();
-    let host = os.hostname();
+    let host = os.hostname(); let slug = null;
     try {
       const info = await fetch('http://supervisor/addons/self/info', { headers: { Authorization: `Bearer ${process.env.SUPERVISOR_TOKEN}` }, signal: AbortSignal.timeout(5000) }).then((r) => r.json());
       if (info?.data?.hostname) host = info.data.hostname;
+      if (info?.data?.slug) slug = info.data.slug;
     } catch { /* keep the container hostname */ }
     const res = await fetch('http://supervisor/discovery', {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.SUPERVISOR_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ service: 'bmhdrives', config: { url: `http://${host}:${config.httpPort}`, api_key: key } }),
+      body: JSON.stringify({ service: 'bmhdrives', config: { url: `http://${host}:${config.httpPort}`, api_key: key, ...(slug ? { ui_url: `homeassistant://hassio/ingress/${slug}` } : {}) } }),
       signal: AbortSignal.timeout(10000),
     });
     log.info(res.ok ? 'offered the BmhDrives integration to Home Assistant' : `Home Assistant refused discovery (${res.status})`);

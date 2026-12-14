@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, dateTime, ago } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, withWakeCheck, dateTime, ago } from '../ui.jsx';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -37,7 +37,10 @@ export function Schedules() {
   };
   const runNow = async (s) => {
     if (!confirmAsk(`Start “${s.name}” now? It runs a ${s.kind} self-test on ${targetText(s.targets, hosts).toLowerCase()}.`)) return;
-    try { const r = await api(`api/schedules/${s.id}/run`, { method: 'POST' }); toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.waiting ? `, ${r.waiting} waiting for a sleeping drive` : ''}${r.skipped.length ? `, ${r.skipped.length} skipped (busy or missing)` : ''}`, 'positive'); q.reload(); }
+    try {
+      const r = await withWakeCheck((wake) => api(`api/schedules/${s.id}/run`, { method: 'POST', body: { wake } }));
+      if (!r) { toast('Schedule not run. Spun-down drives stay asleep.'); return; }
+      toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.waiting ? `, ${r.waiting} waiting for a sleeping drive` : ''}${r.skipped.length ? `, ${r.skipped.length} skipped (busy or missing)` : ''}`, 'positive'); q.reload(); }
     catch (e) { toast(e.message, 'negative'); }
   };
   return (
@@ -58,7 +61,7 @@ export function Schedules() {
               <tbody>
                 {schedules.map((s) => (
                   <tr key={s.id} class={can('operator') ? 'link' : ''} onClick={(e) => { if (can('operator') && !e.target.closest('button')) setEdit(s); }}>
-                    <td><span class="main">{s.name} <Pill tone={s.kind === 'long' ? 'violet' : 'info'}>{s.kind === 'long' ? 'Long' : 'Short'}</Pill></span><span class="sub">{describe(s)}</span></td>
+                    <td><span class="main">{s.name} <Pill tone={s.kind === 'long' ? 'violet' : 'info'}>{s.kind === 'long' ? 'Long' : 'Short'}</Pill>{s.wake_drives ? <> <Pill tone="warning">Wakes Drives</Pill></> : s.wake_after_days ? <> <Pill>Wakes After {s.wake_after_days} Day{s.wake_after_days === 1 ? '' : 's'}</Pill></> : null}</span><span class="sub">{describe(s)}</span></td>
                     <td class="muted wrap">{targetText(s.targets, hosts)}</td>
                     <td class="muted">{s.enabled && s.next_run ? dateTime(s.next_run) : 'Off'}</td>
                     <td class="muted hide-sm">{s.last_run ? ago(s.last_run) : 'Never'}</td>
@@ -88,9 +91,11 @@ async function addStarter(done) {
 }
 
 function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
-  const [f, setF] = useState(s ? { ...s, monthMode: s.monthday != null ? 'date' : 'first' } : { name: '', kind: 'short', frequency: 'weekly', weekday: 0, monthday: 1, every_months: 1, monthMode: 'first', time: '03:00', targets: { all: true }, enabled: true });
+  const [f, setF] = useState(s ? { ...s, monthMode: s.monthday != null ? 'date' : 'first' } : { name: '', kind: 'short', frequency: 'weekly', weekday: 0, monthday: 1, every_months: 1, monthMode: 'first', time: '03:00', targets: { all: true }, enabled: true, wake_drives: false, wake_after_days: null });
   const [err, setErr] = useState('');
   const set = (k) => (v) => setF({ ...f, [k]: v });
+  const sleepMode = f.wake_drives ? 'now' : f.wake_after_days ? 'later' : 'wait';
+  const setSleepMode = (m) => setF({ ...f, wake_drives: m === 'now', wake_after_days: m === 'later' ? f.wake_after_days || 3 : null });
   const t = f.targets;
   const pick = (k, id) => {
     const cur = new Set(t[k] || []);
@@ -98,7 +103,7 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
     setF({ ...f, targets: { hosts: [], drives: [], types: [], ...t, all: false, [k]: [...cur] } });
   };
   const save = async () => {
-    const body = { ...f, weekday: Number(f.weekday), monthday: f.frequency === 'monthly' && f.monthMode === 'date' ? Number(f.monthday) : null, every_months: f.frequency === 'monthly' ? Number(f.every_months || 1) : 1 };
+    const body = { ...f, wake_drives: Boolean(f.wake_drives), wake_after_days: f.wake_drives || !f.wake_after_days ? null : Number(f.wake_after_days), weekday: Number(f.weekday), monthday: f.frequency === 'monthly' && f.monthMode === 'date' ? Number(f.monthday) : null, every_months: f.frequency === 'monthly' ? Number(f.every_months || 1) : 1 };
     try { await api(s ? `api/schedules/${s.id}` : 'api/schedules', { method: s ? 'PUT' : 'POST', body }); toast('Schedule saved', 'positive'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   const del = async () => {
@@ -123,6 +128,16 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
         {(f.frequency === 'weekly' || (f.frequency === 'monthly' && f.monthMode === 'first')) && <Field label={f.frequency === 'weekly' ? 'Day' : 'Weekday'}>{(id) => <Select id={id} value={String(f.weekday ?? 0)} onChange={set('weekday')} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />}</Field>}
         <Field label="Time" help="This server’s local time">{(id) => <input id={id} class="input" type="time" value={f.time} onInput={(e) => set('time')(e.currentTarget.value)} />}</Field>
       </div>
+      <div class="field"><span class="label">When A Hard Drive Is Asleep</span>
+        <Seg value={sleepMode} onChange={setSleepMode} label="When A Hard Drive Is Asleep" options={[{ value: 'wait', label: 'Wait For It' }, { value: 'later', label: 'Wait, Then Wake' }, { value: 'now', label: 'Wake It Now' }]} />
+        <span class="help">{{
+          wait: 'Recommended. The self-test waits until the drive spins up on its own. If it stays asleep for 7 days, the test is skipped.',
+          later: 'The self-test waits for the drive to spin up on its own. If it’s still asleep after the days you choose, BmhDrives wakes it and runs the test.',
+          now: 'The self-test wakes the drive and runs on time.',
+        }[sleepMode]}</span>
+      </div>
+      {sleepMode === 'later' && <Field label="Wake After">{(id) => <Select id={id} value={String(f.wake_after_days || 3)} onChange={set('wake_after_days')} options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n} day${n === 1 ? '' : 's'}` }))} />}</Field>}
+      {sleepMode !== 'wait' && <div class="notice warning">Every wake-up is a spin-up, and spin-ups wear a hard drive over time. Use this as rarely as you can, or pick a time when your drives are usually spinning anyway.</div>}
       <div class="field"><span class="label">Drives</span>
         <Seg value={t.all ? 'all' : 'some'} onChange={(v) => setF({ ...f, targets: v === 'all' ? { all: true } : { all: false, hosts: [], drives: [], types: [] } })} label="Drives" options={[{ value: 'all', label: 'All Drives' }, { value: 'some', label: 'Choose' }]} />
       </div>

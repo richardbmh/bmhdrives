@@ -12,7 +12,7 @@ const FIELD_LABELS = {
 export const fieldLabel = (k) => FIELD_LABELS[k] || titleCase(k);
 
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, extra = null) { super(message); this.status = status; this.extra = extra; }
 }
 
 export class Router {
@@ -45,7 +45,7 @@ export class Router {
         if (status >= 500) console.error(e);
         // Unexpected errors can carry database or file details: log them, don't send them.
         const message = e instanceof HttpError || status < 500 ? e.message : 'Something went wrong on the server. Try again, or check the BmhDrives log.';
-        if (!res.headersSent) json(res, status, { error: message });
+        if (!res.headersSent) json(res, status, { error: message, ...(e instanceof HttpError && e.extra ? e.extra : {}) });
       }
       return true;
     }

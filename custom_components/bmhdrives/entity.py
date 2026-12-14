@@ -15,10 +15,16 @@ PLATFORM_NAMES = {
 TYPE_NAMES = {"hdd": "Hard drive", "ssd": "SSD", "nvme": "NVMe SSD"}
 
 
+def link(coordinator, path: str = "") -> str:
+    """The BmhDrives page to open: Home Assistant's panel for the app (no deep links), else the server's address."""
+    ui = coordinator.entry.data.get("ui_url")
+    return ui or f"{coordinator.entry.data[CONF_URL]}{path}"
+
+
 def hub_device(coordinator) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, "hub")}, name="BmhDrives", manufacturer="Bmh Smart Systems", model="BmhDrives server",
-        sw_version=(coordinator.data or {}).get("version"), configuration_url=coordinator.entry.data[CONF_URL],
+        sw_version=(coordinator.data or {}).get("version"), configuration_url=link(coordinator),
     )
 
 
@@ -27,7 +33,7 @@ def host_device(coordinator, host: dict[str, Any]) -> DeviceInfo:
         identifiers={(DOMAIN, f"host:{host['id']}")}, name=host["name"], manufacturer="BmhDrives",
         model=PLATFORM_NAMES.get(host.get("platform") or "", host.get("platform") or "Host"),
         sw_version=host.get("agent_version"), via_device=(DOMAIN, "hub"),
-        configuration_url=f"{coordinator.entry.data[CONF_URL]}/#/h/{host['id']}",
+        configuration_url=link(coordinator, f"/#/h/{host['id']}"),
     )
 
 
@@ -41,7 +47,7 @@ def drive_device(coordinator, d: dict[str, Any]) -> DeviceInfo:
         model=f"{d.get('model') or ''}{size_text}".strip() or TYPE_NAMES.get(d.get("type"), "Drive"),
         serial_number=d.get("serial"), sw_version=d.get("firmware"), suggested_area=None,
         via_device=(DOMAIN, f"host:{d['host_id']}"),
-        configuration_url=f"{coordinator.entry.data[CONF_URL]}/#/d/{d['id']}",
+        configuration_url=link(coordinator, f"/#/d/{d['id']}"),
     )
 
 

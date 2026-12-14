@@ -357,7 +357,7 @@ BmhDrives never does any of these:
 - run a self-test unless you or a schedule start one
 - start a long self-test on an Unhealthy drive without asking first
 - wake a sleeping hard drive to read it, while **Read Hard Drives Only While Spinning** is on (the default)
-- wake a sleeping hard drive for a scheduled self-test, while **Run Self-Tests Only While Spinning** is on (the default)
+- wake a sleeping hard drive for a self-test without your say: a test you start asks first, and a schedule wakes drives only if you choose that for it
 
 The About page checks each of these settings against yours:
 
@@ -367,7 +367,7 @@ The About page checks each of these settings against yours:
 | Leave Sleeping Drives Asleep | On | On |
 | Look For New Drives Every | 6 hours or more | 6 hours |
 | Read Hard Drives Only While Spinning | On (or wake every 24 hours or more) | On |
-| Run Self-Tests Only While Spinning | On | On |
+| Schedules That Wake Sleeping Drives | None | None |
 | Short self-test | Weekly or monthly | Not scheduled |
 | Long self-test | Every 3–4 months (3 or 4 times a year) | Not scheduled |
 | Hard Drive Heat Limit | 55 °C | 55 °C |
@@ -408,17 +408,22 @@ Start a self-test from a drive's page, or with the buttons in Home Assistant. Yo
 - **A kind:** short or long.
 - **A frequency:** daily, weekly or monthly. A monthly schedule can repeat every 1 to 12 months, on a date or on the first chosen weekday. For example: *Every 3 months on the first Saturday at 01:00*.
 - **Drives:** all drives, or chosen hosts, kinds of drive (HDD, SSD, NVMe) or single drives.
+- **What to do with a sleeping hard drive:** wait for it, wait then wake it, or wake it now (see below).
 - **A switch** to turn it on or off, in BmhDrives and in Home Assistant.
 
 The form warns you when a long self-test would run more often than every 3 months.
 
-**Run Self-Tests Only While Spinning** is on by default. With it on, a scheduled self-test on a sleeping hard drive waits for the drive to spin up on its own:
+Each schedule chooses what happens **When A Hard Drive Is Asleep**:
 
-1. The drive shows **Waits For Spin-Up**.
-2. The test starts at the first reading that finds the drive awake.
-3. If the drive doesn't wake within 7 days, the test is cancelled.
+- **Wait For It** (the default, and recommended): the self-test waits for the drive to spin up on its own. The drive shows **Waits For Spin-Up**, the test starts at the first reading that finds the drive awake, and it's skipped if the drive stays asleep for 7 days.
+- **Wait, Then Wake**: the same, but if the drive is still asleep after 1 to 6 days (you choose), BmhDrives wakes it and runs the test. The drive shows **Waits Until** and the date.
+- **Wake It Now**: the self-test wakes the drive and runs on time.
 
-You can also cancel the test yourself on the drive's page. A self-test you start by hand always runs right away. A drive that is already testing is skipped, so schedules never stack.
+Every wake-up is a spin-up, and spin-ups wear a hard drive over time. Wake drives as rarely as you can, or schedule tests for a time when your drives are usually spinning anyway.
+
+A self-test you start by hand, or **Run Now** on a schedule, first checks whether its drives are spinning, without waking them. If one is asleep, BmhDrives asks: **Wake And Continue** runs it, **Stop** leaves the drive asleep. In Home Assistant, the first press on a sleeping drive's test button says so; press again within 60 seconds to wake it.
+
+You can cancel a waiting test yourself on the drive's page. A drive that is already testing is skipped, so schedules never stack. A run missed by more than 2 hours while BmhDrives was off waits for its next time.
 
 ## Grades
 
@@ -696,7 +701,6 @@ All of them are stored as hashes and can be revoked.
 | Host Not Reporting After | 0 | 0 means after three missed readings. |
 | Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
 | Read Hard Drives Only While Spinning | On | A sleeping drive is never woken to be read. |
-| Run Self-Tests Only While Spinning | On | A scheduled self-test waits for a sleeping hard drive to spin up. |
 | Look For New Drives Every | 6 hours | |
 | Wake A Sleeping Drive Every | Never | Shown when Read Hard Drives Only While Spinning is off. |
 | Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |
@@ -740,7 +744,7 @@ All of them are stored as hashes and can be revoked.
 - It's asleep. By default a sleeping hard drive is read only the next time it spins. Its page says *Asleep* and shows when it was last read. To check it on a schedule, turn off **Read Hard Drives Only While Spinning** for its host and set **Wake A Sleeping Drive Every**.
 
 **A scheduled self-test doesn't start.**
-- With **Run Self-Tests Only While Spinning** on, a scheduled self-test on a sleeping hard drive waits for the drive to spin up, and the drive shows **Waits For Spin-Up**. Start a self-test by hand to run it right away.
+- A schedule set to **Wait For It** (the default) waits for a sleeping hard drive to spin up, and the drive shows **Waits For Spin-Up**. Start a self-test by hand and choose **Wake And Continue** to run it right away, or set the schedule to **Wait, Then Wake**.
 - Apple's internal SSDs can't run self-tests.
 
 ## Remove an agent, or BmhDrives

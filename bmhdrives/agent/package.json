@@ -1,6 +1,6 @@
 {
   "name": "bmhdrives-agent",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Reads this machine's drives with smartctl and reports them to BmhDrives.",
   "type": "module",
   "main": "agent.js",

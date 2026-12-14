@@ -54,7 +54,9 @@ export async function enroll(body, ip = null) {
 
   // A machine that's already a host (the command run again, a container recreated) reconnects.
   let h = await db.get('SELECT * FROM hosts WHERE machine_id = ? AND local = 0', [machine]);
-  if (h) return { status: 200, body: await issueKey(h, false) };
+  // ...but not while that host's agent is still reporting: then an admin approves it, so nobody can take its key.
+  const quiet = !h?.last_seen || now - h.last_seen > 10 * 60000;
+  if (h && quiet) return { status: 200, body: await issueKey(h, false) };
 
   if (body.approval !== true) throw new HttpError(403, 'BmhDrives now asks you to approve new machines, and this agent is too old to ask. Install it again with the command from Add Agent.');
   const secret = String(body.request || '');
@@ -81,6 +83,11 @@ export async function enroll(body, ip = null) {
     throw Object.assign(new HttpError(403, 'An admin declined this machine in BmhDrives. To ask again, remove it from Declined on the Agents page.'), { declined: true });
   }
   const mine = crypto.timingSafeEqual(Buffer.from(sha256(secret)), Buffer.from(r.secret_hash));
+  if (r.status === 'approved' && mine && h) {
+    // Approved for a host BmhDrives already has: a new key for that host, not a second host.
+    await db.run('DELETE FROM join_requests WHERE id = ?', [r.id]);
+    return { status: 200, body: await issueKey(h, false), changed: true };
+  }
   if (r.status === 'approved' && mine) {
     const id = newId('h_');
     const key = newKey();
@@ -104,7 +111,8 @@ export async function enroll(body, ip = null) {
 const newKey = () => 'bda_' + crypto.randomBytes(30).toString('base64url');
 async function issueKey(h, created) {
   const key = newKey();
-  await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ?, disabled = 0 WHERE id = ?', [sha256(key), key.slice(0, 10), h.id]);
+  // A host an admin turned off stays off: its agent gets a key but is refused (403) until it's turned back on.
+  await db.run('UPDATE hosts SET key_hash = ?, key_prefix = ? WHERE id = ?', [sha256(key), key.slice(0, 10), h.id]);
   return { key, created, host: { id: h.id, name: h.name } };
 }
 

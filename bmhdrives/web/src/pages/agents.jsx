@@ -112,7 +112,7 @@ export function InstallSteps({ system, conn, token }) {
   if (system === 'linux' || system === 'proxmox') return (
     <ol class="steps">
       {step(1, <><p>{system === 'proxmox' ? <>On the Proxmox node, open <strong>Shell</strong> (select the node, then Shell) and paste:</> : <>On the host, as root, paste:</>}</p><CodeBlock code={`${curl} ${url}/agent/install.sh | ${envs} sh`} /></>)}
-      {step(2, <p class="muted">It installs smartmontools if needed, uses Node.js 22+ or downloads its own copy, and runs as the <code>bmhdrives-agent</code> service. {system === 'proxmox' ? 'Each node in a cluster needs it once. ' : 'Not root? Put sudo before sh. '}Later updates are one click on this page.</p>)}
+      {step(2, <p class="muted">It installs smartmontools if needed, uses Node.js 22+ or downloads its own copy, and runs as the <code>bmhdrives-agent</code> service. {system === 'proxmox' ? 'Each node in a cluster needs it once. ' : <>Not root? Put <code>sudo</code> right after the <code>|</code>, before <code>BMHDRIVES_URL</code>. </>}Later updates are one click on this page.</p>)}
     </ol>
   );
   if (system === 'macos') return (

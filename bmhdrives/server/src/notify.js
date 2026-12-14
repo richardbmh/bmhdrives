@@ -110,9 +110,10 @@ export async function send(channel, list) {
 // ---- dispatch ---------------------------------------------------------------------------------------
 const queues = new Map(); // channel id -> { list, timer }
 
-async function deliver(channelId) {
-  const q = queues.get(channelId);
-  queues.delete(channelId);
+const RETRY_MS = [60000, 300000, 1800000]; // a failed delivery is tried again after 1, 5 and 30 minutes
+async function deliver(channelId, retry = null, attempt = 0) {
+  const q = retry || queues.get(channelId);
+  if (!retry) queues.delete(channelId);
   const c = await db.get('SELECT * FROM channels WHERE id = ?', [channelId]);
   if (!c || !q?.list.length) return;
   try {
@@ -122,6 +123,10 @@ async function deliver(channelId) {
   } catch (err) {
     log.warn(`${c.name}: ${err.message}`);
     await db.run('UPDATE channels SET last_error = ? WHERE id = ?', [String(err.message).slice(0, 500), c.id]);
+    if (attempt < RETRY_MS.length) {
+      setTimeout(() => deliver(channelId, q, attempt + 1).catch((e) => log.warn(e.message)), RETRY_MS[attempt]);
+      return;
+    }
     for (const e of q.list) await markSent(e.id, c.id, String(err.message).slice(0, 200));
   }
 }

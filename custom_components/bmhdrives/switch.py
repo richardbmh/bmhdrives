@@ -48,7 +48,7 @@ class ScheduleSwitch(HubEntity, SwitchEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         s = self.schedule
-        return {"test": s.get("kind"), "frequency": s.get("frequency"), "time": s.get("time"), "next_run": _iso(s.get("next_run")), "last_run": _iso(s.get("last_run"))}
+        return {"test": s.get("kind"), "frequency": s.get("frequency"), "time": s.get("time"), "next_run": _iso(s.get("next_run")), "last_run": _iso(s.get("last_run")), "wakes_drives": bool(s.get("wake_drives")), "wakes_after_days": s.get("wake_after_days")}
 
     async def _set(self, on: bool) -> None:
         try:

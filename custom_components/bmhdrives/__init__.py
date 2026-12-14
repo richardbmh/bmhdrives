@@ -37,7 +37,7 @@ class BmhdrivesCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            data = await self.client.get_state()
+            data = await self.client.get_state(self._last_event[0] if self._last_event else None)
         except BmhdrivesAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except BmhdrivesError as err:

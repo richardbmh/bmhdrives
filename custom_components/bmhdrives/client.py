@@ -15,6 +15,10 @@ class BmhdrivesAuthError(BmhdrivesError):
     """The API key was refused."""
 
 
+class BmhdrivesAsleepError(BmhdrivesError):
+    """The drive is spun down: send the request again with wake=True to go ahead."""
+
+
 class BmhdrivesClient:
     def __init__(self, session: aiohttp.ClientSession, url: str, api_key: str, verify_ssl: bool = True) -> None:
         self._session = session
@@ -24,8 +28,8 @@ class BmhdrivesClient:
         # a self-signed certificate for this server.
         self.ssl: bool | None = None if verify_ssl else False
 
-    async def get_state(self) -> dict[str, Any]:
-        return await self._request("GET", "/api/integration/state")
+    async def get_state(self, since: int | None = None) -> dict[str, Any]:
+        return await self._request("GET", "/api/integration/state" + (f"?since={since}" if since else ""))
 
     async def post(self, path: str, body: dict[str, Any] | None = None) -> Any:
         return await self._request("POST", f"/api/integration/{path}", body or {})
@@ -44,6 +48,8 @@ class BmhdrivesClient:
                     data = None
                 if resp.status in (401, 403):
                     raise BmhdrivesAuthError((data or {}).get("error") if isinstance(data, dict) else "API key refused")
+                if resp.status == 409 and isinstance(data, dict) and data.get("confirm") == "wake":
+                    raise BmhdrivesAsleepError(data.get("error") or "The drive is spun down.")
                 if resp.status >= 400:
                     msg = (data or {}).get("error") if isinstance(data, dict) else None
                     raise BmhdrivesError(msg or f"BmhDrives answered {resp.status}")

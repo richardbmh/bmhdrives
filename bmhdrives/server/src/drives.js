@@ -28,7 +28,9 @@ export function publicDrive(d, host) {
 export function warrantyEnd(d) {
   if (!d.purchased_on || !d.warranty_months) return null;
   const [y, m, day] = d.purchased_on.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1 + Number(d.warranty_months), day));
+  const t = new Date(Date.UTC(y, m - 1 + Number(d.warranty_months), 1));
+  const lastDay = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(day, lastDay)); // Jan 31 + 1 month = Feb 28 (or 29), not Mar 3
   return t.toISOString().slice(0, 10);
 }
 
@@ -48,16 +50,17 @@ const meaningful = (attrs) => Object.fromEntries(Object.entries(attrs || {}).fil
 export async function ingestReport(host, report) {
   const now = Date.now();
   const p = await prefs();
-  const rules = { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct };
+  const rules = { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct, tempUnit: p.tempUnit };
   const seen = new Set();
   let anyRunning = false;
 
-  for (const entry of report.drives || []) {
+  // Drives that were read come first: an asleep entry then can't take a drive that a full reading already identified.
+  for (const entry of [...(report.drives || [])].sort((a, b) => Boolean(b.smart) - Boolean(a.smart))) {
     const dev = entry.device || {};
     if (!entry.smart) {
       // Asleep or unreadable: keep the last known data, note why.
       const d = await db.get('SELECT * FROM drives WHERE host_id = ? AND device = ? AND archived = 0', [host.id, dev.name]);
-      if (d) {
+      if (d && !seen.has(d.id)) {
         seen.add(d.id);
         await db.run('UPDATE drives SET asleep = ?, error = ?, missing = 0, last_seen = ? WHERE id = ?', [entry.asleep ? 1 : 0, entry.asleep ? null : String(entry.error || '').slice(0, 500), now, d.id]);
       }
@@ -158,12 +161,14 @@ async function followTests(d, host, tests, isNew) {
     else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} stopped on ${driveName(d)} (${host.name})`, message: [done?.text, 'Run it again when the drive is idle.'].filter(Boolean).join('\n') });
   }
   // The drive's own log: record entries we haven't seen (all of them the first time we see the drive).
-  const known = await db.all('SELECT kind, hours FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
+  const known = await db.all('SELECT kind, hours, source FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
   const has = new Set(known.map((k) => `${k.kind}|${k.hours}`));
   const top = known.reduce((a, k) => Math.max(a, k.hours), -1);
+  // The whole log is taken the first time it's read: for a new drive, or after migration 0010 cleared it.
+  const whole = isNew || !known.some((k) => k.source === 'drive');
   for (const x of tests.log.slice(0, 50).reverse()) {
     if (x.result === 'running' || x.hours == null || has.has(`${x.kind}|${x.hours}`)) continue;
-    if (!isNew && x.hours <= top) continue;
+    if (!whole && x.hours <= top) continue;
     has.add(`${x.kind}|${x.hours}`);
     await db.run('INSERT INTO tests(id, drive_id, kind, source, requested_at, finished_at, status, message, hours, lba) VALUES(?,?,?,?,?,?,?,?,?,?)',
       [newId('t_'), d.id, x.kind, 'drive', null, null, x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted', x.text, x.hours, x.lba]);
@@ -192,7 +197,7 @@ export async function driveDetail(id) {
   const info = parseJson(raw?.json, null);
   if (!info) return { attributes: [], tests: { log: [] }, reasons: [] };
   const p = await prefs();
-  const r = assess(info, { rules: { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct }, baseline: await baselineFor(id), ignored: parseJson(d.ignored, []) });
+  const r = assess(info, { rules: { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct, tempUnit: p.tempUnit }, baseline: await baselineFor(id), ignored: parseJson(d.ignored, []) });
   return { ts: raw.ts, attributes: r.attributes, reasons: r.reasons, identity: r.identity, metrics: r.metrics };
 }
 
@@ -227,6 +232,6 @@ export async function prune() {
   if (p.tempsDays > 0) await db.run('DELETE FROM temps WHERE ts < ?', [Date.now() - p.tempsDays * DAY]);
   if (p.auditDays > 0) await db.run('DELETE FROM audit WHERE ts < ?', [Date.now() - p.auditDays * DAY]);
   await db.run('DELETE FROM events WHERE ts < ?', [Date.now() - 365 * DAY]);
-  await db.run("DELETE FROM commands WHERE status IN ('done','error') AND created_at < ?", [Date.now() - 30 * DAY]);
+  await db.run("DELETE FROM commands WHERE status IN ('done','error','sent') AND created_at < ?", [Date.now() - 30 * DAY]);
   log.debug('pruned old history');
 }

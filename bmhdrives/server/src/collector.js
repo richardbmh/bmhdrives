@@ -43,7 +43,9 @@ export async function smartctlVersion() {
 export async function scan(extra = []) {
   const r = await run(smartctlPath(), ['--scan-open', '--json=c'], { timeout: 60000 });
   if (r.missing) throw Object.assign(new Error('smartctl isn’t installed on this machine. Install smartmontools.'), { code: 'NO_SMARTCTL' });
-  const j = parse(r.stdout) || {};
+  const j = parse(r.stdout);
+  // A failed listing (timeout, no permission) is not "no drives": without this, every drive would be marked missing.
+  if (!Array.isArray(j?.devices)) throw new Error(`Listing the drives failed: ${r.stderr.trim() || `smartctl exited with code ${r.code}`}`);
   const out = [];
   const seen = new Set();
   let found = j.devices || [];
@@ -90,6 +92,18 @@ export async function readDrive(dev, { standby = false } = {}) {
   return { device: dev, smart: j, exit_code: r.code };
 }
 
+// Whether a drive is spun down, asked without waking it: with -n standby,3 smartctl stops with
+// exit code 3 instead of spinning the drive up.
+export async function powerState(dev) {
+  if (!safeDev(dev)) return 'unknown';
+  const args = ['-i', '-n', 'standby,3', '--json=c'];
+  if (dev.type) args.push('-d', dev.type);
+  args.push(dev.name);
+  const r = await run(smartctlPath(), args, { timeout: 30000 });
+  if (r.missing) return 'unknown';
+  return r.code === 3 ? 'standby' : r.code & 3 ? 'unknown' : 'active';
+}
+
 export async function startTest(dev, kind) {
   if (!safeDev(dev)) throw new Error('Invalid device name.');
   if (!['short', 'long', 'conveyance'].includes(kind)) throw new Error('Choose a short, long or conveyance test.');
@@ -130,7 +144,7 @@ export function system() {
     else if (/truenas/i.test(readText('/etc/version')) || fs.existsSync('/usr/local/bin/midclt')) flavour = 'truenas';
     else if (fs.existsSync('/etc/unraid-version')) flavour = 'unraid';
     else if (process.env.SUPERVISOR_TOKEN) flavour = 'homeassistant';
-    else flavour = 'linux';
+    else flavour = fs.existsSync('/.dockerenv') ? 'docker' : 'linux';
   } else if (IS_WIN) {
     flavour = 'windows';
     // "Windows 11 Pro" rather than "Windows_NT 10.0.22631".
@@ -167,7 +181,7 @@ export async function storage() {
     for (const n of tree) walk(n, null);
     out.disks = tree.filter((n) => n.type === 'disk').map((n) => ({ path: n.path || `/dev/${n.name}`, serial: n.serial || null, model: n.model || null, size: Number(n.size) || null }));
     const md = readText('/proc/mdstat');
-    for (const m of md.matchAll(/^(md\d+)\s*:\s*(\w+)\s+(raid\d+|linear)?\s*(.*)\n\s*(\d+) blocks.*?\[(\d+)\/(\d+)\]\s*\[([U_]+)\]/gm)) {
+    for (const m of md.matchAll(/^(md\d+)\s*:\s*(\w+)(?:\s+\([\w-]+\))*\s+(raid\d+|linear)?\s*(.*)\n\s*(\d+) blocks.*?\[(\d+)\/(\d+)\]\s*\[([U_]+)\]/gm)) {
       out.arrays.push({
         name: m[1], state: m[2], level: m[3] || null, members: m[4].split(/\s+/).filter(Boolean).map((x) => `/dev/${x.replace(/\[\d+\].*$/, '')}`),
         size: Number(m[5]) * 1024, devices: Number(m[6]), active: Number(m[7]), health: m[8].includes('_') ? 'degraded' : 'healthy', progress: (/(recovery|resync|reshape|check)\s*=\s*([\d.]+)%/.exec(md.slice(m.index, m.index + 400)) || [])[2] || null,

@@ -274,6 +274,36 @@ export function confirmAsk(message) {
   return window.confirm(message);
 }
 
+// ---- a question on screen: Continue (true) or Stop (false) -----------------------------------------
+let pushAsk = null;
+export const ask = (q) => new Promise((resolve) => (pushAsk ? pushAsk({ ...q, resolve }) : resolve(window.confirm(`${q.title}\n\n${q.message}`))));
+export function Asks() {
+  const [q, setQ] = useState(null);
+  useEffect(() => { pushAsk = setQ; return () => { pushAsk = null; }; }, []);
+  if (!q) return null;
+  const answer = (yes) => { setQ(null); q.resolve(yes); };
+  return (
+    <Modal title={q.title} onClose={() => answer(false)} foot={<>
+      <span class="grow" />
+      <button class="btn" onClick={() => answer(false)}>{q.no || 'Stop'}</button>
+      <button class="btn primary" onClick={() => answer(true)}>{q.yes || 'Continue'}</button>
+    </>}>
+      <p>{q.message}</p>
+      {q.list?.length > 1 ? <ul>{q.list.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+    </Modal>
+  );
+}
+
+// Sends a request that may need to wake spun-down drives. If the server says some are asleep, asks
+// first: Continue sends it again with wake: true, Stop sends nothing (returns null).
+export async function withWakeCheck(send) {
+  try { return await send(false); } catch (e) {
+    if (e.data?.confirm !== 'wake') throw e;
+    const go = await ask({ title: 'Wake Spun-Down Drives?', message: `${e.message} Continue to wake and run it now, or Stop to leave the drive asleep.`, list: e.data.asleep, yes: 'Wake And Continue', no: 'Stop' });
+    return go ? send(true) : null;
+  }
+}
+
 // ---- toasts -------------------------------------------------------------------------------------
 let pushToast = () => {};
 export const toast = (msg, tone = '') => pushToast({ msg, tone, id: Math.random() });

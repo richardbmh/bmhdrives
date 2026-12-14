@@ -122,10 +122,11 @@ export function selfTests(info) {
     const st = info.ata_smart_data?.self_test?.status;
     if (st && st.value >> 4 === 0xf) { out.running = true; out.remaining = num(st.remaining_percent); }
     for (const t of info.ata_smart_self_test_log?.standard?.table || []) {
-      const v = t.status?.value & 0x0f;
+      // High nibble = the result; low nibble = percent remaining (not the result).
+      const code = (Number(t.status?.value) || 0) >> 4;
       out.log.push({
         kind: testKind(t.type?.string || ''), hours: num(t.lifetime_hours),
-        result: (t.status?.value >> 4) === 0xf ? 'running' : v === 0 ? 'passed' : ATA_TEST_FAILED.has(t.status?.value >> 4) || t.status?.passed === false ? 'failed' : 'aborted',
+        result: code === 0xf ? 'running' : code === 0 ? 'passed' : ATA_TEST_FAILED.has(code) ? 'failed' : 'aborted',
         text: t.status?.string || '', lba: num(t.lba),
       });
     }
@@ -305,7 +306,8 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
   if (lastDone?.result === 'failed') flag('unhealthy', `The last ${lastDone.kind === 'other' ? '' : `${lastDone.kind} `}self-test failed${lastDone.text ? ` (${lastDone.text.replace(/\.$/, '')})` : ''}`);
 
   const limit = id.type === 'hdd' ? R.tempLimitHdd : R.tempLimitSsd;
-  if (metrics.temp != null && limit && metrics.temp > limit && !skip.has('temperature')) flag('replace_soon', `Too hot: ${metrics.temp}°C (limit ${limit}°C)`);
+  const deg = (c) => (R.tempUnit === 'F' ? `${Math.round(c * 9 / 5 + 32)}°F` : `${c}°C`);
+  if (metrics.temp != null && limit && metrics.temp > limit && !skip.has('temperature')) flag('replace_soon', `Too hot: ${deg(metrics.temp)} (limit ${deg(limit)})`);
   if (R.maxAgeYears > 0 && metrics.power_on_hours != null && metrics.power_on_hours > R.maxAgeYears * 8766) {
     flag('replace_soon', `Older than ${R.maxAgeYears} years (${Math.floor(metrics.power_on_hours / 8766)} years powered on)`);
   }

@@ -27,10 +27,10 @@ import https from 'node:https';
 import tls from 'node:tls';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { collect, startTest, abortTest, smartctlVersion, system, scan } from './collector.js';
+import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState } from './collector.js';
 
-export const VERSION = '0.5.0';
-const CAPS = ['update', 'tls', 'reading'];
+export const VERSION = '0.5.1';
+const CAPS = ['update', 'tls', 'reading', 'power'];
 const HA_OPTIONS = '/data/options.json';
 
 function settings() {
@@ -376,6 +376,12 @@ async function run(c) {
   if (c.action === 'test') { await startTest(a.device, a.kind); return `Started a ${a.kind} self-test on ${a.device?.name}`; }
   if (c.action === 'abort') { await abortTest(a.device); return `Stopped the self-test on ${a.device?.name}`; }
   if (c.action === 'report') { freshScan = true; return 'Reading now'; }
+  if (c.action === 'power') {
+    // Which of the listed drives are spun down, without waking any: their positions, as "0,3".
+    const asleep = [];
+    for (const [i, d] of (a.devices || []).entries()) if ((await powerState(d)) === 'standby') asleep.push(i);
+    return asleep.join(',');
+  }
   throw new Error(`Unknown command “${c.action}”. Update the agent.`);
 }
 
@@ -390,7 +396,7 @@ async function pollLoop() {
         try { message = await run(c); } catch (e) { ok = false; message = e.message; log.warn(`command ${c.action} failed: ${e.message}`); }
         await call('/api/agent/result', { method: 'POST', body: { id: c.id, ok, message } }).catch((e) => log.warn(`sending a result failed: ${e.message}`));
         if (afterResult) { const f = afterResult; afterResult = null; f(); return; }
-        again = true;
+        if (c.action !== 'power') again = true; // a power check needs no fresh report
       }
       // Report soon after a command, so a started test or fresh readings show quickly.
       if (again) soon(4000);

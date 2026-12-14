@@ -10,7 +10,7 @@ import {
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
 import {
   listHosts, publicHost, createHost, newHostKey, agentAuth, receiveReport, poll, commandResult, requestTest, abortTest,
-  requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost, readingFor, requestUpdate, agentRelease, lastUpdates,
+  requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost, readingFor, requestUpdate, agentRelease, lastUpdates, sleepingDrives,
 } from './hosts.js';
 import { tlsState } from './tls.js';
 import { enroll, enrollToken, newEnrollToken, setEnrollEnabled, joinRequests, decideJoin } from './enroll.js';
@@ -163,6 +163,17 @@ router.get('/api/overview', auth, async () => {
 });
 
 // ---- drives ---------------------------------------------------------------------------------------
+// A self-test someone starts never wakes a spun-down drive by surprise. Without wake: true the request
+// answers 409 { confirm: 'wake', asleep: [names] } and nothing is queued; the page asks Continue or Stop.
+// Continue sends the request again with wake: true. Stop sends nothing, so the drive stays asleep.
+async function mustBeAwake(drives, wake) {
+  if (wake === true) return;
+  const asleep = await sleepingDrives(drives);
+  if (!asleep.size) return;
+  const names = drives.filter((d) => asleep.has(d.id)).map((d) => (d.host_name ? `${d.name} (${d.host_name})` : d.name));
+  throw new HttpError(409, names.length === 1 ? `${names[0]} is spun down. Starting the self-test wakes it.` : `${names.length} drives are spun down. Starting the self-tests wakes them.`, { confirm: 'wake', asleep: names });
+}
+
 async function mustDrive(id) {
   const d = await getDrive(id);
   if (!d) throw new HttpError(404, 'That drive wasn’t found. It may have been deleted.');
@@ -246,8 +257,9 @@ router.delete('/api/drives/:id', role('admin'), async (req) => {
 router.post('/api/drives/:id/test', role('operator'), async (req) => {
   const d = await mustDrive(req.params.id);
   const b = await readJson(req);
+  await mustBeAwake([d], b.wake);
   const t = await requestTest(d, b.kind, { by: req.user.username });
-  await audit({ req, action: 'test.start', entity_type: 'drive', entity_id: d.id, summary: `Started a ${b.kind} self-test on ${d.name}` });
+  await audit({ req, action: 'test.start', entity_type: 'drive', entity_id: d.id, summary: `Started a ${b.kind} self-test on ${d.name}${b.wake === true ? ' (allowed to wake it)' : ''}` });
   return { test: t };
 });
 
@@ -447,6 +459,9 @@ router.put('/api/schedules/:id', role('operator'), async (req) => {
 router.post('/api/schedules/:id/run', role('operator'), async (req) => {
   const s = await db.get('SELECT * FROM schedules WHERE id = ?', [req.params.id]);
   if (!s) throw new HttpError(404, 'That schedule wasn’t found.');
+  const b = await readJson(req);
+  // A schedule allowed to wake drives doesn't ask again on Run Now.
+  await mustBeAwake(await targetDrives(publicSchedule(s).targets), b.wake === true || Boolean(s.wake_drives));
   const out = await runSchedule(s, req.user.username);
   await audit({ req, action: 'schedule.run', entity_type: 'schedule', entity_id: s.id, summary: `Ran schedule “${s.name}” now (${out.started} tests)` });
   return out;
@@ -560,7 +575,7 @@ router.get('/api/settings', role('admin'), async () => {
 });
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
-  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), testsWhenSpinning: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
+  intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);
@@ -609,10 +624,11 @@ router.get('/api/audit', role('admin'), async (req) => {
 });
 
 // ---- Home Assistant integration -------------------------------------------------------------------------
-router.get('/api/integration/state', role('viewer'), async () => integrationState());
+router.get('/api/integration/state', role('viewer'), async (req) => integrationState({ since: Number(req.query.get('since')) || null }));
 router.post('/api/integration/test', role('operator'), async (req) => {
   const b = await readJson(req);
   const d = await mustDrive(String(b.drive_id || ''));
+  await mustBeAwake([d], b.wake);
   const t = await requestTest(d, b.kind || 'short', { by: req.user.username });
   await audit({ req, action: 'test.start', entity_type: 'drive', entity_id: d.id, summary: `Started a ${t.kind} self-test on ${d.name} from Home Assistant` });
   return { test: t };

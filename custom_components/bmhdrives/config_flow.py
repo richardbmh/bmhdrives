@@ -44,10 +44,11 @@ class BmhdrivesConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Offered automatically by the BmhDrives app."""
         url = str(discovery_info.config.get("url", DEFAULT_URL)).rstrip("/")
         key = str(discovery_info.config.get("api_key", ""))
+        ui_url = discovery_info.config.get("ui_url")
         await self.async_set_unique_id(DOMAIN)
         # Already set up: keep it pointing at the app (and its current key).
-        self._abort_if_unique_id_configured(updates={CONF_URL: url, CONF_API_KEY: key})
-        self._discovered = {CONF_URL: url, CONF_API_KEY: key}
+        self._abort_if_unique_id_configured(updates={CONF_URL: url, CONF_API_KEY: key, "ui_url": ui_url})
+        self._discovered = {CONF_URL: url, CONF_API_KEY: key, "ui_url": ui_url}
         return await self.async_step_hassio_confirm()
 
     async def async_step_hassio_confirm(self, user_input: dict[str, Any] | None = None):
