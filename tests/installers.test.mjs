@@ -1,0 +1,11 @@
+// Installers are read by shells that have their own ideas about characters.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+test('install.ps1 is plain ASCII: PowerShell reads curly quotes as quote marks', () => {
+  // A ’ in 'didn’t' ends a single-quoted string in PowerShell and garbles the rest of the script.
+  const text = fs.readFileSync(new URL('../bmhdrives/agent/install.ps1', import.meta.url), 'utf8');
+  const bad = text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /[^\x00-\x7F]/.test(l));
+  assert.deepEqual(bad, []);
+});

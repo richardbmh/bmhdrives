@@ -1,9 +1,9 @@
 # Installs or updates the BmhDrives agent on Windows 10, 11 and Server 2019 or newer.
 # In PowerShell as administrator:
-#   $env:BMHDRIVES_URL='https://SERVER:8443'; $env:BMHDRIVES_PIN='sha256//…'; $env:BMHDRIVES_CERT='…'; $env:BMHDRIVES_ENROLL='bde_…'; …; irm https://SERVER:8443/agent/install.ps1 | iex
+#   $env:BMHDRIVES_URL='https://SERVER:8443'; $env:BMHDRIVES_PIN='sha256//...'; $env:BMHDRIVES_CERT='...'; $env:BMHDRIVES_ENROLL='bde_...'; ...; irm https://SERVER:8443/agent/install.ps1 | iex
 # (the exact line is on Agents in BmhDrives; use Windows PowerShell). BMHDRIVES_CERT is the SHA-256 of
 # BmhDrives' certificate: downloads are accepted only from the server holding it, and the agent then
-# checks BMHDRIVES_PIN on every connection. $env:BMHDRIVES_KEY='bda_…' works instead of the setup token.
+# checks BMHDRIVES_PIN on every connection. $env:BMHDRIVES_KEY='bda_...' works instead of the setup token.
 # It installs smartmontools and Node.js with winget if missing, and runs the agent at startup as the
 # scheduled task "BmhDrives Agent" (as SYSTEM, which smartctl needs to read drives).
 $ErrorActionPreference = 'Stop'
@@ -60,7 +60,7 @@ if (-not (Test-Path $smartctl)) {
   Say 'Installing smartmontools'
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail 'Install smartmontools from https://www.smartmontools.org, then run this again.' }
   winget install --id smartmontools.smartmontools -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
-  if (-not (Test-Path $smartctl)) { Fail 'smartmontools didn’t install. Install it from https://www.smartmontools.org, then run this again.' }
+  if (-not (Test-Path $smartctl)) { Fail 'smartmontools did not install. Install it from https://www.smartmontools.org, then run this again.' }
 }
 
 # node.exe itself, by its full path: the task runs it as SYSTEM, so it must not depend on this
@@ -82,7 +82,7 @@ if (-not $node) {
   winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
   Refresh-Path
   $node = Find-Node
-  if (-not $node) { Fail 'Node.js 22 or newer didn’t install. Install it from https://nodejs.org (for all users), then run this again.' }
+  if (-not $node) { Fail 'Node.js 22 or newer did not install. Install it from https://nodejs.org (for all users), then run this again.' }
 }
 Say "Using Node.js at $node"
 
