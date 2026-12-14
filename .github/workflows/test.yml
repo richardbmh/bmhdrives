@@ -16,3 +16,5 @@ jobs:
         working-directory: bmhdrives/server
       - run: npm ci --no-audit --no-fund && npx vite build
         working-directory: bmhdrives/web
+      # The Home Assistant integration has no test suite yet: at least check that every file compiles.
+      - run: python3 -m compileall -q custom_components
