@@ -69,7 +69,8 @@ function Find-Node {
   $found = @('C:\Program Files\nodejs\node.exe') + @(Get-Command node.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
   foreach ($p in $found) {
     if ($p -and $p -like '*.exe' -and (Test-Path -LiteralPath $p -PathType Leaf)) {
-      try { if ([int](& $p -p 'process.versions.node.split(".")[0]') -ge 22) { return $p } } catch { }
+      # `node --version` needs no quotes: Windows PowerShell drops double quotes from a program's arguments.
+      try { if ([string](& $p --version) -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22) { return $p } } catch { }
     }
   }
   return $null

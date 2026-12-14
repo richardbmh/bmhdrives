@@ -9,3 +9,10 @@ test('install.ps1 is plain ASCII: PowerShell reads curly quotes as quote marks',
   const bad = text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /[^\x00-\x7F]/.test(l));
   assert.deepEqual(bad, []);
 });
+
+test('install.ps1 passes no code to node: Windows PowerShell drops double quotes from arguments', () => {
+  // node -p 'split(".")' arrived as split(.) and every Node.js looked too old.
+  const text = fs.readFileSync(new URL('../bmhdrives/agent/install.ps1', import.meta.url), 'utf8');
+  const bad = text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => !/^\s*#/.test(l) && /&\s*\$\w+\s+-(p|e|-eval|-print)\b/.test(l));
+  assert.deepEqual(bad, []);
+});
