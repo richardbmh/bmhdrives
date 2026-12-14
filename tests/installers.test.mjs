@@ -16,3 +16,10 @@ test('install.ps1 passes no code to node: Windows PowerShell drops double quotes
   const bad = text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => !/^\s*#/.test(l) && /&\s*\$\w+\s+-(p|e|-eval|-print)\b/.test(l));
   assert.deepEqual(bad, []);
 });
+
+test('install.ps1 has no two variables that differ only by case: PowerShell treats them as one', () => {
+  const text = fs.readFileSync(new URL('../bmhdrives/agent/install.ps1', import.meta.url), 'utf8').replace(/^\s*#.*$/gm, '');
+  const byLower = new Map();
+  for (const [, n] of text.matchAll(/\$([A-Za-z_]\w*)/g)) byLower.set(n.toLowerCase(), new Set([...(byLower.get(n.toLowerCase()) || []), n]));
+  assert.deepEqual([...byLower.values()].filter((s) => s.size > 1).map((s) => [...s]), []);
+});
