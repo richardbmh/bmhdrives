@@ -33,13 +33,14 @@ export function About() {
   const longs = schedules.filter((s) => s.enabled && s.kind === 'long');
   const longEvery = longs.length ? Math.min(...longs.map(months)) : null;
   const shortDaily = schedules.some((s) => s.enabled && s.kind === 'short' && s.frequency === 'daily');
+  const waking = schedules.filter((s) => s.enabled && s.wake_drives).length;
   const p = prefs || {};
   const rows = [
     ['Read Every', '15–60 minutes', p.intervalMin != null ? `${p.intervalMin} minutes` : '—', p.intervalMin >= 10],
     ['Leave Sleeping Drives Asleep', 'On', p.standby ? 'On' : 'Off', Boolean(p.standby)],
     ['Look For New Drives Every', '6 hours or more', p.standby ? `${p.scanHours} hours` : 'Every reading', p.standby && p.scanHours >= 6],
     ['Wake A Sleeping Drive', 'Never (read only while spinning), or every 24 hours', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Never (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
-    ['Run Self-Tests Only While Spinning', 'On', p.standby && p.testsWhenSpinning ? 'On' : 'Off', Boolean(p.standby && p.testsWhenSpinning)],
+    ['Schedules That Wake Sleeping Drives', 'None', waking ? `${waking} schedule${waking === 1 ? '' : 's'}` : 'None', Boolean(p.standby) && !waking],
     ['Short Self-Test', 'Weekly or monthly', on('short') ? (shortDaily ? 'Daily' : 'Scheduled') : 'Not scheduled', on('short') && !shortDaily],
     ['Long Self-Test', 'Every 3–4 months', longEvery == null ? 'Not scheduled' : longEvery >= 1 ? (longEvery === 1 ? 'Monthly' : `Every ${longEvery} months`) : 'More than monthly', longEvery != null && longEvery >= 3 && longEvery <= 4],
     ['Hard Drive Heat Limit', '55°C', `${p.tempLimitHdd}°C`, p.tempLimitHdd <= 55],

@@ -6,7 +6,7 @@ import './app.css';
 import './drives.css';
 import { Icon, Mark } from './icons.jsx';
 import { api, session, setAuthLost, AuthError } from './api.js';
-import { AppCtx, Field, Toasts, toast, Avatar } from './ui.jsx';
+import { AppCtx, Field, Toasts, Asks, toast, Avatar } from './ui.jsx';
 import { Overview } from './pages/overview.jsx';
 import { Drive } from './pages/drive.jsx';
 import { Hosts, Host } from './pages/hosts.jsx';
@@ -222,6 +222,7 @@ function App() {
     <AppCtx.Provider value={ctx}>
       <Shell user={user} setUser={setUser} route={route} onSignOut={signOut} attention={attention}>{meta ? page : null}</Shell>
       <Toasts />
+      <Asks />
     </AppCtx.Provider>
   );
 }

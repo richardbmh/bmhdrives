@@ -20,7 +20,7 @@ STATE=/var/lib/bmhdrives-agent
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" = 0 ] || die "Run this as root (sudo sh, or as root on Proxmox and TrueNAS)."
+[ "$(id -u)" = 0 ] || die "Run this as root: put sudo right after the | in the command (curl … | sudo BMHDRIVES_URL=… sh), or run it as root on Proxmox and TrueNAS."
 # Keep the existing settings on an update.
 if [ -f "$ENV_FILE" ]; then
   [ -n "$URL" ] || URL=$(sed -n 's/^BMHDRIVES_URL=//p' "$ENV_FILE")

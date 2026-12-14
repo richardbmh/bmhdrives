@@ -94,8 +94,9 @@ export function setupAllowed(req, code) {
   if (!setupCode) return true;
   const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   if ((ip === '127.0.0.1' || ip === '::1') && !req.headers['x-forwarded-for']) return true;
-  const a = Buffer.from(String(code || '').trim().padEnd(8).slice(0, 8)); const b = Buffer.from(setupCode);
-  return crypto.timingSafeEqual(a, b) && String(code || '').trim().length === 8;
+  // Hashes have equal length whatever was typed, so any input compares without throwing.
+  const hash = (s) => crypto.createHash('sha256').update(String(s)).digest();
+  return crypto.timingSafeEqual(hash(String(code || '').trim()), hash(setupCode));
 }
 export const clearSetupCode = () => { setupCode = null; };
 

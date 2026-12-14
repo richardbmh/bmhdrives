@@ -194,10 +194,15 @@ export async function poll(host, wait = 25) {
   return out;
 }
 
+const resultWaiters = new Map(); // command id -> resolve, for a caller waiting on the answer (a power check)
+
 export async function commandResult(host, id, { ok, message }) {
   const c = await db.get('SELECT * FROM commands WHERE id = ? AND host_id = ?', [id, host.id]);
   if (!c) throw new HttpError(404, 'That command wasn’t found.');
   await db.run('UPDATE commands SET status = ?, done_at = ?, result = ? WHERE id = ?', [ok ? 'done' : 'error', Date.now(), String(message || '').slice(0, 1000), id]);
+  const waiting = resultWaiters.get(id);
+  if (waiting) { resultWaiters.delete(id); waiting({ ok, message: String(message || '') }); }
+  if (c.action === 'power') return;
   if (c.test_id) {
     if (ok && c.action === 'test') await db.run("UPDATE tests SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'", [Date.now(), c.test_id]);
     else if (ok && c.action === 'abort') await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Stopped from BmhDrives.' WHERE id = ? AND status IN ('queued','running')", [Date.now(), c.test_id]);
@@ -221,7 +226,7 @@ export async function lastUpdates() {
 }
 
 // Starts a self-test (or queues it for the drive's host). Returns the test row.
-export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false } = {}) {
+export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false, wakeAt = null } = {}) {
   if (!['short', 'long', 'conveyance'].includes(kind)) throw new HttpError(400, 'Choose a short or long test.');
   if (drive.missing) throw new HttpError(409, 'This drive is missing from its host, so it can’t be tested.');
   if (drive.test_running) throw new HttpError(409, 'A self-test is already running on this drive. Wait for it to finish or stop it.');
@@ -231,8 +236,9 @@ export async function requestTest(drive, kind, { by = 'system', scheduleId = nul
   const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [drive.id]);
   const baseline = raw ? testLogSignature(selfTests(parseJson(raw.json, {})).log) : null;
   const t = { id: newId('t_'), drive_id: drive.id, kind, source: scheduleId ? 'schedule' : 'manual', schedule_id: scheduleId, requested_by: by, requested_at: Date.now(), status: untilAwake ? 'until_awake' : 'queued', hours: drive.power_on_hours ?? null };
-  await db.run('INSERT INTO tests(id, drive_id, kind, source, schedule_id, requested_by, requested_at, status, hours, baseline) VALUES(?,?,?,?,?,?,?,?,?,?)',
-    [t.id, t.drive_id, t.kind, t.source, t.schedule_id, t.requested_by, t.requested_at, t.status, t.hours, baseline]);
+  t.wake_at = untilAwake ? wakeAt : null;
+  await db.run('INSERT INTO tests(id, drive_id, kind, source, schedule_id, requested_by, requested_at, status, hours, baseline, wake_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    [t.id, t.drive_id, t.kind, t.source, t.schedule_id, t.requested_by, t.requested_at, t.status, t.hours, baseline, t.wake_at]);
   if (!untilAwake) await queueCommand(drive.host_id, { action: 'test', drive, testId: t.id, args: { device: { name: drive.device, type: drive.dev_type }, kind } });
   bus.emit('changed', { kinds: ['tests'], drive: drive.id });
   return t;
@@ -241,14 +247,27 @@ export async function requestTest(drive, kind, { by = 'system', scheduleId = nul
 // Self-tests that waited for a sleeping drive start once a reading finds it spinning.
 export async function startWaitingTests(hostId) {
   const waiting = await db.all("SELECT t.id AS test_id, t.kind, d.* FROM tests t JOIN drives d ON d.id = t.drive_id WHERE t.status = 'until_awake' AND d.host_id = ? AND d.asleep = 0 AND d.missing = 0", [hostId]);
-  for (const w of waiting) {
+  await startWaiting(waiting, 'is spinning');
+  if (waiting.length) bus.emit('changed', { kinds: ['tests'], host: hostId });
+}
+
+// "Wait, then wake": self-tests whose wait is over start now, waking their drive.
+export async function wakeDueTests(now = Date.now()) {
+  const due = await db.all("SELECT t.id AS test_id, t.kind, d.* FROM tests t JOIN drives d ON d.id = t.drive_id WHERE t.status = 'until_awake' AND t.wake_at IS NOT NULL AND t.wake_at <= ? AND d.missing = 0", [now]);
+  await startWaiting(due, 'waited long enough: waking it for');
+  if (due.length) bus.emit('changed', { kinds: ['tests'] });
+  return due.length;
+}
+
+async function startWaiting(rows, why) {
+  for (const w of rows) {
+    const hostId = w.host_id;
     const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [w.id]);
     const baseline = raw ? testLogSignature(selfTests(parseJson(raw.json, {})).log) : null;
     await db.run("UPDATE tests SET status = 'queued', baseline = ?, hours = COALESCE(?, hours) WHERE id = ? AND status = 'until_awake'", [baseline, w.power_on_hours ?? null, w.test_id]);
     await queueCommand(hostId, { action: 'test', drive: w, testId: w.test_id, args: { device: { name: w.device, type: w.dev_type }, kind: w.kind } });
-    log.info(`${driveName(w)} is spinning: starting its waiting ${w.kind} self-test`);
+    log.info(`${driveName(w)} ${why} its waiting ${w.kind} self-test`);
   }
-  if (waiting.length) bus.emit('changed', { kinds: ['tests'], host: hostId });
 }
 
 export async function abortTest(drive, by = 'system') {
@@ -259,12 +278,58 @@ export async function abortTest(drive, by = 'system') {
     return;
   }
   if (t?.status === 'queued') {
-    await db.run("UPDATE commands SET status = 'error', result = 'Cancelled' WHERE test_id = ? AND status = 'pending'", [t.id]);
+    const cancelled = await db.run("UPDATE commands SET status = 'error', result = 'Cancelled' WHERE test_id = ? AND status = 'pending'", [t.id]);
     await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Cancelled before it started.' WHERE id = ?", [Date.now(), t.id]);
+    // The host already took the start command: stop the test on the drive too.
+    if (!cancelled.changes) await queueCommand(drive.host_id, { action: 'abort', drive, testId: t.id, args: { device: { name: drive.device, type: drive.dev_type }, by } });
+    bus.emit('changed', { kinds: ['tests'], drive: drive.id });
     return;
   }
   if (!drive.test_running && !t) throw new HttpError(409, 'No self-test is running on this drive.');
   await queueCommand(drive.host_id, { action: 'abort', drive, testId: t?.id || null, args: { device: { name: drive.device, type: drive.dev_type }, by } });
+}
+
+// Which of these drives are spun down right now, asked without waking them. Only hard drives spin
+// down. A host that can't be asked (offline, or an agent without the 'power' ability) answers from
+// its last reading.
+export async function sleepingDrives(drives) {
+  const asleep = new Set();
+  const byHost = new Map();
+  for (const d of drives) {
+    if (d.type !== 'hdd' || d.missing) continue;
+    if (!byHost.has(d.host_id)) byHost.set(d.host_id, []);
+    byHost.get(d.host_id).push(d);
+  }
+  await Promise.all([...byHost].map(async ([hostId, list]) => {
+    const host = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
+    const devices = list.map((d) => ({ name: d.device, type: d.dev_type }));
+    let idx = null;
+    try {
+      if (host?.local) {
+        idx = [];
+        for (const [i, dev] of devices.entries()) if ((await collector.powerState(dev)) === 'standby') idx.push(i); // one at a time
+      } else if (host && !host.offline && !host.disabled && parseJson(host.agent_info, {})?.caps?.includes('power')) {
+        idx = await askAgentPower(host.id, devices);
+      }
+    } catch (e) { log.warn(`power check on ${host?.name}: ${e.message}`); idx = null; }
+    if (idx) for (const i of idx) asleep.add(list[i].id);
+    else for (const d of list) if (d.asleep) asleep.add(d.id);
+  }));
+  return asleep;
+}
+
+async function askAgentPower(hostId, devices, waitMs = 15000) {
+  const c = await queueCommand(hostId, { action: 'power', args: { devices } });
+  const answer = await new Promise((resolve) => {
+    const t = setTimeout(() => { resultWaiters.delete(c.id); resolve(null); }, waitMs);
+    resultWaiters.set(c.id, (r) => { clearTimeout(t); resolve(r); });
+  });
+  if (!answer) {
+    await db.run("UPDATE commands SET status = 'error', result = 'No answer in time' WHERE id = ? AND status IN ('pending','sent')", [c.id]);
+    return null;
+  }
+  if (!answer.ok) return null;
+  return answer.message.split(',').filter(Boolean).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < devices.length);
 }
 
 export async function requestReport(hostId) {
@@ -320,13 +385,26 @@ function scheduleLocal(seconds) {
   localTimer = setTimeout(() => collectLocal(), seconds * 1000);
 }
 
+// One runner at a time: a call while it works asks it to look again when it finishes.
+let localCommandsBusy = false;
+let localCommandsAgain = false;
 async function runLocalCommands() {
+  if (localCommandsBusy) { localCommandsAgain = true; return; }
+  localCommandsBusy = true;
+  try {
+    do { localCommandsAgain = false; await runLocalBatch(); } while (localCommandsAgain);
+  } finally { localCommandsBusy = false; }
+}
+
+async function runLocalBatch() {
   const h = await localHost();
   const rows = await db.all("SELECT * FROM commands WHERE host_id = ? AND status = 'pending' ORDER BY created_at", [h.id]);
   let report = false; let fresh = false;
   for (const c of rows) {
+    // Claim it: skip a command that was cancelled or taken since the list was read.
+    const claimed = await db.run("UPDATE commands SET status = 'sent', sent_at = ? WHERE id = ? AND status = 'pending'", [Date.now(), c.id]);
+    if (!claimed.changes) continue;
     if (c.action === 'report') fresh = true;
-    await db.run("UPDATE commands SET status = 'sent', sent_at = ? WHERE id = ?", [Date.now(), c.id]);
     const a = parseJson(c.args, {});
     try {
       if (c.action === 'test') await collector.startTest(a.device, a.kind);
@@ -388,11 +466,12 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
   if (!info?.caps?.includes('update')) throw new HttpError(409, `The agent on ${h.name} is too old to update itself. Run the install command from Agents on that machine once; after that, updates are one click.`);
   const rel = agentRelease();
   const args = { version: rel.version };
-  const container = info.managed === 'homeassistant' || PLATFORM_APP.has(h.platform);
+  const container = info.managed === 'homeassistant' || info.managed === 'docker' || PLATFORM_APP.has(h.platform);
   if (!container && info.version !== rel.version) args.files = rel.files;
   const move = secure ? secureAddressFor(info.url) : null;
   if (move) Object.assign(args, move);
-  if (!args.files && !args.url) throw new HttpError(409, container && info.version !== rel.version ? `${h.name} runs the agent as a Home Assistant app: update it in Home Assistant.` : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);
+  const howToUpdate = info.managed === 'docker' ? `${h.name} runs the agent in Docker: pull the new bmhdrives-agent image and recreate the container.` : `${h.name} runs the agent as a Home Assistant app: update it in Home Assistant.`;
+  if (!args.files && !args.url) throw new HttpError(409, container && info.version !== rel.version ? howToUpdate : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);
   await queueCommand(h.id, { action: 'update', args });
   return { queued: true, version: args.files ? rel.version : null, url: args.url || null };
 }

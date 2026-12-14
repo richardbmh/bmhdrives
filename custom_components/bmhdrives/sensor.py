@@ -24,9 +24,9 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
             HealthSensor(coordinator, drive_id), TempSensor(coordinator, drive_id), PowerOnSensor(coordinator, drive_id),
             LastTestSensor(coordinator, drive_id), TestProgressSensor(coordinator, drive_id), LastTestTimeSensor(coordinator, drive_id),
         ]
-        if d.get("wear_pct") is not None:
+        if d.get("wear_pct") is not None or d.get("type") in ("ssd", "nvme"):
             out.append(LifeUsedSensor(coordinator, drive_id))
-        if d.get("bytes_written") is not None:
+        if d.get("bytes_written") is not None or d.get("type") in ("ssd", "nvme"):
             out.append(WrittenSensor(coordinator, drive_id))
         return out
 

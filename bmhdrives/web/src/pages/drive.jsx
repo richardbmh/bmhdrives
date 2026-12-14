@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import {
-  useApp, useLoad, GradePill, GRADE, Pill, Seg, Field, Text, Num, Modal, toast, confirmAsk, bytes, age, temp, fmt, ago, dateTime, dateStr,
+  useApp, useLoad, GradePill, GRADE, Pill, Seg, Field, Text, Num, Modal, toast, confirmAsk, withWakeCheck, bytes, age, temp, fmt, ago, dateTime, dateStr,
   TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator,
 } from '../ui.jsx';
 import { LineChart, SERIES } from '../charts.jsx';
@@ -52,7 +52,11 @@ function TestButtons({ d, onDone }) {
   const start = async (kind) => {
     if (kind === 'long' && d.grade === 'unhealthy' && !confirmAsk('This drive is Unhealthy. A long self-test reads all of it for hours and can push a failing drive further. Back up its data first. Start the long self-test anyway?')) return;
     setBusy(true);
-    try { await api(`api/drives/${d.id}/test`, { method: 'POST', body: { kind } }); toast(`${kind === 'long' ? 'Long' : 'Short'} self-test started`, 'positive'); onDone(); }
+    try {
+      const out = await withWakeCheck((wake) => api(`api/drives/${d.id}/test`, { method: 'POST', body: { kind, wake } }));
+      if (!out) { toast('Self-test not started. The drive stays asleep.'); return; }
+      toast(`${kind === 'long' ? 'Long' : 'Short'} self-test started`, 'positive'); onDone();
+    }
     catch (e) { toast(e.message, 'negative'); } finally { setBusy(false); }
   };
   const stop = async () => {
@@ -244,7 +248,7 @@ function Tests({ d }) {
                 {tests.map((t) => (
                   <tr key={t.id}>
                     <td><span class="main">{kind(t)}</span><span class="sub">{src[t.source] || t.source}{t.requested_by && t.source !== 'drive' ? ` · ${t.requested_by}` : ''}</span></td>
-                    <td><Pill tone={tone[t.status]}>{t.status === 'until_awake' ? 'Waits For Spin-Up' : titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
+                    <td><Pill tone={tone[t.status]}>{t.status === 'until_awake' ? (t.wake_at ? `Waits Until ${dateStr(t.wake_at)}` : 'Waits For Spin-Up') : titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
                     <td class="muted">{t.finished_at ? dateTime(t.finished_at) : t.started_at ? `Started ${dateTime(t.started_at)}` : t.requested_at ? dateTime(t.requested_at) : '—'}</td>
                     <td class="right num hide-sm">{t.hours != null ? fmt(t.hours) : '—'}</td>
                     <td class="hide-sm wrap muted">{t.message}{t.lba != null ? ` First error at LBA ${t.lba}.` : ''}</td>

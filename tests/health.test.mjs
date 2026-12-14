@@ -83,3 +83,9 @@ test('a drive that says it has no self-tests is marked so (Apple SSDs)', async (
   assert.equal(selfTests({ ...nvme, nvme_optional_admin_commands: { self_test: false } }).supported, false);
   assert.equal(selfTests({ ...nvme, nvme_optional_admin_commands: { self_test: true } }).supported, true);
 });
+
+test('self-test log: aborted and interrupted are not passed; a failure at 0% remaining is failed', () => {
+  const row = (value, string) => ({ type: { string: 'Short offline' }, status: { value, string, passed: false }, lifetime_hours: 100 });
+  const log = selfTests({ device: { protocol: 'ATA' }, ata_smart_self_test_log: { standard: { table: [row(0x10, 'Aborted by host'), row(0x20, 'Interrupted'), row(0x70, 'Completed: read failure')] } } }).log;
+  assert.deepEqual(log.map((x) => x.result), ['aborted', 'aborted', 'failed']);
+});

@@ -10,7 +10,8 @@ RUN apk add --no-cache smartmontools zfs util-linux tini
 WORKDIR /agent
 COPY package.json agent.js collector.js ./
 ENV NODE_ENV=production \
-    BMHDRIVES_STATE=/state
+    BMHDRIVES_STATE=/state \
+    BMHDRIVES_NO_SELF_UPDATE=1
 VOLUME /state
 LABEL org.opencontainers.image.title="BmhDrives Agent" \
       org.opencontainers.image.description="Reports this machine's drive health to BmhDrives" \
