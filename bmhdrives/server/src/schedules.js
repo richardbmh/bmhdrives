@@ -126,7 +126,8 @@ const MISSED_MS = 2 * 3600000; // a run missed by more than this (BmhDrives was 
 export async function scheduleTick() {
   await wakeDueTests();
   const stale = await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Skipped: the drive stayed asleep for 7 days.' WHERE status = 'until_awake' AND wake_at IS NULL AND requested_at < ?", [Date.now(), Date.now() - WAIT_MS]);
-  if (stale.changes) bus.emit('changed', { kinds: ['tests'] });
+  const lost = await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Skipped: its host wasn’t reporting when the drive was due to be woken.' WHERE status = 'until_awake' AND wake_at IS NOT NULL AND wake_at < ?", [Date.now(), Date.now() - WAIT_MS]);
+  if (stale.changes || lost.changes) bus.emit('changed', { kinds: ['tests'] });
   // d.* brings the drive's own id as `id`; the test's id is test_id.
   const stuck = await db.all(`SELECT d.*, t.id AS test_id, h.name AS host_name FROM tests t JOIN drives d ON d.id = t.drive_id JOIN hosts h ON h.id = d.host_id
     WHERE t.status = 'queued' AND t.started_at IS NULL

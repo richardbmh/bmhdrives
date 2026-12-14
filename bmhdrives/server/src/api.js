@@ -10,7 +10,7 @@ import {
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
 import {
   listHosts, publicHost, createHost, newHostKey, agentAuth, receiveReport, poll, commandResult, requestTest, abortTest,
-  requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost, readingFor, requestUpdate, agentRelease, lastUpdates, sleepingDrives,
+  requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost, readingFor, requestUpdate, agentRelease, lastUpdates, sleepingDrives, checkTestable,
 } from './hosts.js';
 import { tlsState } from './tls.js';
 import { enroll, enrollToken, newEnrollToken, setEnrollEnabled, joinRequests, decideJoin } from './enroll.js';
@@ -257,6 +257,7 @@ router.delete('/api/drives/:id', role('admin'), async (req) => {
 router.post('/api/drives/:id/test', role('operator'), async (req) => {
   const d = await mustDrive(req.params.id);
   const b = await readJson(req);
+  await checkTestable(d, b.kind);
   await mustBeAwake([d], b.wake);
   const t = await requestTest(d, b.kind, { by: req.user.username });
   await audit({ req, action: 'test.start', entity_type: 'drive', entity_id: d.id, summary: `Started a ${b.kind} self-test on ${d.name}${b.wake === true ? ' (allowed to wake it)' : ''}` });
@@ -628,6 +629,7 @@ router.get('/api/integration/state', role('viewer'), async (req) => integrationS
 router.post('/api/integration/test', role('operator'), async (req) => {
   const b = await readJson(req);
   const d = await mustDrive(String(b.drive_id || ''));
+  await checkTestable(d, b.kind || 'short');
   await mustBeAwake([d], b.wake);
   const t = await requestTest(d, b.kind || 'short', { by: req.user.username });
   await audit({ req, action: 'test.start', entity_type: 'drive', entity_id: d.id, summary: `Started a ${t.kind} self-test on ${d.name} from Home Assistant` });

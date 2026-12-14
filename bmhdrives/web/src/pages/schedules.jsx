@@ -30,6 +30,7 @@ export function Schedules() {
   const { can } = useApp();
   const q = useLoad(() => Promise.all([api('api/schedules'), api('api/hosts'), api('api/drives')]), [], { live: ['schedules', 'tests'] });
   const [edit, setEdit] = useState(null);
+  const [running, setRunning] = useState(null);
   if (!q.data) return null;
   const [{ schedules }, { hosts }, { drives }] = q.data;
   const toggle = async (s) => {
@@ -37,11 +38,12 @@ export function Schedules() {
   };
   const runNow = async (s) => {
     if (!confirmAsk(`Start “${s.name}” now? It runs a ${s.kind} self-test on ${targetText(s.targets, hosts).toLowerCase()}.`)) return;
+    setRunning(s.id); // checking which drives are asleep can take a few seconds
     try {
       const r = await withWakeCheck((wake) => api(`api/schedules/${s.id}/run`, { method: 'POST', body: { wake } }));
       if (!r) { toast('Schedule not run. Spun-down drives stay asleep.'); return; }
-      toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.waiting ? `, ${r.waiting} waiting for a sleeping drive` : ''}${r.skipped.length ? `, ${r.skipped.length} skipped (busy or missing)` : ''}`, 'positive'); q.reload(); }
-    catch (e) { toast(e.message, 'negative'); }
+      toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.waiting ? `, ${r.waiting} waiting for a sleeping drive` : ''}${r.skipped.length ? `, ${r.skipped.length} skipped (busy, missing or host not reporting)` : ''}`, 'positive'); q.reload(); }
+    catch (e) { toast(e.message, 'negative'); } finally { setRunning(null); }
   };
   return (
     <>
@@ -66,7 +68,7 @@ export function Schedules() {
                     <td class="muted">{s.enabled && s.next_run ? dateTime(s.next_run) : 'Off'}</td>
                     <td class="muted hide-sm">{s.last_run ? ago(s.last_run) : 'Never'}</td>
                     <td class="right row-actions">
-                      {can('operator') && <button class="btn small quiet" onClick={() => runNow(s)} title="Run Now"><Icon name="play" size={15} />Run Now</button>}
+                      {can('operator') && <button class="btn small quiet" disabled={running === s.id} onClick={() => runNow(s)} title="Run Now"><Icon name="play" size={15} />{running === s.id ? 'Starting…' : 'Run Now'}</button>}
                       {can('operator') ? <Toggle checked={s.enabled} onChange={() => toggle(s)} label={`${s.name} On`} /> : <Pill>{s.enabled ? 'On' : 'Off'}</Pill>}
                     </td>
                   </tr>

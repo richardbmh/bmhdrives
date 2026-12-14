@@ -279,7 +279,7 @@ async function report() {
   try {
     r = await collect({ extra: options.extra || [], exclude: options.exclude || [], standby: Boolean(reading.standby), withStorage: options.storage !== false, fresh, scanHours: reading.scan_hours, wakeHours: reading.wake_hours });
   } catch (e) {
-    r = { drives: [], error: e.message };
+    r = { drives: [], error: e.message, system: system() }; // keep the host's details on a failed scan
     log.warn(`reading drives failed: ${e.message}`);
   }
   r.agent_version = VERSION;
@@ -328,6 +328,11 @@ function restart() {
   log.info('restarting to finish the update');
   const how = supervisor();
   if (how === 'openrc') { spawn('rc-service', [process.env.RC_SVCNAME, 'restart'], { detached: true, stdio: 'ignore' }).unref(); return; }
+  // Task Scheduler doesn't restart a program that exits on its own: run the task again a few seconds after this exits.
+  if (how === 'task') {
+    spawn('cmd.exe', ['/c', 'timeout /t 5 /nobreak >nul & schtasks /Run /TN "BmhDrives Agent"'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    process.exit(0);
+  }
   if (how && how !== 'homeassistant') process.exit(75); // its service manager starts it again
   // Run by hand: start the new version, then leave.
   spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'inherit', env: process.env }).unref();

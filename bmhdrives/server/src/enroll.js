@@ -56,7 +56,10 @@ export async function enroll(body, ip = null) {
   let h = await db.get('SELECT * FROM hosts WHERE machine_id = ? AND local = 0', [machine]);
   // ...but not while that host's agent is still reporting: then an admin approves it, so nobody can take its key.
   const quiet = !h?.last_seen || now - h.last_seen > 10 * 60000;
-  if (h && quiet) return { status: 200, body: await issueKey(h, false) };
+  if (h && quiet) {
+    await db.run('DELETE FROM join_requests WHERE machine_id = ?', [machine]); // nothing left to approve
+    return { status: 200, body: await issueKey(h, false), changed: true };
+  }
 
   if (body.approval !== true) throw new HttpError(403, 'BmhDrives now asks you to approve new machines, and this agent is too old to ask. Install it again with the command from Add Agent.');
   const secret = String(body.request || '');

@@ -140,6 +140,8 @@ sudo tee "$PLIST" >/dev/null <<EOF
 EOF
 sudo chown root:wheel "$PLIST"
 sudo chmod 644 "$PLIST"
+# Keep the log small: macOS rotates it at 5 MB and keeps 3 old copies.
+printf '%s\n' '/var/log/bmhdrives-agent.log  644  3  5120  *  J' | sudo tee /etc/newsyslog.d/bmhdrives-agent.conf >/dev/null
 sudo launchctl bootout system "$PLIST" 2>/dev/null || true
 sudo launchctl bootstrap system "$PLIST"
 sleep 3

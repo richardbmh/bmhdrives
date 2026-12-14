@@ -14,6 +14,13 @@
 - Docker agents are updated by pulling the new image; the Agents page says so.
 - A run missed by more than 2 hours while BmhDrives was off waits for its next time instead of starting late.
 - Temperatures in grades follow the °C/°F setting. Failed notifications are tried again after 1, 5 and 30 minutes.
+- A self-test for a host that isn't reporting, or is turned off, is refused at once instead of failing 30 minutes later. Schedules skip those drives, and a wake-later test waits for its host to come back.
+- The wake prompt appears only for a self-test that can actually start (not for a drive that's missing, busy or can't run self-tests). **Run Now** shows *Starting…* while it checks the drives.
+- Fixed: a failed drive scan on an agent cleared its host's name, system and logo until the next good report.
+- Windows: after a one-click update, the agent starts its scheduled task again itself.
+- macOS: the agent's log is rotated at 5 MB (3 old copies kept).
+- The Agents page says *Pull the new image* for outdated Docker agents, and Docker hosts keep showing their own OS.
+- Note: after updating, test results that drives no longer reporting had in their own logs are gone; their other history is kept.
 - Smaller fixes: warranty end dates at the end of a month, Linux RAID arrays with flags such as *(auto-read-only)*, drives renamed between boots, the sudo hint in the Linux install command, links from Home Assistant to the app, and SSD sensors in Home Assistant.
 
 ## 0.5.0
