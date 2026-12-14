@@ -233,6 +233,9 @@ export async function createApiKey({ name, scope }, req) {
 const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'forwarded', 'x-real-ip'];
 export async function httpsAddressFor(req) {
   if (isSecure(req) || !tlsState.enabled || config.webHttpsOff) return null;
+  // Behind a reverse proxy that serves HTTPS (it says so): no move, even without TRUST_PROXY. A client that
+  // claims this only skips the protection for its own request; agents still need TRUST_PROXY to count as HTTPS.
+  if (String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https') return null;
   const ip = (req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
   if (config.isAddon && ip === SUPERVISOR_IP) return null;
   if ((ip === '127.0.0.1' || ip === '::1') && !PROXY_HEADERS.some((h) => req.headers[h])) return null;

@@ -70,10 +70,9 @@ if (config.httpsPort) {
   try {
     const t = loadTls(config.dataDir);
     Object.assign(tlsState, { enabled: true, port: config.httpsPort, pin: t.pin, fingerprint: t.fingerprint, own: t.own, valid_to: t.valid_to, subject: t.subject, cert: t.cert });
-    const secure = https.createServer({ cert: t.cert, key: t.key, minVersion: 'TLSv1.2' }, (req, res) => {
-      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
-      handle(req, res);
-    });
+    // No Strict-Transport-Security: a browser applies it to every port of the host name, so it would
+    // force HTTPS onto port 8097 and onto other plain-HTTP apps on the same machine.
+    const secure = https.createServer({ cert: t.cert, key: t.key, minVersion: 'TLSv1.2' }, handle);
     servers.push(secure);
     // After a restore brings back this server's old key, serve it without a restart.
     tlsState.reload = () => {

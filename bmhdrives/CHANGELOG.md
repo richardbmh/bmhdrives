@@ -3,7 +3,9 @@
 ## Unreleased
 
 Security:
-- **The web app uses HTTPS with BmhDrives' own certificate.** Browsers that open it over plain HTTP from another machine move to HTTPS, so passwords and sessions never cross the network in the clear; sign-in and sessions over plain HTTP are refused. Download the certificate under Agents → Encryption to trust it. API keys still work over HTTP. Turn it off with **Use HTTPS For The Web App**, or `WEB_HTTPS_ONLY=off`.
+- **Everyone signs in once after updating:** browsers keep the session separately for the HTTP and HTTPS addresses.
+- **Behind a reverse proxy with HTTPS** (`X-Forwarded-Proto: https`), the browser isn't moved, even without `TRUST_PROXY`.
+- **The web app uses HTTPS with BmhDrives' own certificate.** Browsers that open it over plain HTTP from another machine move to HTTPS, so passwords and sessions never cross the network in the clear; sign-in and sessions over plain HTTP are refused. Browsers warn about the certificate: accept it at your own risk, or use a reverse proxy with a trusted certificate. API keys still work over HTTP. Turn it off with **Use HTTPS For The Web App**, or `WEB_HTTPS_ONLY=off`.
 - **Home Assistant app: the first administrator is created only from Home Assistant's panel.** Before, anyone who could reach port 8097 could create it until someone opened the panel.
 - **Agents take new code only over HTTPS**, and the server can move an agent only to the same machine. Before, someone between an agent on plain HTTP and the server could send it code or redirect it. Agent 0.5.2.
 - **Backups without a password leave out the HTTPS private key and saved tokens.** Set **Password For Saved Backups** to keep everything in daily backups, encrypted.

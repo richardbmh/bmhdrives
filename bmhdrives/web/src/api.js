@@ -73,6 +73,11 @@ async function stream(attempt) {
   try {
     const r = await fetch(url('api/live'), { headers: { Authorization: `Bearer ${session.token}`, Accept: 'text/event-stream' }, cache: 'no-store' });
     if (r.status === 401) { streaming = false; return; }
+    if (r.status === 403) {
+      // Opened over plain HTTP from another machine: carry on over HTTPS, as api() does.
+      const data = await r.json().catch(() => null);
+      if (data?.https && location.protocol === 'http:') { location.href = data.https + location.pathname + location.search + location.hash; return; }
+    }
     if (!r.ok || !r.body) throw new Error(String(r.status));
     ok = true;
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();

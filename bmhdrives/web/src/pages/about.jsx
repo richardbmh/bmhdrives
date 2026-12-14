@@ -38,6 +38,7 @@ export function About() {
   const rows = [
     ['Read Every', '15–60 minutes', p.intervalMin != null ? `${p.intervalMin} minutes` : '—', p.intervalMin >= 10],
     ['Leave Sleeping Drives Asleep', 'On', p.standby ? 'On' : 'Off', Boolean(p.standby)],
+    ['Use HTTPS For The Web App', 'On (or a reverse proxy with HTTPS)', p.webHttpsOnly ? 'On' : 'Off', Boolean(p.webHttpsOnly) || location.protocol === 'https:'],
     ['Look For New Drives Every', '6 hours or more', p.standby ? `${p.scanHours} hours` : 'Every reading', p.standby && p.scanHours >= 6],
     ['Wake A Sleeping Drive', 'Never (read only while spinning), or every 24 hours', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Never (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
     ['Schedules That Wake Sleeping Drives', 'None', waking ? `${waking} schedule${waking === 1 ? '' : 's'}` : 'None', Boolean(p.standby) && !waking],

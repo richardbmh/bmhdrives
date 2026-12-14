@@ -58,12 +58,15 @@ async function counts() {
   return { hosts: await n('hosts'), drives: await n('drives'), users: await n('users') };
 }
 
-export async function makeBackup({ password = '', reason = 'manual' } = {}) {
-  const tls = password ? ownTls() : null; // the HTTPS private key only in a password-protected backup
+// full: keep the HTTPS key and saved tokens without a password. Only for the safety copy made before a
+// restore, which never leaves this server and sits beside a database that holds the same secrets.
+export async function makeBackup({ password = '', reason = 'manual', full = false } = {}) {
+  const secrets = Boolean(password) || full;
+  const tls = secrets ? ownTls() : null; // the HTTPS private key only in a password-protected (or safety) backup
   const inner = Buffer.from(JSON.stringify({ tls }));
   const n = Buffer.alloc(4); n.writeUInt32BE(inner.length);
-  let payload = zlib.gzipSync(Buffer.concat([n, inner, await snapshot({ secrets: Boolean(password) })]));
-  const head = { format: 1, app_version: config.version, created_at: Date.now(), reason, encrypted: Boolean(password), secrets: Boolean(password), counts: await counts() };
+  let payload = zlib.gzipSync(Buffer.concat([n, inner, await snapshot({ secrets })]));
+  const head = { format: 1, app_version: config.version, created_at: Date.now(), reason, encrypted: Boolean(password), secrets, counts: await counts() };
   if (password) {
     const salt = crypto.randomBytes(16); const iv = crypto.randomBytes(12);
     const key = crypto.scryptSync(String(password), salt, 32, KDF);
@@ -135,7 +138,7 @@ export async function restoreBackup(buf, password) {
     const { head, tls, sqlite } = open(buf, password);
     const tmp = await stage(sqlite);
     try {
-      await save(await makeBackup({ reason: 'before-restore' })); // the way back
+      await save(await makeBackup({ reason: 'before-restore', full: true })); // the way back, complete
     } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
     await replaceDb(tmp);
     let keyRestored = false;
@@ -164,7 +167,7 @@ export function listBackups() {
     const st = fs.statSync(full);
     let head = {};
     try { const fd = fs.openSync(full, 'r'); const b = Buffer.alloc(Math.min(st.size, 70000)); fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd); head = readHead(b).head; } catch { /* listed without details */ }
-    return { name, size: st.size, created_at: head.created_at || st.mtimeMs, reason: NAME_RE.exec(name)[1], encrypted: Boolean(head.encrypted), app_version: head.app_version || null, counts: head.counts || null };
+    return { name, size: st.size, created_at: head.created_at || st.mtimeMs, reason: NAME_RE.exec(name)[1], encrypted: Boolean(head.encrypted), secrets: head.secrets !== false, app_version: head.app_version || null, counts: head.counts || null };
   }).sort((a, b) => b.created_at - a.created_at);
 }
 
