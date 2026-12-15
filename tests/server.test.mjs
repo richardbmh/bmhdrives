@@ -234,8 +234,14 @@ test('setup token: one command adds a machine, the same machine comes back as th
   assert.equal(first.data.created, true);
   assert.equal(first.data.host.name, 'Garage NAS');
   assert.deepEqual((await call('/api/joins', { token: admin })).data.requests, []);
-  // A machine that is already a host reconnects without asking again.
-  const again = await call('/api/agent/enroll', { method: 'POST', body: { ...body, name: 'Renamed' } });
+  // A machine that is already a host asks again (the setup token and its machine id aren't enough to
+  // take a host's key), and approving it gives that host a new key, not a second host.
+  const renamed = { ...body, name: 'Renamed', request: 'n'.repeat(32) };
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: renamed })).status, 202, 'a known machine waits for approval too');
+  const known = (await call('/api/joins', { token: admin })).data.requests.find((r) => r.name === 'Renamed');
+  assert.equal(known.same_as, 'Garage NAS');
+  assert.equal((await call(`/api/joins/${known.id}/approve`, { method: 'POST', token: admin })).status, 200);
+  const again = await call('/api/agent/enroll', { method: 'POST', body: renamed });
   assert.equal(again.data.created, false);
   assert.equal(again.data.host.id, first.data.host.id);
   // The first key was replaced; the new one works.
@@ -273,10 +279,10 @@ test('setup token: one command adds a machine, the same machine comes back as th
   assert.equal(back.status, 200);
   assert.equal(back.data.host.id, hostId, 'the same host, not a second one');
   assert.equal((await call('/api/agent/poll?wait=0', { token: back.data.key })).status, 200);
-  // A quiet host whose key wasn't replaced reconnects at once, and leaves no join request behind.
+  // A quiet host whose key wasn't replaced doesn't reconnect by itself either: it waits for approval.
   await quietHost();
-  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: rq })).status, 200);
-  assert.equal((await call('/api/joins', { token: admin })).data.requests.filter((r) => r.same_as).length, 0);
+  assert.equal((await call('/api/agent/enroll', { method: 'POST', body: { ...rq, request: 'w'.repeat(32) } })).status, 202, 'a quiet host still needs approval');
+  assert.equal((await call('/api/agent/poll?wait=0', { token: back.data.key })).status, 200, 'its current key keeps working');
   // Only admins see the token.
   const viewer = (await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } })).data.token;
   assert.equal((await call('/api/enroll', { token: viewer })).status, 403);
@@ -487,4 +493,74 @@ test('schedules: every 3 months; a scheduled self-test on a sleeping hard drive 
   const woken = await call('/api/agent/poll?wait=5', { token: key });
   assert.equal(woken.data.commands.find((c) => c.action === 'test')?.args.kind, 'short');
   await call(`/api/schedules/${l.id}`, { method: 'DELETE', token: admin });
+});
+
+test('API keys stop working when the administrator who made them is no longer an administrator', async () => {
+  const u = await call('/api/users', { method: 'POST', token: admin, body: { username: 'admin2', name: 'Second Admin', password: 'second-admin-pw', role: 'admin', must_change: false } });
+  assert.equal(u.status, 200, JSON.stringify(u.data));
+  const t2 = (await call('/api/auth/login', { method: 'POST', body: { username: 'admin2', password: 'second-admin-pw' } })).data.token;
+  const k = (await call('/api/keys', { method: 'POST', token: t2, body: { name: 'admin2 key', scope: 'read' } })).data.key;
+  assert.equal((await call('/api/integration/state', { token: k })).status, 200);
+  assert.equal((await call(`/api/users/${u.data.user.id}`, { method: 'PUT', token: admin, body: { role: 'viewer' } })).status, 200);
+  assert.equal((await call('/api/integration/state', { token: k })).status, 401, 'demoted: the key stops');
+  assert.equal((await call(`/api/users/${u.data.user.id}`, { method: 'PUT', token: admin, body: { role: 'admin' } })).status, 200);
+  assert.equal((await call('/api/integration/state', { token: k })).status, 200, 'an administrator again: the key works again');
+  await call(`/api/users/${u.data.user.id}`, { method: 'DELETE', token: admin });
+  assert.equal((await call('/api/integration/state', { token: k })).status, 401, 'deleted: the key stops');
+});
+
+test('live updates: one account can hold 10 open pages, not all 100', async () => {
+  const open = [];
+  try {
+    for (let i = 0; i < 10; i++) {
+      const c = new AbortController();
+      const r = await fetch(`${base}/api/live`, { headers: { Authorization: `Bearer ${admin}` }, signal: c.signal });
+      assert.equal(r.status, 200);
+      open.push(c);
+    }
+    assert.equal((await fetch(`${base}/api/live`, { headers: { Authorization: `Bearer ${admin}` } })).status, 429);
+  } finally { for (const c of open) c.abort(); }
+  await until(async () => {
+    const c = new AbortController();
+    const r = await fetch(`${base}/api/live`, { headers: { Authorization: `Bearer ${admin}` }, signal: c.signal }).catch(() => null);
+    c.abort();
+    return r?.status === 200;
+  }, 5000);
+});
+
+test('join requests: one address can have 5 waiting, so a setup token can’t flood the Agents page', async () => {
+  const tok = (await call('/api/enroll', { token: admin })).data.token;
+  const ask = (i) => call('/api/agent/enroll', { method: 'POST', body: { token: tok, machine_id: `flood${String(i).padStart(10, '0')}`, name: `Flood ${i}`, approval: true, request: 'f'.repeat(32) } });
+  const before = (await call('/api/joins', { token: admin })).data.requests.filter((r) => r.status === 'pending').length;
+  const codes = [];
+  for (let i = 0; i < 6 - before; i++) codes.push((await ask(i)).status);
+  assert.ok(codes.slice(0, -1).every((c) => c === 202), codes.join(','));
+  assert.equal(codes.at(-1), 429);
+  for (const r of (await call('/api/joins', { token: admin })).data.requests.filter((x) => x.name.startsWith('Flood'))) await call(`/api/joins/${r.id}`, { method: 'DELETE', token: admin });
+});
+
+// Last: a restore without a password ends every session.
+test('backups without a password hold no password hashes, sessions or channel secrets, and you can still sign in after restoring one', async () => {
+  const ch = await call('/api/channels', { method: 'POST', token: admin, body: { kind: 'telegram', name: 'TG', config: { bot_token: '123456:telegram-secret-token-abc', chat_id: '42' } } });
+  assert.equal(ch.status, 200, JSON.stringify(ch.data));
+  const { DatabaseSync } = await import('node:sqlite');
+  const live = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
+  const hash = live.prepare("SELECT pw_hash FROM users WHERE username = 'admin'").get().pw_hash;
+  live.close();
+  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: '' }) });
+  const buf = Buffer.from(await res.arrayBuffer());
+  const hl = buf.readUInt32BE(8);
+  const all = (await import('node:zlib')).gunzipSync(buf.subarray(12 + hl));
+  const sqlite = all.subarray(4 + all.readUInt32BE(0));
+  assert.ok(!sqlite.includes(Buffer.from(hash)), 'no password hash');
+  assert.ok(!sqlite.includes(Buffer.from('telegram-secret-token-abc')), 'no channel secret');
+  const r = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream' }, body: buf });
+  assert.equal(r.status, 200, await r.text());
+  assert.equal((await call('/api/me', { token: admin })).status, 401, 'sessions weren’t in the backup');
+  const back = await call('/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'a-good-password' } });
+  assert.equal(back.status, 200, 'the administrator who restored it keeps their password');
+  admin = back.data.token;
+  assert.equal((await call('/api/auth/login', { method: 'POST', body: { username: 'viewer1', password: 'viewer-password' } })).status, 200, 'accounts on this server keep their password');
+  const tg = (await call('/api/channels', { token: admin })).data.channels.find((c) => c.name === 'TG');
+  assert.ok(!tg.config.bot_token, 'the bot token is entered again');
 });

@@ -31,7 +31,9 @@ const tmpFile = (tag) => path.join(config.dataDir, `.${tag}-${crypto.randomBytes
 
 // A consistent copy of the live database, without stopping it.
 // Without a password, no credential leaves the server: saved tokens are dropped from the copy (the
-// integration key and setup token are made again after a restore; the Home Assistant token is entered again).
+// integration key and setup token are made again after a restore; the Home Assistant token is entered again),
+// and so are password hashes, sessions and the secrets of notification channels (mail password, Telegram
+// bot token, Discord webhook, webhook secret), which are entered again after a restore.
 async function snapshot({ secrets }) {
   const tmp = tmpFile('snapshot');
   try {
@@ -41,7 +43,13 @@ async function snapshot({ secrets }) {
       const c = new DatabaseSync(tmp);
       try {
         // secure_delete zeroes what's removed, and VACUUM rebuilds the file, so no old copy stays in free pages.
-        c.exec("PRAGMA secure_delete = ON; DELETE FROM settings WHERE key IN ('ha_integration_key', 'enroll', 'backup_password'); UPDATE settings SET value = json_set(value, '$.token', '') WHERE key = 'ha' AND json_valid(value); VACUUM;");
+        c.exec(`PRAGMA secure_delete = ON;
+          DELETE FROM settings WHERE key IN ('ha_integration_key', 'enroll', 'backup_password');
+          UPDATE settings SET value = json_set(value, '$.token', '') WHERE key = 'ha' AND json_valid(value);
+          UPDATE users SET pw_hash = NULL, pw_salt = NULL;
+          DELETE FROM sessions;
+          UPDATE channels SET config = json_remove(config, '$.password', '$.bot_token', '$.webhook_url', '$.secret') WHERE json_valid(config);
+          VACUUM;`);
       } finally { c.close(); }
     }
     return fs.readFileSync(tmp);
@@ -131,12 +139,40 @@ async function stage(sqlite) {
 }
 
 let busy = false;
-export async function restoreBackup(buf, password) {
+// A backup without a password has no password hashes. Accounts with the same username on this server keep
+// their current password, and the administrator restoring it keeps theirs (and their admin role), so
+// someone can always sign in afterwards.
+async function keepPasswords(tmp, restorer) {
+  const live = await db.all('SELECT * FROM users WHERE pw_hash IS NOT NULL');
+  const { DatabaseSync } = await import('node:sqlite');
+  const d = new DatabaseSync(tmp);
+  try {
+    const set = d.prepare('UPDATE users SET pw_hash = ?, pw_salt = ? WHERE username = ? AND pw_hash IS NULL');
+    for (const u of live) set.run(u.pw_hash, u.pw_salt, u.username);
+    const me = restorer?.id && !restorer.isKey ? await db.get('SELECT * FROM users WHERE id = ?', [restorer.id]) : null;
+    if (me) {
+      const there = d.prepare('SELECT id FROM users WHERE username = ?').get(me.username);
+      if (there) d.prepare("UPDATE users SET role = 'admin', disabled = 0, pw_hash = COALESCE(?, pw_hash), pw_salt = COALESCE(?, pw_salt) WHERE id = ?").run(me.pw_hash, me.pw_salt, there.id);
+      else {
+        const taken = (sql, v) => v != null && d.prepare(sql).get(v);
+        const id = taken('SELECT id FROM users WHERE id = ?', me.id) ? `u_${crypto.randomBytes(8).toString('hex')}` : me.id;
+        const ha = taken('SELECT id FROM users WHERE ha_user_id = ?', me.ha_user_id) ? null : me.ha_user_id;
+        d.prepare("INSERT INTO users(id, username, name, email, role, pw_salt, pw_hash, ha_user_id, must_change, disabled, created_at) VALUES(?,?,?,?, 'admin', ?,?,?,0,0,?)")
+          .run(id, me.username, me.name, me.email, me.pw_salt, me.pw_hash, ha, me.created_at);
+      }
+    }
+  } finally { d.close(); }
+}
+
+export async function restoreBackup(buf, password, restorer = null) {
   if (busy) throw new HttpError(409, 'A backup or restore is already running. Try again in a minute.');
   busy = true;
   try {
     const { head, tls, sqlite } = open(buf, password);
     const tmp = await stage(sqlite);
+    if (head.secrets === false) {
+      try { await keepPasswords(tmp, restorer); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+    }
     try {
       await save(await makeBackup({ reason: 'before-restore', full: true })); // the way back, complete
     } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }

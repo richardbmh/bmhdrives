@@ -5,8 +5,10 @@
 # With BMHDRIVES_PIN every download and all of the agent's traffic is encrypted and accepted only
 # from the server holding that key.
 # It installs smartmontools with Homebrew if missing, keeps a private copy of Node.js in
-# /usr/local/bmhdrives-agent/node (checked against its published checksum), and runs the agent at
-# startup as the launchd service com.bmhsmart.bmhdrives-agent.
+# /usr/local/bmhdrives-agent/node (checked against its published checksum) and of smartctl in
+# /usr/local/bmhdrives-agent/bin, and runs the agent at startup as the launchd service
+# com.bmhsmart.bmhdrives-agent. The service runs as root, so it never runs a program from Homebrew's
+# folders, which your user account can change: run this again to pick up a newer smartmontools.
 #
 # Note: macOS reads SMART data from internal drives. USB drives need a SAT-capable enclosure
 # and, on most Macs, a third-party driver; Apple's own NVMe SSDs report health but can't
@@ -60,27 +62,43 @@ case "$KEY$ENROLL$NAME" in *[!A-Za-z0-9_.\ -]*) die "The key, token or name has 
 
 # ---- smartmontools ----
 SMARTCTL=""
-for p in /opt/homebrew/bin/smartctl /usr/local/bin/smartctl /usr/local/sbin/smartctl; do [ -x "$p" ] && SMARTCTL=$p && break; done
+for p in /opt/homebrew/sbin/smartctl /opt/homebrew/bin/smartctl /usr/local/sbin/smartctl /usr/local/bin/smartctl; do [ -x "$p" ] && SMARTCTL=$p && break; done
 if [ -z "$SMARTCTL" ]; then
   BREW=""
   for p in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$p" ] && BREW=$p && break; done
   [ -n "$BREW" ] || die "Install Homebrew (https://brew.sh) or smartmontools (https://www.smartmontools.org), then run this again."
   say "Installing smartmontools with Homebrew"
   "$BREW" install smartmontools
-  for p in /opt/homebrew/bin/smartctl /usr/local/bin/smartctl /usr/local/sbin/smartctl; do [ -x "$p" ] && SMARTCTL=$p && break; done
+  for p in /opt/homebrew/sbin/smartctl /opt/homebrew/bin/smartctl /usr/local/sbin/smartctl /usr/local/bin/smartctl; do [ -x "$p" ] && SMARTCTL=$p && break; done
   [ -n "$SMARTCTL" ] || die "smartmontools didn't install."
 fi
 
 say "Your password is needed to install the agent as a system service"
 sudo -v
-sudo mkdir -p "$DIR/state"
+# The folder must be root's alone: one that another account made (or a link to elsewhere) is removed first.
+if [ -L "$DIR" ] || { [ -e "$DIR" ] && [ "$(stat -f %u "$DIR")" != 0 ]; }; then
+  say "$DIR wasn't made by this installer, so it is removed and made again"
+  sudo rm -rf "$DIR"
+fi
+sudo mkdir -p "$DIR"
+sudo chown -R root:wheel "$DIR"
+sudo chmod 755 "$DIR"
+sudo chmod -R go-w "$DIR"
+sudo mkdir -p "$DIR/state" "$DIR/bin"
 sudo chmod 700 "$DIR/state"
 
-# ---- Node.js 22 or newer ----
+# A root-owned copy of smartctl (Homebrew's builds need nothing but macOS itself).
+sudo rm -f "$DIR/bin/smartctl"
+sudo cp "$SMARTCTL" "$DIR/bin/smartctl"
+sudo chown root:wheel "$DIR/bin/smartctl"
+sudo chmod 755 "$DIR/bin/smartctl"
+sudo "$DIR/bin/smartctl" --version >/dev/null 2>&1 || die "The copy of smartctl at $DIR/bin/smartctl doesn't run."
+SMARTCTL="$DIR/bin/smartctl"
+
+# ---- Node.js 22 or newer: always the private copy, never one from Homebrew ----
 NODE=""
-for p in /opt/homebrew/bin/node /usr/local/bin/node; do
-  if [ -x "$p" ] && [ "$("$p" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ]; then NODE=$p; break; fi
-done
+p="$DIR/node/bin/node"
+if [ -x "$p" ] && [ "$(stat -f %u "$p")" = 0 ] && [ "$("$p" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ]; then NODE=$p; fi
 if [ -z "$NODE" ]; then
   case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=x64 ;; *) die "Unknown Mac type $(uname -m)." ;; esac
   say "Downloading Node.js 22 for the agent (kept in $DIR/node)"

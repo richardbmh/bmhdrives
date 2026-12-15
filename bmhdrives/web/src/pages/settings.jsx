@@ -170,7 +170,7 @@ function Backups() {
         <Field label="Keep Daily Backups" help="Saved each night on this server. 0 turns them off">{(id) => <Num id={id} value={k} onInput={setKeep} unit="days" />}</Field>
       </div>
       <div class="form-grid">
-        <Field label="Password For Saved Backups" help={q.data.password_set ? 'Set. Saved backups are encrypted and hold everything. Enter a new one to replace it.' : 'Optional. Without one, saved backups leave out the HTTPS key and saved tokens.'}>{(id) => <Text id={id} type="password" value={bpw} onInput={setBpw} autoComplete="new-password" />}</Field>
+        <Field label="Password For Saved Backups" help={q.data.password_set ? 'Set. Saved backups are encrypted and hold everything. Enter a new one to replace it.' : 'Optional. Without one, saved backups leave out the HTTPS key, saved tokens, passwords and channel secrets.'}>{(id) => <Text id={id} type="password" value={bpw} onInput={setBpw} autoComplete="new-password" />}</Field>
       </div>
       <div class="toolbar">
         <button class="btn small" disabled={bpw.length > 0 && bpw.length < 8 || !bpw} onClick={() => savePw(false)}>Save Password</button>
@@ -206,7 +206,7 @@ function Backups() {
           <p style={{ margin: 0 }}>BmhDrives now has the data from {dateTime(done.created_at)}{done.counts ? `: ${done.counts.hosts} hosts, ${done.counts.drives} drives` : ''}.</p>
           <p class="muted" style={{ margin: 0 }}>Sign in with an account from the backup if you’re asked to. The data from before the restore is saved as a Before Restore backup.</p>
           {done.key_restored && <div class="notice warning">The HTTPS key from the backup is back in use. Reinstall any agent set up after this backup.</div>}
-          {!done.secrets && <div class="notice warning">This backup had no password, so it held no saved tokens. If you use them: enter the Home Assistant token again under Settings, and copy the install command again from Add Agent (the setup token is new). Agents already set up keep working.</div>}
+          {!done.secrets && <div class="notice warning">This backup had no password, so it held no saved tokens, passwords or channel secrets. Accounts that also exist on this server keep their current password, and so does yours. Others need a new password from an administrator. Enter the mail password, Telegram bot token, Discord webhook and webhook secrets of your channels again under Alerts, and the Home Assistant token under Settings, and copy the install command again from Add Agent (the setup token is new). Agents already set up keep working.</div>}
         </Modal>
       )}
     </Section>
@@ -228,7 +228,7 @@ function DownloadBackup({ onClose }) {
       <button class="btn" onClick={onClose}>Cancel</button>
       <button class="btn primary" disabled={busy || (pw.length > 0 && pw.length < 8)} onClick={go}>{busy ? 'Making Backup…' : 'Download Backup'}</button>
     </>}>
-      <Field label="Password (Optional)" help="At least 8 characters; a lost password can’t be recovered. With one, the backup holds everything, encrypted. Without one, it leaves out the HTTPS key and saved tokens: restored on another machine, agents need installing again and Home Assistant’s token entering again">
+      <Field label="Password (Optional)" help="At least 8 characters; a lost password can’t be recovered. With one, the backup holds everything, encrypted. Without one, it leaves out the HTTPS key, saved tokens, passwords and channel secrets: restored on another machine, agents need installing again and Home Assistant’s token entering again">
         {(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="new-password" />}
       </Field>
     </Modal>

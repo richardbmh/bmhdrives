@@ -117,7 +117,8 @@ export async function endSession(token) {
   if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', [sha256(token)]);
 }
 
-// Failed sign-ins: 5 per username and 20 per address, then a pause. Old entries are dropped.
+// Failed sign-ins: 5 per username from one address, 20 per address, and 30 per account from all
+// addresses together (so guesses spread over many addresses are slowed too), then a pause. Old entries are dropped.
 export function throttled(key, limit, now) {
   const f = failures.get(key);
   return f && f.until > now ? f : null;
@@ -129,16 +130,29 @@ export function fail(key, limit, now) {
   if (failures.size > 10000) for (const [k, v] of failures) if (now - v.at > 15 * 60000) failures.delete(k);
 }
 
+// At most `max` requests per `windowMs` for one key (an address, a user, a host). True when over.
+const windows = new Map(); // key -> { n, start }
+export function overLimit(key, max, windowMs, now = Date.now()) {
+  const w = windows.get(key);
+  if (!w || now - w.start >= windowMs) {
+    windows.set(key, { n: 1, start: now });
+    if (windows.size > 20000) for (const [k, v] of windows) if (now - v.start > 3600000) windows.delete(k);
+    return false;
+  }
+  w.n += 1;
+  return w.n > max;
+}
+
 export async function login(username, password, req) {
   const now = Date.now();
   const ip = clientIp(req) || '?';
   const uname = String(username || '').trim().toLowerCase().slice(0, 64);
-  const keyUser = `u|${ip}|${uname}`; const keyIp = `ip|${ip}`;
-  if (throttled(keyUser, 5, now) || throttled(keyIp, 20, now)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  const keyUser = `u|${ip}|${uname}`; const keyIp = `ip|${ip}`; const keyAccount = `acct|${uname}`;
+  if (throttled(keyUser, 5, now) || throttled(keyIp, 20, now) || throttled(keyAccount, 30, now)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
   const user = await db.get('SELECT * FROM users WHERE username = ?', [uname]);
   const ok = await passwordMatches(user, password);
   if (!user || user.disabled || !ok) {
-    fail(keyUser, 5, now); fail(keyIp, 20, now);
+    fail(keyUser, 5, now); fail(keyIp, 20, now); fail(keyAccount, 30, now);
     await audit({ req, user: null, username: String(username || '').slice(0, 64), action: 'auth.login_failed', summary: user?.disabled ? 'Account disabled' : 'Wrong username or password' });
     throw new HttpError(401, 'The username or password is incorrect.');
   }
@@ -150,6 +164,33 @@ export async function login(username, password, req) {
 
 // Home Assistant ingress: the Supervisor proxy (172.30.32.2) adds X-Remote-User-* headers.
 const SUPERVISOR_IP = '172.30.32.2';
+
+// Whether a Home Assistant user is an administrator (or the owner) there, asked through Home Assistant's
+// API with the app's own token. No answer counts as no. Tests replace it with setHaAdminCheck.
+async function haUserIsAdmin(haId) {
+  const token = process.env.SUPERVISOR_TOKEN;
+  if (!token || typeof WebSocket !== 'function') return false;
+  return new Promise((resolve) => {
+    let done = false; let ws;
+    const end = (v) => { if (done) return; done = true; clearTimeout(t); try { ws?.close(); } catch { /* closed */ } resolve(v); };
+    const t = setTimeout(() => end(false), 8000);
+    try { ws = new WebSocket('ws://supervisor/core/websocket'); } catch { end(false); return; }
+    ws.onmessage = (m) => {
+      let d; try { d = JSON.parse(String(m.data)); } catch { end(false); return; }
+      if (d.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: token }));
+      else if (d.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, type: 'config/auth/list' }));
+      else if (d.type === 'auth_invalid') end(false);
+      else if (d.type === 'result' && d.id === 1) {
+        const u = d.success && Array.isArray(d.result) ? d.result.find((x) => x?.id === haId) : null;
+        end(Boolean(u && u.is_active !== false && (u.is_owner || (Array.isArray(u.group_ids) && u.group_ids.includes('system-admin')))));
+      }
+    };
+    ws.onerror = () => end(false);
+    ws.onclose = () => end(false);
+  });
+}
+let haAdminCheck = haUserIsAdmin;
+export const setHaAdminCheck = (fn) => { haAdminCheck = fn || haUserIsAdmin; };
 export async function ingressLogin(req) {
   if (!config.ingressSso) return null;
   const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -157,7 +198,12 @@ export async function ingressLogin(req) {
   if (ip !== SUPERVISOR_IP || !haId) return null;
   let user = await db.get('SELECT * FROM users WHERE ha_user_id = ?', [haId]);
   if (!user) {
-    const first = (await userCount()) === 0;
+    // Every Home Assistant user can open the panel (panel_admin: false), so the first one in isn't
+    // made administrator on that alone: only while BmhDrives has no administrator yet, and only if
+    // Home Assistant says this user is one of its own administrators.
+    const noAdmin = !(await db.get("SELECT id FROM users WHERE role = 'admin' AND disabled = 0 LIMIT 1"));
+    const first = noAdmin && (await haAdminCheck(String(haId)));
+    if (noAdmin && !first) log.warn(`${req.headers['x-remote-user-name'] || 'A Home Assistant user'} opened BmhDrives as a viewer: only a Home Assistant administrator becomes the first BmhDrives administrator (or set admin_password in the app's configuration)`);
     let base = String(req.headers['x-remote-user-name'] || 'ha-user').toLowerCase().replace(/[^a-z0-9._@-]/g, '').slice(0, 56) || 'ha-user';
     if (base.length < 2) base = `ha-${base}`;
     let username = base; let i = 1;
@@ -186,6 +232,12 @@ export async function authenticate(req) {
   if (token.startsWith('bdk_')) {
     const k = await db.get('SELECT * FROM api_keys WHERE key_hash = ? AND revoked = 0', [sha256(token)]);
     if (!k) throw new HttpError(401, 'This API key isn’t valid or was revoked.');
+    // A key lives only as long as the administrator who made it: deleted, turned off or no longer an
+    // admin, and their keys stop working. Keys BmhDrives made itself (the Home Assistant integration) stay.
+    if (k.created_by !== 'system') {
+      const by = await db.get('SELECT role, disabled FROM users WHERE id = ?', [k.created_by]);
+      if (!by || by.disabled || by.role !== 'admin') throw new HttpError(401, 'This API key stopped working: the administrator who made it was removed, turned off or is no longer an administrator. Make a new key.');
+    }
     db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [Date.now(), k.id]).catch(() => {});
     req.apiKey = k;
     // Keys act as a user of their scope so the same permission checks apply. "control" may also

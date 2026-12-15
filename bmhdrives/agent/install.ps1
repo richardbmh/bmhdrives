@@ -7,7 +7,8 @@
 # It installs smartmontools and Node.js with winget if missing, and runs the agent at startup as the
 # scheduled task "BmhDrives Agent" (as SYSTEM, which smartctl needs to read drives).
 $ErrorActionPreference = 'Stop'
-$Dir = Join-Path $env:ProgramData 'BmhDrives\Agent'
+$Base = Join-Path $env:ProgramData 'BmhDrives'
+$Dir = Join-Path $Base 'Agent'
 $Cmd = Join-Path $Dir 'run.cmd'          # before 0.5: settings as environment variables
 $Settings = Join-Path $Dir 'settings.json'
 $Log = Join-Path $Dir 'agent.log'
@@ -17,6 +18,38 @@ function Fail($m) { Write-Host "Error: $m" -ForegroundColor Red; throw $m }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Fail 'Open PowerShell as administrator and run this again.' }
+
+# The agent runs as SYSTEM from this folder, so nobody else may own or change anything in it. Any
+# user can create folders in ProgramData: one made before this install may belong to that user, so
+# ownership and permissions are reset (by SID, which every Windows language shares) before anything
+# is read from it or written to it.
+$SidSystem = 'S-1-5-18'; $SidAdmins = 'S-1-5-32-544'
+function Owned-ByAdmins($p) {
+  try { (Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value -in @($SidSystem, $SidAdmins, ([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value) } catch { $false }
+}
+function Lock-Folder {
+  foreach ($p in $Base, $Dir) {
+    if ((Test-Path -LiteralPath $p) -and ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      Fail "$p is a link to another folder, which the agent can't safely use. Delete it (Remove-Item '$p'), then run this again."
+    }
+  }
+  New-Item -ItemType Directory -Force -Path $Base | Out-Null
+  icacls $Base /inheritance:r /grant:r "*${SidSystem}:(OI)(CI)F" "*${SidAdmins}:(OI)(CI)F" /Q | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "Couldn't lock $Base to SYSTEM and administrators." }
+  New-Item -ItemType Directory -Force -Path $Dir | Out-Null   # made inside the locked folder
+  icacls $Base /setowner "*$SidAdmins" /T /C /Q | Out-Null
+  # Everything inside takes the folder's permissions only, dropping any other user's entries.
+  if (Get-ChildItem -LiteralPath $Base -Force) { icacls "$Base\*" /reset /T /C /Q | Out-Null }
+}
+$trusted = $true
+foreach ($p in $Base, $Dir, $Settings) { if ((Test-Path -LiteralPath $p) -and -not (Owned-ByAdmins $p)) { $trusted = $false } }
+if (-not $trusted) {
+  # Made by another account: removed whole. rd doesn't follow links inside it, unlike Remove-Item on Windows PowerShell.
+  Say "$Base was made by another account, so it is removed and made again (its old settings are not used)."
+  cmd /c rd /s /q "$Base"
+  if (Test-Path -LiteralPath $Base) { Fail "Couldn't remove $Base. Delete it, then run this again." }
+}
+Lock-Folder
 
 $Url = $env:BMHDRIVES_URL; $Key = $env:BMHDRIVES_KEY; $Enroll = $env:BMHDRIVES_ENROLL; $Name = $env:BMHDRIVES_NAME; $Pin = $env:BMHDRIVES_PIN; $Cert = $env:BMHDRIVES_CERT
 # Keep the existing settings on an update: from settings.json, or run.cmd before 0.5.
@@ -65,10 +98,14 @@ if (-not (Test-Path $smartctl)) {
 
 # node.exe itself, by its full path: the task runs it as SYSTEM, so it must not depend on this
 # user's PATH, a version manager's shim or a script wrapper.
+# Only from Program Files, which only administrators can change: a node.exe on a user's PATH (a
+# version manager, a user install) could be swapped by that user and would then run as SYSTEM.
 function Find-Node {
+  $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' }
   $found = @('C:\Program Files\nodejs\node.exe') + @(Get-Command node.exe -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
   foreach ($p in $found) {
-    if ($p -and $p -like '*.exe' -and (Test-Path -LiteralPath $p -PathType Leaf)) {
+    if (-not $p -or -not ($roots | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })) { continue }
+    if ($p -like '*.exe' -and (Test-Path -LiteralPath $p -PathType Leaf)) {
       # `node --version` needs no quotes: Windows PowerShell drops double quotes from a program's arguments.
       try { if ([string](& $p --version) -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22) { return $p } } catch { }
     }
@@ -80,17 +117,20 @@ $node = Find-Node
 if (-not $node) {
   Say 'Installing Node.js LTS'
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail 'Install Node.js 22 or newer from https://nodejs.org, then run this again.' }
-  winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+  winget install --id OpenJS.NodeJS.LTS -e --silent --scope machine --accept-package-agreements --accept-source-agreements | Out-Null
   Refresh-Path
   $node = Find-Node
-  if (-not $node) { Fail 'Node.js 22 or newer did not install. Install it from https://nodejs.org (for all users), then run this again.' }
+  if (-not $node) { Fail 'Node.js 22 or newer did not install in Program Files. Install it from https://nodejs.org for all users, then run this again.' }
 }
 Say "Using Node.js at $node"
 
 Say "Downloading the agent from $Url"
-New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+Lock-Folder   # again, right before writing: nothing changed it in between
 foreach ($f in 'agent.js', 'collector.js', 'package.json') {
-  Invoke-WebRequest -UseBasicParsing -Uri "$Url/agent/$f" -OutFile (Join-Path $Dir $f)
+  $target = Join-Path $Dir $f
+  # A new file, not an old one written over: an old one could be a link to another user's file.
+  Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+  Invoke-WebRequest -UseBasicParsing -Uri "$Url/agent/$f" -OutFile $target
 }
 
 # The key is in settings.json: only SYSTEM and administrators can read the folder.
@@ -99,9 +139,10 @@ if ($Key) { $conf.key = $Key }
 if ($Enroll) { $conf.enroll = $Enroll }
 if ($Pin) { $conf.pin = $Pin }
 if ($Name) { $conf.name = $Name }
+Remove-Item -LiteralPath $Settings -Force -ErrorAction SilentlyContinue
 [IO.File]::WriteAllText($Settings, ($conf | ConvertTo-Json))   # UTF-8 without a byte order mark
 Remove-Item -LiteralPath $Cmd -Force -ErrorAction SilentlyContinue
-icacls $Dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+Lock-Folder
 
 # The task runs node.exe directly (no batch file in between), as SYSTEM, at startup, and again after
 # it exits (an update finishes by exiting).

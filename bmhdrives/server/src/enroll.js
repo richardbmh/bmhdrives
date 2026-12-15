@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { db, newId, sha256, settings } from './db.js';
 import { HttpError } from './http.js';
 import { emit } from './events.js';
+import { overLimit } from './auth.js';
 
 const KEY = 'enroll';
 const PLATFORMS = new Set(['linux', 'proxmox', 'truenas', 'unraid', 'windows', 'macos', 'homeassistant', 'docker']);
@@ -38,9 +39,11 @@ function same(a, b) {
 //   200 { key, host, created }   joined: a machine BmhDrives already knows, or one an admin approved
 //   202 { pending: true }       waiting for an admin: ask again in a few seconds
 //   403 { declined: true }      an admin declined it
-// A new machine never gets a key by itself: it asks to join, and an admin approves or declines it on
-// the Drives or Agents page. `request` is a secret the agent keeps, so only the machine that asked
-// collects the key once it's approved.
+// A machine never gets a key by itself, not even one BmhDrives already knows: it asks to join, and an
+// admin approves or declines it on the Drives or Agents page (a known machine then gets a new key for its
+// host, not a second host). The setup token and a machine id are not enough, since anyone who has them
+// could otherwise take a quiet host's key. `request` is a secret the agent keeps, so only the machine that
+// asked collects the key once it's approved.
 export async function enroll(body, ip = null) {
   const t = await enrollToken({ create: false });
   if (!t?.token || !t.enabled || !same(String(body.token || ''), t.token)) {
@@ -52,14 +55,9 @@ export async function enroll(body, ip = null) {
   const platform = PLATFORMS.has(body.platform) ? body.platform : null;
   const now = Date.now();
 
-  // A machine that's already a host (the command run again, a container recreated) reconnects.
+  // A machine that's already a host (the command run again, a container recreated) is approved like a new
+  // one, and then gets a new key for that host.
   let h = await db.get('SELECT * FROM hosts WHERE machine_id = ? AND local = 0', [machine]);
-  // ...but not while that host's agent is still reporting: then an admin approves it, so nobody can take its key.
-  const quiet = !h?.last_seen || now - h.last_seen > 10 * 60000;
-  if (h && quiet && !h.key_replaced) {
-    await db.run('DELETE FROM join_requests WHERE machine_id = ?', [machine]); // nothing left to approve
-    return { status: 200, body: await issueKey(h, false), changed: true };
-  }
 
   if (body.approval !== true) throw new HttpError(403, 'BmhDrives now asks you to approve new machines, and this agent is too old to ask. Install it again with the command from Add Agent.');
   const secret = String(body.request || '');
@@ -71,10 +69,14 @@ export async function enroll(body, ip = null) {
   };
   const r = await db.get('SELECT * FROM join_requests WHERE machine_id = ?', [machine]);
   if (!r) {
+    // A setup token can't flood the Agents page: 5 waiting requests per address, 100 in all.
+    const waiting = await db.get("SELECT COUNT(*) AS n, SUM(ip IS ? ) AS mine FROM join_requests WHERE status = 'pending'", [facts.ip]);
+    if (waiting.n >= 100 || (facts.ip && waiting.mine >= 5)) throw new HttpError(429, 'Too many machines are waiting to join. Approve or decline them on the Agents page first.');
     const id = newId('j_');
     await db.run(`INSERT INTO join_requests(id, machine_id, secret_hash, name, platform, os, ip, drives, agent_version, status, created_at, last_seen)
       VALUES(?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`, [id, machine, sha256(secret), facts.name, facts.platform, facts.os, facts.ip, facts.drives, facts.agent_version, now, now]);
-    await emit('host_join', { level: 'warning', title: `${facts.name} wants to join BmhDrives${facts.drives != null ? ` with ${facts.drives} drive${facts.drives === 1 ? '' : 's'}` : ''}`,
+    // At most 10 alerts an hour: every request still shows on the Agents page.
+    if (!overLimit('host_join_alert', 10, 3600000)) await emit('host_join', { level: 'warning', title: `${facts.name} wants to join BmhDrives${facts.drives != null ? ` with ${facts.drives} drive${facts.drives === 1 ? '' : 's'}` : ''}`,
       message: [[PLATFORM_LABEL[facts.platform], facts.os, facts.ip && `from ${facts.ip}`].filter(Boolean).join(' · '), 'Approve or decline it on the Drives page in BmhDrives.'].filter(Boolean).join('\n') });
     return { status: 202, body: { pending: true, retry_s: 10 }, changed: true };
   }

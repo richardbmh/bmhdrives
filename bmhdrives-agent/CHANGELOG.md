@@ -2,9 +2,10 @@
 
 ## 0.6.0 (2026-12-14)
 
-Agent 0.5.2.
+Agent 0.5.3.
 
-- **BmhDrives can move the agent only to the same machine** (from HTTP to its HTTPS address). Before, someone between the agent on plain HTTP and the server could redirect it, and its key, to another server.
+- **BmhDrives can move the agent only to the same machine, and never with a key pin sent over plain HTTP.** Before, someone between the agent on plain HTTP and the server could redirect it, and its key, to a server of their own. Over plain HTTP the agent now moves only to an HTTPS address with a certificate the system trusts; with BmhDrives' own certificate, enter the address and pin from Add Agent in this app's configuration instead.
+- Refuses a reply from the server larger than 16 MB.
 - Checks live whether a hard drive is spinning, without waking it, so BmhDrives can ask before a self-test wakes a sleeping drive.
 - A failed drive scan keeps this host's name, system and logo in BmhDrives instead of clearing them until the next good report.
 - Device names starting with `-` are refused.

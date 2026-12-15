@@ -292,7 +292,7 @@ function HttpsSection({ https, plain }) {
   const t = useLoad(() => api('api/enroll'), []);
   const tls = t.data?.tls;
   const setOnly = async (v) => {
-    if (v && plain > 0 && !confirmAsk(`${plain} agent${plain === 1 ? ' still connects' : 's still connect'} over plain HTTP and will stop reporting. Switch ${plain === 1 ? 'it' : 'them'} to HTTPS first (Update). Turn it on anyway?`)) return;
+    if (v && plain > 0 && !confirmAsk(`${plain} agent${plain === 1 ? ' still connects' : 's still connect'} over plain HTTP and will stop reporting. Switch ${plain === 1 ? 'it' : 'them'} to HTTPS first (${tls?.own ? 'Update' : 'the HTTPS install command'}). Turn it on anyway?`)) return;
     try { await api('api/settings/prefs', { method: 'PUT', body: { agentsHttpsOnly: v } }); t.reload(); toast(v ? 'Agents must use HTTPS now' : 'Agents may use HTTP again', 'positive'); } catch (e) { toast(e.message, 'negative'); }
   };
   const setWeb = async (v) => {
@@ -307,7 +307,7 @@ function HttpsSection({ https, plain }) {
             <div class="facts">
               <div><span>Certificate</span><strong style={{ fontSize: 16 }}>{tls.own ? 'Your own' : 'BmhDrives’ own'}</strong><em>{tls.own ? 'From TLS_CERT' : 'Made on first start'}</em></div>
               <div><span>Key Pin</span><strong class="mono pin" style={{ fontSize: 13 }} title={tls.pin}>{tls.pin ? tls.pin.slice(8, 24) + '…' : 'Not used'}</strong><em>{tls.pin ? 'In every install command' : 'Your certificate is checked normally'}</em></div>
-              <div><span>Plain HTTP Agents</span><strong>{plain}</strong><em>{plain ? 'Use Update to move them' : 'None left'}</em></div>
+              <div><span>Plain HTTP Agents</span><strong>{plain}</strong><em>{plain ? (tls.own ? 'Use Update to move them' : 'Run the HTTPS install command on each') : 'None left'}</em></div>
             </div>
             <SwitchRow title="Only Accept Agents Over HTTPS" desc="Refuse agent reports and agent downloads over plain HTTP. Turn on once every agent shows Encrypted." checked={Boolean(tls.only)} onChange={setOnly} />
             <SwitchRow title="Use HTTPS For The Web App" desc={tls.web_forced_off ? 'Turned off with WEB_HTTPS_ONLY=off.' : `On (recommended): a browser that opens BmhDrives over plain HTTP from another machine moves to HTTPS on port ${tls.port}, so passwords and sessions are never sent in the clear. Scripts with an API key can still use HTTP.`} checked={Boolean(tls.web_only)} onChange={tls.web_forced_off ? () => {} : setWeb} />

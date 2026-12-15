@@ -8,6 +8,8 @@ import { updateTrends } from './trends.js';
 
 const log = logger('drives');
 const DAY = 86400000;
+const MAX_HOST_DRIVES = 1024;
+const capWarned = new Set();
 // The second line of a notification: what to do.
 const NEXT_STEP = { unhealthy: 'Back up its data and replace the drive.', replace_soon: 'Plan a replacement and keep backups current.' };
 const KIND_LABEL = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline', other: '' };
@@ -70,6 +72,12 @@ export async function ingestReport(host, report) {
     const dkey = driveKey(id) || `dev:${dev.name}`;
     let d = await db.get('SELECT * FROM drives WHERE host_id = ? AND dkey = ?', [host.id, dkey]);
     const isNew = !d;
+    // At most MAX_HOST_DRIVES kept per host, missing ones included: an agent can't fill the database
+    // with made-up drives. Drives it already has still update.
+    if (isNew && (await db.get('SELECT COUNT(*) AS n FROM drives WHERE host_id = ?', [host.id])).n >= MAX_HOST_DRIVES) {
+      if (!capWarned.has(host.id)) { capWarned.add(host.id); log.warn(`${host.name} has ${MAX_HOST_DRIVES} drives in BmhDrives: new ones are left out until missing ones are deleted`); }
+      continue;
+    }
     if (isNew) {
       d = { id: newId('d_'), host_id: host.id, dkey, grade: null, first_seen: now };
       await db.run('INSERT INTO drives(id, host_id, dkey, first_seen, last_seen) VALUES(?,?,?,?,?)', [d.id, host.id, dkey, now, now]);
