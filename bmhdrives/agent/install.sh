@@ -28,7 +28,7 @@ if [ -f "$ENV_FILE" ]; then
     KEY=$(sed -n 's/^BMHDRIVES_KEY=//p' "$ENV_FILE")
     ENROLL=$(sed -n 's/^BMHDRIVES_ENROLL=//p' "$ENV_FILE")
   fi
-  [ -n "$NAME" ] || NAME=$(sed -n 's/^BMHDRIVES_NAME=//p' "$ENV_FILE")
+  [ -n "$NAME" ] || NAME=$(sed -n "s/^BMHDRIVES_NAME=//p" "$ENV_FILE" | sed "s/^'\(.*\)'\$/\1/")
   [ -n "$PIN" ] || [ -n "${BMHDRIVES_URL:-}" ] || PIN=$(sed -n 's/^BMHDRIVES_PIN=//p' "$ENV_FILE")
 fi
 URL=${URL%/}
@@ -108,7 +108,8 @@ mkdir -p "$STATE" && chmod 700 "$STATE"
   printf 'BMHDRIVES_URL=%s\nBMHDRIVES_STATE=%s\n' "$URL" "$STATE"
   [ -n "$KEY" ] && printf 'BMHDRIVES_KEY=%s\n' "$KEY"
   [ -n "$ENROLL" ] && printf 'BMHDRIVES_ENROLL=%s\n' "$ENROLL"
-  [ -n "$NAME" ] && printf 'BMHDRIVES_NAME=%s\n' "$NAME"
+  # Quoted: a name may hold spaces, and OpenRC reads this file as shell (systemd removes the quotes).
+  [ -n "$NAME" ] && printf "BMHDRIVES_NAME='%s'\n" "$NAME"
   [ -n "$PIN" ] && printf 'BMHDRIVES_PIN=%s\n' "$PIN"
   true
 } > "$ENV_FILE"

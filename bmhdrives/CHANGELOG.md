@@ -17,7 +17,7 @@ Security:
 - **Backups without a password also leave out password hashes, sessions and channel secrets** (mail password, Telegram bot token, Discord webhook, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password, and so does the administrator restoring it.
 - **Sign-in is also limited per account across all addresses** (30 failed tries, then a pause), so guesses spread over many addresses are slowed too. The pause doesn't lock the owner out: the right password from an address the account signed in from before still gets in.
 - **An API key stops working when the administrator who made it is deleted, turned off or no longer an administrator.** The Home Assistant integration's own key is not affected.
-- **Home Assistant app: only a Home Assistant administrator becomes the first BmhDrives administrator** through the panel. Before, any Home Assistant user who opened the panel first did. Others start as viewers; `admin_password` in the app's configuration still creates an administrator.
+- **Home Assistant app: only a Home Assistant administrator becomes the first BmhDrives administrator** through the panel, whether by signing in through Home Assistant or with the first-run setup form. Before, any Home Assistant user who opened the panel first did. Others start as viewers; `admin_password` in the app's configuration still creates an administrator.
 - Limits against a misbehaving agent or setup token: 1,024 drives kept per host, 60 reports per 10 minutes per host, 5 waiting join requests per address and 100 in all, at most 10 join alerts an hour, and 200 join tries per address every 10 minutes. One account can hold 10 live pages open, not all 100. The agent refuses a reply from the server larger than 16 MB.
 
 Self-tests, schedules and fixes:
@@ -38,6 +38,7 @@ Self-tests, schedules and fixes:
 - Fixed: a failed drive scan on an agent cleared its host's name, system and logo until the next good report.
 - Windows: after a one-click update, the agent starts its scheduled task again itself.
 - macOS: the agent's log is rotated at 5 MB (3 old copies kept).
+- Fixed: an agent name with a space ("Media Server") was cut short on macOS and lost on Alpine and other OpenRC systems.
 - The Agents page says *Pull the new image* for outdated Docker agents, and Docker hosts keep showing their own OS.
 - **Replace Agent Key** now locks the old agent out: it can't get a new key with the setup token until an administrator approves it.
 - A machine asking to join with the same machine id as an existing host (a cloned VM, say) is flagged on the request, with what to do.
