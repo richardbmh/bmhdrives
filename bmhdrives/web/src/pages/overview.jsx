@@ -4,7 +4,9 @@ import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import { Chassis } from '../bays.jsx';
 import { JoinRequests } from '../joins.jsx';
-import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill } from '../ui.jsx';
+import { HostLogo } from '../brands.jsx';
+import { agentState, AgentStatus } from './agents.jsx';
+import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, PLATFORM } from '../ui.jsx';
 
 export function DriveCell({ d }) {
   const tone = d.missing ? 'missing' : d.grade || '';
@@ -146,6 +148,8 @@ export function Overview() {
         ) : list.length ? <DriveTable drives={list} /> : <Empty icon="search" title="No Matches">No drives match this search.</Empty>}
       </div>
 
+      <Agents hosts={o.hosts.filter((h) => !h.local)} latest={o.agent_latest} />
+
       {o.hosts.some((h) => h.layout) && (
         <>
           <div class="section-row"><h2>Bays</h2></div>
@@ -171,6 +175,34 @@ export function Overview() {
           <div class="panel">{o.recent.map((e) => <EventRow key={e.id} e={e} />)}</div>
         </>
       )}
+    </>
+  );
+}
+
+// The machines reporting drives: whether each is connected, its agent's version, and its drives.
+function Agents({ hosts, latest }) {
+  const { can } = useApp();
+  if (!hosts.length) return null;
+  return (
+    <>
+      <div class="section-row"><h2>Agents</h2><a class="btn small" href="#/agents">See All</a></div>
+      <div class="panel agent-rows">
+        {hosts.map((h) => {
+          const s = agentState(h, latest);
+          return (
+            <a class="agent-row" key={h.id} href={`#/h/${h.id}`}>
+              <HostLogo h={h} />
+              <span class="grow">
+                <strong>{h.name}</strong>
+                <span class="muted">{[PLATFORM[h.platform] || h.platform, `${h.drive_count ?? 0} drive${h.drive_count === 1 ? '' : 's'}`, h.last_seen ? `last contact ${ago(h.last_seen)}` : 'never reported'].filter(Boolean).join(' · ')}</span>
+              </span>
+              <span class="agent-ver">{s.version ? `v${s.version}` : '—'}{s.outdated && can('admin') ? <span class="pill warning">v{latest} available</span> : null}</span>
+              <AgentStatus s={s} />
+              <Icon name="chevron" size={16} />
+            </a>
+          );
+        })}
+      </div>
     </>
   );
 }

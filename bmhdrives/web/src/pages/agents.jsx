@@ -195,7 +195,17 @@ async function sendUpdate(h, done) {
 }
 
 function UpdateCell({ h, s, latest, last, onChange, admin }) {
-  const pending = last && ['pending', 'sent'].includes(last.status) && Date.now() - last.created_at < 10 * 60000;
+  // Silent since the update was asked for (or since it said it was restarting): the agent stopped
+  // instead of coming back, so "Updating" would never end.
+  const quiet = (since) => since && (h.last_seen || 0) < since && Date.now() - since > 3 * 60000;
+  const waiting = last && ['pending', 'sent'].includes(last.status);
+  if (last && ((waiting && quiet(last.created_at)) || (last.status === 'done' && s.outdated && quiet(last.done_at)))) {
+    const hint = h.platform === 'windows'
+      ? 'On the PC, run Start-ScheduledTask \'BmhDrives Agent\' in PowerShell as administrator, or run the install command again.'
+      : 'Restart the agent on the host (for example systemctl restart bmhdrives-agent), or run the install command again.';
+    return <span class="neg-text" title={hint}>Not back after updating</span>;
+  }
+  const pending = waiting && Date.now() - last.created_at < 10 * 60000;
   if (pending) return <span class="muted updating"><span class="dot" />Updating…</span>;
   const needs = (s.outdated && !s.viaApp) || s.secure === false;
   if (!needs || !admin || s.status === 'off') {

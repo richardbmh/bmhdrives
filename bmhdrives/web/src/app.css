@@ -380,3 +380,12 @@ label.check { display: flex; gap: 10px; align-items: center; font-weight: 500; c
   .join-actions { width: 100%; }
   .join-actions .btn { flex: 1; }
 }
+
+/* Agents on the Drives page */
+.agent-rows { padding: 4px; }
+.agent-row { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px; color: inherit; text-decoration: none; }
+.agent-row:hover { background: var(--raised); }
+.agent-row .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.agent-row .grow .muted { font-size: 13px; }
+.agent-ver { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .agent-ver { display: none; } }

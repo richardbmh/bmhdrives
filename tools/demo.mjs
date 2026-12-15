@@ -22,10 +22,19 @@ const now = Date.now();
 const server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
   cwd: path.join(root, 'bmhdrives/server'),
   env: { ...process.env, HTTP_PORT: String(HTTP), HTTPS_PORT: String(HTTPS), DATA_DIR: data, LOCAL_DRIVES: 'off', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', TLS_NAMES: 'bmhdrives.home.lan' },
-  stdio: 'inherit',
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+// The server's log goes on to ours; the setup code in it is read to create the admin, as a person would.
+let setupCode = null;
+for (const out of [server.stdout, server.stderr]) out.on('data', (b) => {
+  (out === server.stdout ? process.stdout : process.stderr).write(b);
+  setupCode ||= /setup code: (\d{8})/.exec(String(b))?.[1] || null;
 });
 const stop = () => { server.kill(); fs.rmSync(data, { recursive: true, force: true }); };
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(0); });
+// A failed setup mustn't leave the server running on the demo's ports.
+process.on('uncaughtException', (e) => { console.error(e); stop(); process.exit(1); });
+process.on('unhandledRejection', (e) => { console.error(e); stop(); process.exit(1); });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ } if (i > 100) throw new Error('the demo server didn’t start'); await sleep(200); }
@@ -48,7 +57,8 @@ function secureReport(key, body) {
 }
 
 // ---- people --------------------------------------------------------------------------------------
-token = (await call('/api/auth/setup', { method: 'POST', body: { username: 'admin', name: 'Alex Rivera', password: 'demo-password-1' } })).token;
+for (let i = 0; !setupCode && i < 50; i++) await sleep(100);
+token = (await call('/api/auth/setup', { method: 'POST', body: { username: 'admin', name: 'Alex Rivera', password: 'demo-password-1', setup_code: setupCode } })).token;
 
 // ---- drives ---------------------------------------------------------------------------------------
 const fixture = (f) => JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures', f), 'utf8'));

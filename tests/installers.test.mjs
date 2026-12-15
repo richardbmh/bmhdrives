@@ -23,3 +23,9 @@ test('install.ps1 has no two variables that differ only by case: PowerShell trea
   for (const [, n] of text.matchAll(/\$([A-Za-z_]\w*)/g)) byLower.set(n.toLowerCase(), new Set([...(byLower.get(n.toLowerCase()) || []), n]));
   assert.deepEqual([...byLower.values()].filter((s) => s.size > 1).map((s) => [...s]), []);
 });
+
+test('install.ps1 starts the agent again if it stops: Task Scheduler does not restart a program that exits', () => {
+  const text = fs.readFileSync(new URL('../bmhdrives/agent/install.ps1', import.meta.url), 'utf8');
+  assert.match(text, /New-ScheduledTaskTrigger -Once -At \S+ -RepetitionInterval \(New-TimeSpan -Minutes 1\)/);
+  assert.match(text, /-MultipleInstances IgnoreNew/);
+});

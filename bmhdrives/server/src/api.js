@@ -168,7 +168,7 @@ router.get('/api/overview', auth, async () => {
   const [drives, hosts, c] = await Promise.all([listDrives(), listHosts(), counts()]);
   const recent = await db.all('SELECT * FROM events ORDER BY ts DESC LIMIT 8');
   const nextRun = await db.get('SELECT * FROM schedules WHERE enabled = 1 AND next_run IS NOT NULL ORDER BY next_run LIMIT 1');
-  return { drives, hosts, counts: c, recent, next_schedule: nextRun ? publicSchedule(nextRun) : null };
+  return { drives, hosts, counts: c, recent, next_schedule: nextRun ? publicSchedule(nextRun) : null, agent_latest: agentRelease().version };
 });
 
 // ---- drives ---------------------------------------------------------------------------------------
