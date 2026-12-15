@@ -282,20 +282,20 @@ The token only lets a machine **ask** to join. Nothing joins until an administra
 
 While it waits, the agent asks again every few seconds and reads nothing. A request that nobody answers is dropped once its agent has stopped asking for a week. The notification **A machine asks to join BmhDrives** (on by default) tells you when one is waiting.
 
-A host that BmhDrives already knows, such as one where you run the command again or recreate its container, reconnects without asking.
+A host that BmhDrives already knows, such as one where you run the command again or recreate its container without its state, asks too. The request names the host it matches, and **Approve** gives that host a new key instead of adding a second one. The setup token and a machine's id alone never get a key.
 
 | Platform | How |
 |---|---|
 | **Linux, Proxmox VE** | Run this as root. On Proxmox, use the node's **Shell**:<br>`curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install.sh \| BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh`<br>The script installs smartmontools if needed. It uses Node.js 22 or newer if installed, or downloads a private copy and checks it against its published checksum. The agent runs as the `bmhdrives-agent` service (systemd, or OpenRC on Alpine). In a Proxmox cluster, run it once on each node. |
-| **macOS** | Run the same line with `install-macos.sh` in Terminal, as yourself. The script installs smartmontools with Homebrew and downloads Node.js if needed, checking its checksum. The agent runs at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests. USB drives need an enclosure that passes SMART through. |
-| **Windows** | Run the line from the page in Windows PowerShell as administrator. It downloads the agent only from a server that has BmhDrives' certificate. It installs smartmontools and Node.js with winget if needed, and runs the agent at startup with Task Scheduler, as `node.exe` by its full path. The agent's settings are in `%ProgramData%\BmhDrives\Agent\settings.json`, which only administrators can read. The installer waits until the PC has asked to join, and tells you to approve it. Needs Windows 10 or 11, or Windows Server 2019 or newer. |
+| **macOS** | Run the same line with `install-macos.sh` in Terminal, as yourself. The script installs smartmontools with Homebrew if needed and keeps its own root-owned copies of `smartctl` and Node.js (checked against its published checksum) in `/usr/local/bmhdrives-agent`, so the service, which runs as root, never runs a program your user account can change. Run it again to pick up a newer smartmontools. The agent runs at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests. USB drives need an enclosure that passes SMART through. |
+| **Windows** | Run the line from the page in Windows PowerShell as administrator. It downloads the agent only from a server that has BmhDrives' certificate. It installs smartmontools and Node.js with winget if needed, and runs the agent at startup with Task Scheduler, as `node.exe` by its full path, from Program Files only. Before writing anything, it makes `%ProgramData%\BmhDrives` belong to administrators alone, and removes a folder that another account made there first. The agent's settings are in `%ProgramData%\BmhDrives\Agent\settings.json`, which only administrators can read. The installer waits until the PC has asked to join, and tells you to approve it. Needs Windows 10 or 11, or Windows Server 2019 or newer. |
 | **Docker, Unraid** | `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/os-release:/etc/host-os-release:ro -v /etc/hostname:/etc/host-hostname:ro -v bmhdrives-agent:/state -e BMHDRIVES_URL=https://SERVER:8443 -e BMHDRIVES_PIN=sha256//… -e BMHDRIVES_ENROLL=bde_… ghcr.io/richardbmh/bmhdrives-agent`<br>Keep the `/state` volume. It holds the agent's key. |
 | **TrueNAS SCALE** | A custom app with the same image. The page gives the YAML to paste under **Apps → Discover Apps → ⋮ → Install via YAML**. |
 | **Home Assistant** | Install the **BmhDrives Agent** app from this repository. Enter the address, pin and Enrollment Token. |
 
 Good to know:
 
-- **No duplicates.** Running a command again on the same host reconnects it with a new key, without asking again.
+- **No duplicates.** Running a command again on the same host asks to join again, and approving it gives that host a new key.
 - **You can replace or turn off the Enrollment Token** on the Add Agent page once your hosts are set up. Hosts already set up keep working.
 - **Hosts from before 0.5.0 stay connected.** Approval applies only to machines that join from now on. Agents older than 0.5.0 can't ask for approval, so a new machine needs the current install command.
 - **A host's own key also works.** Use `BMHDRIVES_KEY=bda_…`, from the host's page, in place of the Enrollment Token.
@@ -337,7 +337,7 @@ A host's page shows its agent in detail:
 3. replaces its files only if all of them match
 4. restarts
 
-If the agent uses plain HTTP, the same button moves it to HTTPS. The agent tries the new address and pin first, and keeps the old ones if that fails.
+If the agent uses plain HTTP and BmhDrives uses your own trusted certificate, the same button moves it to HTTPS. The agent tries the new address first, and keeps the old one if that fails. With BmhDrives' own certificate, run the HTTPS install command on that machine once instead: a key pin sent over plain HTTP could come from anyone on the network, so agents refuse it, and they take new code only over HTTPS that the install command set up.
 
 **Update All** updates every agent that needs it. Agents from 0.2.0 can't update themselves, so run the new install command on those hosts once. The Home Assistant agent app and the Docker image update the usual way for their platform.
 
@@ -653,7 +653,7 @@ BmhDrives listens on two ports, both on the server. Agents open no port: they co
 | Port | Protocol | What uses it | Why it's open |
 |---|---|---|---|
 | **8443** | HTTPS | Browsers, agents, the install commands | The web app, encrypted with BmhDrives' own certificate. Agents report and pick up commands here, checking the server's pinned key. The install commands download the agent from here. |
-| **8097** | HTTP | Browsers (moved to 8443), Home Assistant, scripts, older agents, health checks | Browsers that open it from another machine are moved to 8443, and sign-in over plain HTTP is refused. It stays open for the Home Assistant integration and scripts that use an API key, agents set up before HTTPS (until they're moved with **Update**), the app's own health check (`/health`), and a reverse proxy in front of BmhDrives. |
+| **8097** | HTTP | Browsers (moved to 8443), Home Assistant, scripts, older agents, health checks | Browsers that open it from another machine are moved to 8443, and sign-in over plain HTTP is refused. It stays open for the Home Assistant integration and scripts that use an API key, agents set up before HTTPS (until they're installed again with the HTTPS command), the app's own health check (`/health`), and a reverse proxy in front of BmhDrives. |
 
 Both listen on every network interface. Change them with `HTTP_PORT` and `HTTPS_PORT`; `HTTPS_PORT=0` turns HTTPS off. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to that port so browsers are sent to the right one.
 
@@ -713,7 +713,7 @@ All of them are stored as hashes and can be revoked.
 
 **Backups**
 - Saved backups are readable only by the server's user (mode 600).
-- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key and saved tokens (the Home Assistant token, the integration key and the Enrollment Token). Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
+- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, webhook secret). After restoring one, accounts that also exist on the server keep their current password, and so does the administrator restoring it; enter the channel secrets again under Alerts. Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
 
 ## Settings reference
 
@@ -790,8 +790,8 @@ All of them are stored as hashes and can be revoked.
 - If the agent still doesn't start, the installer shows the scheduled task's result and the end of the agent's log, and the command to run the agent by hand to see the error.
 
 **An agent shows Not Encrypted.**
-- Select **Update** on the Agents page to move the agent to HTTPS.
-- Or run the install command from **Add Agent** again on that host.
+- Run the install command from **Add Agent** again on that host.
+- With your own trusted certificate, **Update** on the Agents page moves it to HTTPS too.
 
 **Agents stopped connecting after the server was reinstalled.**
 - The server made a new HTTPS key, so the pin changed. Restore a backup to bring the old key back, or run the new install command on each host.

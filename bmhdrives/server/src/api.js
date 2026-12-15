@@ -4,7 +4,7 @@ import { db, settings, prefs, DEFAULT_PREFS, sha256, parseJson } from './db.js';
 import { config } from './config.js';
 import {
   authenticate, requireRole, login, ingressLogin, endSession, startSession, createUser, userCount,
-  publicUser, passwordFields, verifyPassword, audit, diff, ROLES, createApiKey, clientIp, throttled, fail, isEmail, isSecure,
+  publicUser, passwordFields, verifyPassword, audit, diff, ROLES, createApiKey, clientIp, throttled, fail, overLimit, isEmail, isSecure,
   setupCodeRequired, setupAllowed, clearSetupCode,
 } from './auth.js';
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
@@ -377,6 +377,8 @@ router.post('/api/agent/enroll', async (req, res) => {
   await agentTransport(req);
   const key = `enroll|${clientIp(req)}`;
   if (throttled(key, 10, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  // A waiting agent asks every 10 seconds; far more than that from one address is a flood, valid token or not.
+  if (overLimit(`enroll-any|${clientIp(req)}`, 200, 10 * 60000)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
   const b = await readJson(req);
   try {
     const out = await enroll(b, clientIp(req));
@@ -433,6 +435,9 @@ router.delete('/api/hosts/:id', role('admin'), async (req) => {
 router.post('/api/agent/report', async (req) => {
   await agentTransport(req);
   const host = await agentAuth(req);
+  // An agent reports every few minutes, every minute during a self-test, and a few seconds after a
+  // command: 60 in 10 minutes is far beyond that.
+  if (overLimit(`report|${host.id}`, 60, 10 * 60000)) throw new HttpError(429, 'This agent is reporting too often. It tries again shortly.');
   const { readBody } = await import('./http.js');
   const buf = await readBody(req, 64 * 1024 * 1024);
   let report;
@@ -591,14 +596,14 @@ const afterRestore = async (req, out, from) => {
 };
 router.post('/api/backups/:name/restore', role('admin'), async (req) => {
   const b = await readJson(req);
-  const out = await restoreBackup(fs.readFileSync(backupPath(req.params.name)), b.password);
+  const out = await restoreBackup(fs.readFileSync(backupPath(req.params.name)), b.password, req.user);
   return afterRestore(req, out, req.params.name);
 });
 // Restore from an uploaded file: the raw bytes, with the password (if any) in a header.
 router.post('/api/restore', role('admin'), async (req) => {
   const buf = await readBody(req, 1024 ** 3);
   if (!buf.length) throw new HttpError(400, 'Choose a backup file.');
-  const out = await restoreBackup(buf, req.headers['x-backup-password'] ? decodeURIComponent(String(req.headers['x-backup-password'])) : '');
+  const out = await restoreBackup(buf, req.headers['x-backup-password'] ? decodeURIComponent(String(req.headers['x-backup-password'])) : '', req.user);
   return afterRestore(req, out, 'an uploaded file');
 });
 
@@ -688,8 +693,13 @@ router.post('/api/integration/refresh', role('operator'), async () => {
 
 // ---- live updates for open pages ---------------------------------------------------------------------------
 const streams = new Set();
+const perUser = new Map(); // user id -> open streams
 router.get('/api/live', auth, async (req, res) => {
+  const who = String(req.user?.id || '?');
   if (streams.size >= 100) throw new HttpError(503, 'Too many pages are open. Close some and reload.');
+  // One account (or API key) can't take every slot: 10 open pages each.
+  if ((perUser.get(who) || 0) >= 10) throw new HttpError(429, 'You have too many BmhDrives pages open. Close some and reload.');
+  perUser.set(who, (perUser.get(who) || 0) + 1);
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
   res.write('retry: 5000\n\n');
   streams.add(res);
@@ -698,7 +708,11 @@ router.get('/api/live', auth, async (req, res) => {
     res.write(': ping\n\n');
     if (++beats % 24 === 0) { try { await authenticate(req); } catch { res.end(); } }
   }, 25000);
-  req.on('close', () => { clearInterval(ping); streams.delete(res); });
+  req.on('close', () => {
+    clearInterval(ping); streams.delete(res);
+    const n = (perUser.get(who) || 1) - 1;
+    if (n > 0) perUser.set(who, n); else perUser.delete(who);
+  });
 });
 let pending = null;
 bus.on('changed', (m) => {

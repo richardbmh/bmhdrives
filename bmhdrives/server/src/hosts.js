@@ -143,7 +143,7 @@ export async function receiveReport(host, report, ip = null, secure = null) {
   const a = report.agent && typeof report.agent === 'object' ? report.agent : null;
   const info = a ? JSON.stringify({
     version: String(a.version || '').slice(0, 20), caps: Array.isArray(a.caps) ? a.caps.slice(0, 20).map((c) => String(c).slice(0, 20)) : [],
-    url: String(a.url || '').slice(0, 200), pinned: Boolean(a.pinned), node: String(a.node || '').slice(0, 20), started_at: Number(a.started_at) || null,
+    url: String(a.url || '').slice(0, 200), pinned: Boolean(a.pinned), trusted: typeof a.trusted === 'boolean' ? a.trusted : null, node: String(a.node || '').slice(0, 20), started_at: Number(a.started_at) || null,
     rss: Number(a.rss) || null, managed: a.managed ? String(a.managed).slice(0, 20) : null, report_ms: Number(report.took_ms) || null,
   }) : null;
   await db.run('UPDATE hosts SET secure = COALESCE(?, secure), agent_info = COALESCE(?, agent_info) WHERE id = ?', [secure == null ? null : secure ? 1 : 0, info, host.id]);
@@ -484,11 +484,21 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
   const args = { version: rel.version };
   const container = info.managed === 'homeassistant' || info.managed === 'docker' || PLATFORM_APP.has(h.platform);
   if (!container && info.version !== rel.version) args.files = rel.files;
-  const move = secure ? secureAddressFor(info.url) : null;
+  let move = secure ? secureAddressFor(info.url) : null;
+  const reinstall = info.managed === 'homeassistant' ? `In Home Assistant, enter the HTTPS address and pin from Agents → Add Agent in the BmhDrives Agent app’s configuration.`
+    : info.managed === 'docker' ? `Recreate the agent’s container with the HTTPS address and pin from Agents → Add Agent.`
+      : `Run the HTTPS install command from Agents → Add Agent on ${h.name} once; after that, updates are one click.`;
+  // A pin sent over plain HTTP proves nothing (anyone on the network could send their own), so agents
+  // refuse it: a plain-HTTP agent moves to HTTPS only with a certificate the system trusts, or by reinstalling.
+  if (move?.pin) {
+    if (!args.files) throw new HttpError(409, `${h.name} connects over plain HTTP. A pinned key can’t be sent safely over plain HTTP. ${reinstall}`);
+    move = null;
+  }
   if (move) Object.assign(args, move);
-  // Agents take new code only over HTTPS: one on plain HTTP with nowhere to move must be installed again.
-  if (args.files && !args.url && !String(info.url || '').startsWith('https:')) {
-    throw new HttpError(409, `The agent on ${h.name} connects over plain HTTP, and agents take updates only over HTTPS. Turn on HTTPS, or run the HTTPS install command on that machine.`);
+  // Agents take new code only over HTTPS that the install command set up: one on plain HTTP with nowhere
+  // to move, or moved to HTTPS by a message over plain HTTP, must be installed again.
+  if (args.files && ((!args.url && !String(info.url || '').startsWith('https:')) || info.trusted === false)) {
+    throw new HttpError(409, `The agent on ${h.name} wasn’t installed with the HTTPS command, and agents take new code only over HTTPS that the install command set up. ${reinstall}`);
   }
   const howToUpdate = info.managed === 'docker' ? `${h.name} runs the agent in Docker: pull the new bmhdrives-agent image and recreate the container.` : `${h.name} runs the agent as a Home Assistant app: update it in Home Assistant.`;
   if (!args.files && !args.url) throw new HttpError(409, container && info.version !== rel.version ? howToUpdate : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);

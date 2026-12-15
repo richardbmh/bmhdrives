@@ -29,7 +29,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState } from './collector.js';
 
-export const VERSION = '0.5.2';
+export const VERSION = '0.5.3';
 const CAPS = ['update', 'tls', 'reading', 'power'];
 const HA_OPTIONS = '/data/options.json';
 
@@ -88,12 +88,19 @@ if (cfg.pin && !PIN_RE.test(cfg.pin)) { log.error('BMHDRIVES_PIN isn’t a valid
 // ---- the connection: plain, HTTPS checked against the system's authorities, or HTTPS pinned ----
 // The server can move an agent to a new address (to HTTPS, say) with the update command. That is
 // kept in the state folder and used while the configured address is still the one it replaced.
+// `trusted`: the server's identity on this connection comes from the install command (a pin or an
+// HTTPS address checked against the system's authorities), not from a message that crossed plain
+// HTTP. Only a trusted connection may send new code or a new pin.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const connFile = () => path.join(cfg.state, 'connection.json');
-let conn = { url: cfg.url, pin: cfg.pin };
+let conn = { url: cfg.url, pin: cfg.pin, trusted: cfg.url.startsWith('https:') };
 try {
   const saved = JSON.parse(fs.readFileSync(connFile(), 'utf8'));
-  if (saved.from === cfg.url && /^https?:\/\/\S+$/.test(saved.url) && (!saved.pin || PIN_RE.test(saved.pin))) conn = { url: saved.url, pin: saved.pin || '' };
+  if (saved.from === cfg.url && /^https?:\/\/\S+$/.test(saved.url) && (!saved.pin || PIN_RE.test(saved.pin))) {
+    // Kept by 0.5.2 and older, which didn't record it: a move made while the configured address was plain
+    // HTTP can't be trusted, whatever pin it brought.
+    conn = { url: saved.url, pin: saved.pin || '', trusted: typeof saved.trusted === 'boolean' ? saved.trusted : cfg.url.startsWith('https:') };
+  }
 } catch { /* none kept */ }
 
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest();
@@ -120,7 +127,9 @@ function pinnedCa(base) {
   return p;
 }
 
-async function request(method, p, { headers = {}, body, timeout = 60000, base = conn } = {}) {
+// Replies are small (commands, a few hundred kB of agent code): a bigger one is cut off, not buffered.
+const MAX_REPLY = 16 * 1024 * 1024;
+async function request(method, p, { headers = {}, body, timeout = 60000, base = conn, max = MAX_REPLY } = {}) {
   const u = new URL(base.url + p);
   const secure = u.protocol === 'https:';
   const opts = { method, headers: { 'User-Agent': `BmhDrives-Agent/${VERSION}`, ...headers } };
@@ -132,8 +141,12 @@ async function request(method, p, { headers = {}, body, timeout = 60000, base = 
   if (body) { opts.headers['Content-Type'] = 'application/json'; opts.headers['Content-Length'] = Buffer.byteLength(body); }
   return new Promise((resolve, reject) => {
     const req = (secure ? https : http).request(u, opts, (res) => {
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
+      const chunks = []; let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > max) { req.destroy(new Error(`the server’s reply is larger than ${Math.round(max / 1048576)} MB`)); return; }
+        chunks.push(c);
+      });
       res.on('end', () => resolve({ status: res.statusCode, statusText: res.statusMessage, body: Buffer.concat(chunks) }));
       res.on('error', reject);
     });
@@ -307,7 +320,7 @@ const soon = (ms) => setTimeout(() => reportNow?.(), ms);
 const started = Date.now();
 function agentInfo() {
   return {
-    version: VERSION, caps: CAPS, url: conn.url, pinned: Boolean(conn.pin), node: process.versions.node,
+    version: VERSION, caps: CAPS, url: conn.url, pinned: Boolean(conn.pin), trusted: conn.trusted, node: process.versions.node,
     started_at: started, rss: process.memoryUsage().rss, managed: supervisor(), dir: HERE,
   };
 }
@@ -344,20 +357,30 @@ function restart() {
 // optionally, a new address. The new address is tried before it is kept, so a wrong one can't
 // cut the agent off.
 const UPDATABLE = new Set(['agent.js', 'collector.js', 'package.json']);
+// Whether a move to `next` may be taken over the connection `from`, and how far the new connection is
+// trusted. Exported for the tests. Over plain HTTP anyone on the network can write the command, so a pin
+// in it proves nothing: only a move to an HTTPS address that the system's authorities vouch for is taken.
+export function checkMove(from, next) {
+  if (!/^https?:\/\/\S+$/.test(next.url) || (next.pin && !PIN_RE.test(next.pin))) throw new Error('The new address isn’t valid.');
+  // Only to the same machine (its HTTPS port), so nobody can send this agent, and its key, to another server.
+  if (new URL(next.url).hostname !== new URL(from.url).hostname) throw new Error(`The new address must be the same machine as ${from.url}.`);
+  if (from.url.startsWith('https:') && !next.url.startsWith('https:')) throw new Error('The agent doesn’t move from HTTPS back to plain HTTP.');
+  if (!from.trusted && next.pin) throw new Error('A pinned key sent over plain HTTP can’t be trusted. Run the HTTPS install command from Agents in BmhDrives on this machine.');
+  return { ...next, trusted: from.trusted || next.url.startsWith('https:') };
+}
+
 async function update(a) {
   // Move first (HTTP to HTTPS), then fetch any new code over the new connection.
   let next = null;
   if (a.url) {
-    next = { url: String(a.url).replace(/\/+$/, ''), pin: String(a.pin || '') };
-    if (!/^https?:\/\/\S+$/.test(next.url) || (next.pin && !PIN_RE.test(next.pin))) throw new Error('The new address isn’t valid.');
-    // Only to the same machine (its HTTPS port), so nobody can send this agent, and its key, to another server.
-    if (new URL(next.url).hostname !== new URL(conn.url).hostname) throw new Error(`The new address must be the same machine as ${conn.url}.`);
+    next = checkMove(conn, { url: String(a.url).replace(/\/+$/, ''), pin: String(a.pin || '') });
     try { await call('/api/agent/hello', { base: next, timeout: 20000 }); } catch (e) { throw new Error(`Couldn’t reach BmhDrives at ${next.url} (${e.message}), so the agent stays on ${conn.url}.`); }
   }
-  // New code runs as root: take it only from a server whose identity is checked (pinned key, or a trusted certificate).
+  // New code runs as root: take it only from a server whose identity is checked (pinned key from the
+  // install command, or a trusted certificate), never over a connection that plain HTTP set up.
   const via = next || conn;
   const files = Object.entries(a.files || {});
-  if (files.length && !via.url.startsWith('https:')) throw new Error('Updates come only over HTTPS. Install the agent again with the HTTPS command from Agents in BmhDrives.');
+  if (files.length && (!via.url.startsWith('https:') || !via.trusted)) throw new Error('Updates come only over HTTPS set up by the install command. Install the agent again with the HTTPS command from Agents in BmhDrives.');
   const got = [];
   for (const [f, hash] of files) {
     if (!UPDATABLE.has(f) || !/^[a-f0-9]{64}$/.test(String(hash))) throw new Error(`The update lists an unexpected file ${f}.`);
@@ -371,7 +394,7 @@ async function update(a) {
   for (const [f] of got) fs.renameSync(path.join(HERE, `${f}.new`), path.join(HERE, f));
   if (next) {
     fs.mkdirSync(cfg.state, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(connFile(), JSON.stringify({ from: cfg.url, url: next.url, pin: next.pin }), { mode: 0o600 });
+    fs.writeFileSync(connFile(), JSON.stringify({ from: cfg.url, url: next.url, pin: next.pin, trusted: next.trusted }), { mode: 0o600 });
     conn = next;
   }
   const encrypted = next && next.url.startsWith('https:');
@@ -431,5 +454,8 @@ async function main() {
   await Promise.all([reportLoop(), pollLoop()]);
 }
 
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { stopping = true; log.info('stopping'); process.exit(0); });
-main().catch((e) => { log.error(e.stack || e.message); process.exit(1); });
+// BMHDRIVES_IMPORT_ONLY: loaded by the tests, which call checkMove without starting the agent.
+if (!process.env.BMHDRIVES_IMPORT_ONLY) {
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { stopping = true; log.info('stopping'); process.exit(0); });
+  main().catch((e) => { log.error(e.stack || e.message); process.exit(1); });
+}
