@@ -101,15 +101,8 @@ export function Overview() {
       <JoinRequests />
       <div class="title-row">
         <div>
-          <h1>Drives</h1>
-          {c.total > 0 && (() => {
-            const need = c.unhealthy + c.replace_soon + (c.missing || 0);
-            const tone = c.unhealthy || c.missing ? 'unhealthy' : c.replace_soon ? 'replace_soon' : 'healthy';
-            const all = c.total === 1 ? 'Your drive is healthy' : c.total === 2 ? 'Both drives are healthy' : `All ${c.total} drives are healthy`;
-            const hosts = o.hosts.filter((h) => h.drive_count > 0).length;
-            return <p class={`verdict ${tone}`}><i aria-hidden="true" /><span>{need ? `${need} of ${c.total} drive${c.total === 1 ? '' : 's'} need${need === 1 ? 's' : ''} attention` : `${all}${hosts > 1 ? ` across ${hosts} hosts` : ''}`}</span></p>;
-          })()}
-          {(online < o.hosts.length || o.next_schedule) && <p>{[online < o.hosts.length && `${o.hosts.length - online} host${o.hosts.length - online === 1 ? '' : 's'} not reporting`, o.next_schedule && `Next self-test ${dateTime(o.next_schedule.next_run)}`].filter(Boolean).join(' · ')}</p>}
+          <h1>Status</h1>
+          {online < o.hosts.length && <p class="verdict unhealthy"><i aria-hidden="true" />{o.hosts.length - online} host{o.hosts.length - online === 1 ? '' : 's'} not reporting</p>}
         </div>
         {can('operator') && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
       </div>
