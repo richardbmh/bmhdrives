@@ -543,6 +543,8 @@ test('join requests: one address can have 5 waiting, so a setup token can’t fl
 test('backups without a password hold no password hashes, sessions or channel secrets, and you can still sign in after restoring one', async () => {
   const ch = await call('/api/channels', { method: 'POST', token: admin, body: { kind: 'telegram', name: 'TG', config: { bot_token: '123456:telegram-secret-token-abc', chat_id: '42' } } });
   assert.equal(ch.status, 200, JSON.stringify(ch.data));
+  const wh = await call('/api/channels', { method: 'POST', token: admin, body: { kind: 'webhook', name: 'WH', config: { url: 'https://hooks.example.com/services/webhook-url-token-xyz', secret: 'webhook-signing-secret' } } });
+  assert.equal(wh.status, 200, JSON.stringify(wh.data));
   const { DatabaseSync } = await import('node:sqlite');
   const live = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
   const hash = live.prepare("SELECT pw_hash FROM users WHERE username = 'admin'").get().pw_hash;
@@ -554,6 +556,8 @@ test('backups without a password hold no password hashes, sessions or channel se
   const sqlite = all.subarray(4 + all.readUInt32BE(0));
   assert.ok(!sqlite.includes(Buffer.from(hash)), 'no password hash');
   assert.ok(!sqlite.includes(Buffer.from('telegram-secret-token-abc')), 'no channel secret');
+  assert.ok(!sqlite.includes(Buffer.from('webhook-url-token-xyz')), 'no webhook address, which can hold a token');
+  assert.ok(!sqlite.includes(Buffer.from('webhook-signing-secret')), 'no webhook secret');
   const r = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream' }, body: buf });
   assert.equal(r.status, 200, await r.text());
   assert.equal((await call('/api/me', { token: admin })).status, 401, 'sessions weren’t in the backup');

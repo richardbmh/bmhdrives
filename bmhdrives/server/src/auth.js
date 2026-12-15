@@ -143,20 +143,40 @@ export function overLimit(key, max, windowMs, now = Date.now()) {
   return w.n > max;
 }
 
+// Addresses an account signed in from: the ones this server remembers since it started (90 days),
+// or one of the account's sessions.
+const KNOWN_MS = 90 * 86400000;
+const signedInFrom = new Map(); // `${user id}|${ip}` -> time
+async function knownAddress(user, ip) {
+  if (!ip || ip === '?') return false;
+  const t = signedInFrom.get(`${user.id}|${ip}`);
+  if (t && Date.now() - t < KNOWN_MS) return true;
+  return Boolean(await db.get('SELECT 1 AS y FROM sessions WHERE user_id = ? AND ip = ? LIMIT 1', [user.id, ip]));
+}
+
 export async function login(username, password, req) {
   const now = Date.now();
   const ip = clientIp(req) || '?';
   const uname = String(username || '').trim().toLowerCase().slice(0, 64);
   const keyUser = `u|${ip}|${uname}`; const keyIp = `ip|${ip}`; const keyAccount = `acct|${uname}`;
-  if (throttled(keyUser, 5, now) || throttled(keyIp, 20, now) || throttled(keyAccount, 30, now)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  if (throttled(keyUser, 5, now) || throttled(keyIp, 20, now)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
   const user = await db.get('SELECT * FROM users WHERE username = ?', [uname]);
   const ok = await passwordMatches(user, password);
+  // The per-account pause slows guesses spread over many addresses, but anyone can trigger it, so it
+  // doesn't lock the owner out: the right password from an address this account signed in from before
+  // still gets in. From any other address the answer is the same 429 either way, so it reveals nothing.
+  if (throttled(keyAccount, 30, now) && !(user && !user.disabled && ok && (await knownAddress(user, ip)))) {
+    if (!ok) { fail(keyUser, 5, now); fail(keyIp, 20, now); }
+    throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  }
   if (!user || user.disabled || !ok) {
     fail(keyUser, 5, now); fail(keyIp, 20, now); fail(keyAccount, 30, now);
     await audit({ req, user: null, username: String(username || '').slice(0, 64), action: 'auth.login_failed', summary: user?.disabled ? 'Account disabled' : 'Wrong username or password' });
     throw new HttpError(401, 'The username or password is incorrect.');
   }
   failures.delete(keyUser);
+  signedInFrom.set(`${user.id}|${ip}`, now);
+  if (signedInFrom.size > 10000) for (const [k, t] of signedInFrom) if (now - t > KNOWN_MS) signedInFrom.delete(k);
   const token = await startSession(user, req);
   await audit({ req, user, action: 'auth.login', summary: 'Signed in' });
   return { token, user };

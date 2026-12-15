@@ -33,7 +33,8 @@ const tmpFile = (tag) => path.join(config.dataDir, `.${tag}-${crypto.randomBytes
 // Without a password, no credential leaves the server: saved tokens are dropped from the copy (the
 // integration key and setup token are made again after a restore; the Home Assistant token is entered again),
 // and so are password hashes, sessions and the secrets of notification channels (mail password, Telegram
-// bot token, Discord webhook, webhook secret), which are entered again after a restore.
+// bot token, Discord webhook, and a webhook's address and secret, since the address can hold a token),
+// which are entered again after a restore.
 async function snapshot({ secrets }) {
   const tmp = tmpFile('snapshot');
   try {
@@ -49,6 +50,7 @@ async function snapshot({ secrets }) {
           UPDATE users SET pw_hash = NULL, pw_salt = NULL;
           DELETE FROM sessions;
           UPDATE channels SET config = json_remove(config, '$.password', '$.bot_token', '$.webhook_url', '$.secret') WHERE json_valid(config);
+          UPDATE channels SET config = json_remove(config, '$.url') WHERE kind = 'webhook' AND json_valid(config);
           VACUUM;`);
       } finally { c.close(); }
     }

@@ -31,7 +31,10 @@ die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 [ "$(uname -s)" = Darwin ] || die "This installer is for macOS. On Linux, use install.sh."
 [ "$(id -u)" != 0 ] || die "Run this as your normal user, not with sudo: it asks for your password when needed (Homebrew doesn't run as root)."
 
-if [ -z "$KEY" ] && [ -z "$ENROLL" ] && sudo test -f "$ENV_FILE"; then
+# Whether $DIR is root's alone (made by this installer): a folder another account made, or a link to
+# elsewhere, is removed further down, and its settings are never used.
+root_owned() { sudo test -e "$1" && ! sudo test -L "$1" && [ "$(sudo stat -f %u "$1")" = 0 ]; }
+if [ -z "$KEY" ] && [ -z "$ENROLL" ] && root_owned "$DIR" && root_owned "$ENV_FILE"; then
   # Keep the existing settings on an update.
   old=$(sudo cat "$ENV_FILE")
   [ -n "$URL" ] || URL=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_URL=//p')

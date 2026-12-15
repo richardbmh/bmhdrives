@@ -685,7 +685,7 @@ The server makes no other connections: it doesn't check for updates or send usag
 - Creating the first account needs the setup code from the server log, also on the server itself, unless `ADMIN_PASSWORD` is set. The Home Assistant app creates it only from Home Assistant's panel, never from its open port.
 - Passwords and sessions travel only over HTTPS from other machines (see [Encryption](#encryption)).
 - Passwords are hashed with scrypt.
-- Failed sign-ins are throttled per address and per account.
+- Failed sign-ins are throttled per address and per account. The right password from an address the account signed in from before still gets in during the account pause.
 
 **Codes, tokens and keys**
 
@@ -713,7 +713,7 @@ All of them are stored as hashes and can be revoked.
 
 **Backups**
 - Saved backups are readable only by the server's user (mode 600).
-- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, webhook secret). After restoring one, accounts that also exist on the server keep their current password, and so does the administrator restoring it; enter the channel secrets again under Alerts. Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
+- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password, and so does the administrator restoring it; enter the channel secrets again under Alerts. Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
 
 ## Settings reference
 

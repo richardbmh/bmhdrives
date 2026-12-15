@@ -72,6 +72,25 @@ test('sign-in: guesses at one account from many addresses are slowed too', () =>
   assert.equal(out[30], 429, 'the 31st guess is refused, though it comes from a new address');
 });
 
+test('sign-in: the account pause doesn’t lock the owner out at an address they used before', () => {
+  const out = withDb(`
+    await a.createUser({ username: 'target', role: 'admin', password: 'right-password-1' });
+    const req = (ip) => ({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': ip } });
+    const tryAs = async (pw, ip) => { try { await a.login('target', pw, req(ip)); return 200; } catch (e) { return e.status; } };
+    const codes = [];
+    codes.push(await tryAs('right-password-1', '10.9.9.9')); // the owner, before the guessing
+    const { db } = await import(${JSON.stringify(path.join(root, 'bmhdrives/server/src/db.js'))});
+    const u = await db.get("SELECT * FROM users WHERE username = 'target'");
+    await a.startSession(u, req('10.8.8.8')); // a session from another address (as after a restart)
+    for (let i = 0; i < 30; i++) await tryAs('wrong-' + i, '10.2.' + Math.floor(i / 4) + '.' + i);
+    codes.push(await tryAs('right-password-1', '10.7.7.7')); // right password, new address: still paused
+    codes.push(await tryAs('wrong-again', '10.9.9.9'));      // wrong password, known address: paused
+    codes.push(await tryAs('right-password-1', '10.9.9.9')); // the owner gets in
+    codes.push(await tryAs('right-password-1', '10.8.8.8')); // and from an address with a session
+    console.log(JSON.stringify(codes));`, { TRUST_PROXY: '1' });
+  assert.deepEqual(out, [200, 429, 429, 200, 200]);
+});
+
 test('Home Assistant panel: only a Home Assistant administrator becomes the first administrator', () => {
   const out = withDb(`
     a.setHaAdminCheck(async (id) => id === 'ha-owner');
