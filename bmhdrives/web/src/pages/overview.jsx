@@ -1,5 +1,5 @@
 // Every drive on every host, at a glance: counts, what needs attention, then the full list.
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import { Chassis } from '../bays.jsx';
@@ -37,16 +37,110 @@ export function Warranty({ d }) {
   return <span class={left <= warn ? 'pill warning' : ''}>{left <= warn ? `${left} days left` : `Until ${dateStr(d.warranty_until)}`}</span>;
 }
 
+// Columns that sort: each has its own natural first order (worst health, hottest, oldest, largest
+// first; names A to Z). A third press goes back to the server's order. Drives with no figure go last.
+const RANK = (d) => (d.missing ? 0 : d.grade === 'unhealthy' ? 1 : d.grade === 'replace_soon' ? 2 : d.test_running ? 3 : d.grade === 'healthy' ? 4 : 5);
+const SORTS = {
+  drive: { label: 'Drive', key: (d) => String(d.label || d.model || '').toLowerCase(), dir: 1 },
+  host: { label: 'Host', key: (d) => String(d.host_name || '').toLowerCase(), dir: 1 },
+  health: { label: 'Health', key: RANK, dir: 1 },
+  temp: { label: 'Temperature', key: (d) => d.temp, dir: -1, right: true },
+  hours: { label: 'Power-On Time', key: (d) => d.power_on_hours, dir: -1, right: true },
+  size: { label: 'Size', key: (d) => d.capacity, dir: -1, right: true },
+};
+const SORT_KEY = 'bmhdrives.driveSort';
+const readSort = () => { try { const v = JSON.parse(localStorage.getItem(SORT_KEY)); return v && SORTS[v.by] ? v : null; } catch { return null; } };
+
+function sortDrives(drives, sort) {
+  if (!sort) return drives;
+  const { key } = SORTS[sort.by];
+  return [...drives].sort((a, b) => {
+    const x = key(a); const y = key(b);
+    if (x == null || y == null) return (x == null) - (y == null);
+    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+  });
+}
+
+function SortHead({ by, sort, onSort, class: cls = '' }) {
+  const c = SORTS[by];
+  const on = sort?.by === by;
+  // The arrow points down for largest, latest or Z first; it shows faintly on hover where unsorted.
+  const down = (on ? sort.dir : c.dir) < 0;
+  return (
+    <th class={`${c.right ? 'right' : ''} ${cls}`} aria-sort={on ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
+      <button type="button" class={`sort ${on ? 'on' : ''} ${down ? 'down' : 'up'}`} onClick={() => onSort(by)} title={`Sort by ${c.label}`}>
+        {c.label}<Icon name="down" size={13} />
+      </button>
+    </th>
+  );
+}
+
 export function DriveTable({ drives, showHost = true }) {
   const { unit } = useApp();
   const go = (d) => { location.hash = `#/d/${d.id}`; };
+  const [sort, setSort] = useState(readSort);
+  const body = useRef();
+  const first = useRef(null);
+  // Rows glide to their new places when the order changes (record where they were, then animate
+  // each one from there to where it lands).
+  const onSort = (by) => {
+    if (body.current && !reducedMotion()) first.current = new Map([...body.current.children].map((tr) => [tr.dataset.id, tr.getBoundingClientRect().top]));
+    const c = SORTS[by];
+    const next = sort?.by !== by ? { by, dir: c.dir } : sort.dir === c.dir ? { by, dir: -c.dir } : null;
+    setSort(next);
+    try { next ? localStorage.setItem(SORT_KEY, JSON.stringify(next)) : localStorage.removeItem(SORT_KEY); } catch { /* private mode */ }
+  };
+  useLayoutEffect(() => {
+    const f = first.current;
+    first.current = null;
+    if (!f || !body.current) return;
+    for (const tr of body.current.children) {
+      const before = f.get(tr.dataset.id);
+      const dy = before == null ? 0 : before - tr.getBoundingClientRect().top;
+      if (!dy) continue;
+      tr.style.animation = 'none';
+      tr.style.transition = 'none';
+      tr.style.transform = `translateY(${dy}px)`;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        tr.style.transition = 'transform .42s var(--spring)';
+        tr.style.transform = '';
+        tr.addEventListener('transitionend', () => { tr.style.transition = ''; }, { once: true });
+      }));
+    }
+  }, [sort]);
+  // A drive whose health changes while the page is open lights up for a moment.
+  const seen = useRef(null);
+  const timer = useRef();
+  const [flash, setFlash] = useState(null);
+  const sig = (d) => `${d.missing ? 1 : 0}|${d.grade}|${d.test_running ? 1 : 0}`;
+  useEffect(() => {
+    const now = new Map(drives.map((d) => [d.id, sig(d)]));
+    const was = seen.current;
+    seen.current = new Map([...(was || []), ...now]);
+    if (!was) return;
+    const changed = drives.filter((d) => was.has(d.id) && was.get(d.id) !== now.get(d.id)).map((d) => d.id);
+    if (!changed.length) return;
+    setFlash(new Set(changed));
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setFlash(null), 2000);
+  }, [drives]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const rows = sortDrives(drives, sort);
   return (
     <div class="table-wrap">
       <table class="rows">
-        <thead><tr><th>Drive</th>{showHost && <th>Host</th>}<th>Health</th><th class="right">Temperature</th><th class="right">Power-On Time</th><th class="right">Size</th><th class="hide-sm">Last Self-Test</th>{!showHost && <th class="hide-sm">Warranty</th>}</tr></thead>
-        <tbody>
-          {drives.map((d) => (
-            <tr class="link" key={d.id} tabIndex={0} onClick={() => go(d)} onKeyDown={(e) => e.key === 'Enter' && go(d)}>
+        <thead><tr>
+          <SortHead by="drive" sort={sort} onSort={onSort} />
+          {showHost && <SortHead by="host" sort={sort} onSort={onSort} />}
+          <SortHead by="health" sort={sort} onSort={onSort} />
+          <SortHead by="temp" sort={sort} onSort={onSort} />
+          <SortHead by="hours" sort={sort} onSort={onSort} />
+          <SortHead by="size" sort={sort} onSort={onSort} />
+          <th class="hide-sm">Last Self-Test</th>{!showHost && <th class="hide-sm">Warranty</th>}
+        </tr></thead>
+        <tbody ref={body}>
+          {rows.map((d) => (
+            <tr class={`link ${flash?.has(d.id) ? 'changed' : ''}`} key={d.id} data-id={d.id} tabIndex={0} onClick={() => go(d)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(d); } }}>
               <td><DriveCell d={d} /></td>
               {showHost && <td class="muted">{d.host_name}</td>}
               <td><GradePill d={d} /></td>

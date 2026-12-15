@@ -54,6 +54,9 @@ Web app:
 - **The counts at the top of the Drives page can be pressed.** Drives shows the whole list, and Replace Soon or Unhealthy shows the drives that need attention; the page scrolls down to the list. The numbers count up when the page opens and when they change.
 - **Press `/` to jump to the drive search.** The search box has an icon and a clear button, and Escape clears it.
 - Smoother movement throughout: dialogs ease out when closed as well as in, notes at the bottom of the screen slide in and can be tapped away, a line slides under the current page in the header, the phone menu drops in, light and dark cross-fade, and usage bars fill in. All of it is turned off when the system asks for reduced motion.
+- **Drive lists can be sorted** by drive, host, health, temperature, power-on time or size: press a column heading, again to reverse, a third time for the usual order. Rows glide to their new places, and the choice is remembered on this device.
+- A drive whose health changes while the page is open lights up for a moment. Rows open with Space as well as Enter, and show clearly when they have keyboard focus.
+- Switches spring across, and a copied command shows its check mark with a small pop.
 - Fixed: the usage bars for pools, arrays and volumes on a host's page didn't show.
 - About 100 style rules left over from an earlier app were removed, with no visible change.
 

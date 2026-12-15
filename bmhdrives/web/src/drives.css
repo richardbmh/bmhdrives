@@ -294,6 +294,31 @@ table.rows tr td { transition: background-color .12s; }
 .bar { height: 6px; border-radius: 999px; background: var(--raised); overflow: hidden; }
 .bar > i { display: block; height: 100%; border-radius: inherit; background: var(--c, var(--accent)); transition: width .5s var(--spring); animation: bar-fill .8s var(--spring) both; }
 @keyframes bar-fill { from { width: 0; } }
+/* Sortable table headings: the arrow turns to show the order and fades in on hover when unsorted. */
+table.rows th button.sort { all: unset; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: inherit; font: inherit; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; transition: color .15s, background-color .15s; }
+table.rows th.right button.sort { flex-direction: row-reverse; }
+table.rows th button.sort:hover, table.rows th button.sort.on { color: var(--text); }
+table.rows th button.sort:hover { background: var(--raised); }
+table.rows th button.sort:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+table.rows th button.sort .icon { opacity: 0; transition: opacity .15s, transform .28s var(--spring); }
+table.rows th button.sort:hover .icon { opacity: .5; }
+table.rows th button.sort.on .icon { opacity: 1; }
+table.rows th button.sort.up .icon { transform: rotate(180deg); }
+/* Rows: a soft highlight when a drive's health changes while you watch, and a visible keyboard focus. */
+table.rows tr.changed td { animation: row-flash 2s var(--ease); }
+@keyframes row-flash { 0%, 25% { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+table.rows tr.link:focus-visible { outline: none; }
+table.rows tr.link:focus-visible td { background: var(--raised); box-shadow: inset 0 2px 0 var(--text), inset 0 -2px 0 var(--text); }
+table.rows tr.link:focus-visible td:first-child { box-shadow: inset 2px 2px 0 var(--text), inset 0 -2px 0 var(--text); }
+table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 var(--text), inset 0 -2px 0 var(--text); }
+/* Switches spring across, and the knob stretches while pressed. */
+.toggle::after { transition: transform .3s var(--spring), width .15s var(--ease), background-color .15s; }
+.toggle:active::after { width: 22px; }
+.toggle[aria-checked='true']:active::after { transform: translateX(12px); }
+/* Buttons ease every change, and a fresh icon (Copied, say) pops in. */
+.btn { transition: background-color .15s, border-color .15s, color .15s, opacity .15s, transform .1s; }
+.btn .icon.pop { animation: icon-pop .32s var(--spring); }
+@keyframes icon-pop { from { transform: scale(.4); opacity: 0; } }
 /* Switching light and dark cross-fades the whole page. */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; }
 @media (prefers-reduced-motion: reduce) {

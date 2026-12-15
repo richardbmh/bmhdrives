@@ -460,7 +460,7 @@ export function Copy({ text, label = 'Copy' }) {
     try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1600); }
     catch { toast('Couldn’t copy. Select the text and copy it yourself.', 'negative'); }
   };
-  return <button type="button" class="btn small" onClick={copy}><Icon name={done ? 'check' : 'copy'} size={15} />{done ? 'Copied' : label}</button>;
+  return <button type="button" class="btn small" onClick={copy}><Icon key={done ? 'done' : 'idle'} name={done ? 'check' : 'copy'} size={15} class={done ? 'pop' : ''} />{done ? 'Copied' : label}</button>;
 }
 
 export function CodeBlock({ code }) {
