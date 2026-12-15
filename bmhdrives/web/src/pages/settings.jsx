@@ -2,12 +2,12 @@
 import { useState } from 'preact/hooks';
 import { api, download } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime } from '../ui.jsx';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton } from '../ui.jsx';
 
 export function Settings() {
   const { reloadMeta } = useApp();
   const q = useLoad(() => api('api/settings'), []);
-  if (!q.data) return null;
+  if (!q.data) return <Skeleton tiles={0} rows={5} />;
   return (
     <>
       <div class="title-row"><div><h1>Settings</h1><p>BmhDrives {q.data.version}</p></div></div>

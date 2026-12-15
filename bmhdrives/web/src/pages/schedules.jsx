@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, withWakeCheck, dateTime, ago } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, withWakeCheck, dateTime, ago, Skeleton } from '../ui.jsx';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -31,7 +31,7 @@ export function Schedules() {
   const q = useLoad(() => Promise.all([api('api/schedules'), api('api/hosts'), api('api/drives')]), [], { live: ['schedules', 'tests'] });
   const [edit, setEdit] = useState(null);
   const [running, setRunning] = useState(null);
-  if (!q.data) return null;
+  if (!q.data) return <Skeleton tiles={0} rows={4} />;
   const [{ schedules }, { hosts }, { drives }] = q.data;
   const toggle = async (s) => {
     try { await api(`api/schedules/${s.id}`, { method: 'PUT', body: { enabled: !s.enabled } }); q.reload(); } catch (e) { toast(e.message, 'negative'); }

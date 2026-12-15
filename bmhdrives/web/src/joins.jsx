@@ -3,14 +3,8 @@ import { useState } from 'preact/hooks';
 import { api } from './api.js';
 import { Icon } from './icons.jsx';
 import { HostLogo } from './brands.jsx';
-import { useApp, useLoad, PLATFORM, ago, toast, confirmAsk } from './ui.jsx';
+import { useApp, useLoad, osLine, ago, toast, confirmAsk } from './ui.jsx';
 
-// "macOS 15.1" rather than "macOS · macOS 15.1".
-const osLine = (r) => {
-  const p = PLATFORM[r.platform] || r.platform || '';
-  if (!r.os) return p || null;
-  return r.os.toLowerCase().startsWith(p.toLowerCase().split(' ')[0]) ? r.os : [p, r.os].filter(Boolean).join(' · ');
-};
 const drives = (n) => (n == null ? null : `${n} drive${n === 1 ? '' : 's'}`);
 
 // Waiting requests, as cards with Approve and Decline. With declined, also the machines that were

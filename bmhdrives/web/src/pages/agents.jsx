@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { Brand, HostLogo } from '../brands.jsx';
 import { JoinRequests } from '../joins.jsx';
-import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateStr, Section, PLATFORM, SwitchRow, Empty, ago, bytes, age } from '../ui.jsx';
+import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateStr, Section, PLATFORM, osLine, SwitchRow, Empty, ago, bytes, age } from '../ui.jsx';
 
 export const SYSTEMS = [
   { id: 'linux', label: 'Linux', sub: 'Debian, Ubuntu, Fedora, Arch', brand: 'linux' },
@@ -243,7 +243,7 @@ export function AgentList() {
       <div class="title-row">
         <div>
           <h1>Agents</h1>
-          {d && <p>{hosts.length ? `${connected} of ${hosts.length} connected · ${encrypted} encrypted · Latest agent ${latest}` : 'Machines that run the BmhDrives agent and report their drives here.'}</p>}
+          {d && <p>{hosts.length ? `The machines that report their drives here. Latest version ${latest}.` : 'Machines that run the BmhDrives agent and report their drives here.'}</p>}
         </div>
         {can('admin') && <div class="actions">
           {updatable.length > 0 && <button class="btn" onClick={updateAll}><Icon name="download" size={16} />Update All ({updatable.length})</button>}
@@ -270,8 +270,8 @@ export function AgentList() {
               <tbody>
                 {states.map(([h, s]) => (
                   <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
-                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}</span><span class="sub">{[h.os || PLATFORM[h.platform], h.system?.docker ? 'in Docker' : null].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
-                    <td><AgentStatus s={s} /><span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span></td>
+                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}</span><span class="sub">{[osLine(h), h.system?.docker ? 'in Docker' : null].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                    <td><AgentStatus s={s} />{s.status !== 'ok' && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
                     <td><Encryption s={s} /></td>
                     <td><span class={`num ${s.outdated ? 'warn-text' : ''}`}>{s.version ? `v${s.version}` : '—'}</span></td>
                     <td class="right num hide-sm">{h.drive_count}</td>

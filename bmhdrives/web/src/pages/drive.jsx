@@ -5,8 +5,7 @@ import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import {
   useApp, useLoad, GradePill, GRADE, Pill, Seg, Field, Text, Num, Modal, toast, confirmAsk, withWakeCheck, bytes, age, temp, fmt, ago, dateTime, dateStr,
-  TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator,
-} from '../ui.jsx';
+  TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator, Skeleton } from '../ui.jsx';
 import { LineChart, SERIES } from '../charts.jsx';
 import { EventRow } from './overview.jsx';
 import { bayOf } from '../bays.jsx';
@@ -18,7 +17,7 @@ export function Drive({ id, tab }) {
   const q = useLoad(() => api(`api/drives/${id}`), [id], { every: 30000, live: ['drives', 'tests'] });
   const tabsRef = useIndicator(`${tab}|${q.data ? 1 : 0}`);
   if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Drive</strong><span>{q.error}</span><a class="btn" href="#/">Back To Drives</a></div>;
-  if (!q.data) return null;
+  if (!q.data) return <Skeleton tiles={4} rows={3} />;
   const { drive: d, host, detail } = q.data;
   const tone = d.missing ? 'missing' : d.grade || '';
   return (

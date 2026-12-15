@@ -407,6 +407,17 @@ export function age(hours) {
 export const temp = (c, unit = 'C') => (c == null ? '—' : unit === 'F' ? `${fmt(c * 9 / 5 + 32)}°F` : `${fmt(c)}°C`);
 export const TYPE_LABEL = { hdd: 'Hard Drive', ssd: 'SSD', nvme: 'NVMe SSD' };
 export const PLATFORM = { linux: 'Linux', proxmox: 'Proxmox', truenas: 'TrueNAS', unraid: 'Unraid', windows: 'Windows', macos: 'macOS', homeassistant: 'Home Assistant', darwin: 'macOS', win32: 'Windows' };
+// "Ubuntu 24.04 LTS", "TrueNAS SCALE 24.10", "Proxmox · Debian 12": the platform only when the OS
+// name doesn't already say it (and plain Linux never, since the OS name is more precise).
+export function osLine(h) {
+  const p = PLATFORM[h.platform] || h.platform || '';
+  const os = String(h.os || '').replace(/ GNU\/Linux/, '').trim();
+  if (!os) return p || null;
+  if (!p || h.platform === 'linux' || os.toLowerCase().startsWith(p.toLowerCase().split(' ')[0])) return os;
+  return `${p} · ${os}`;
+}
+// "Intel Core i3-N305" rather than "Intel(R) Core(TM) i3-N305 CPU @ 1.80GHz".
+export const cpuName = (c) => (c ? String(c).replace(/\((R|TM)\)/gi, '').replace(/\bCPU\b/g, '').replace(/@.*$/, '').replace(/\s+/g, ' ').trim() : null);
 export const daysUntil = (date) => (date ? Math.ceil((new Date(`${date}T12:00:00`) - Date.now()) / 86400000) : null);
 
 export function Copy({ text, label = 'Copy' }) {
@@ -420,4 +431,19 @@ export function Copy({ text, label = 'Copy' }) {
 
 export function CodeBlock({ code }) {
   return <div class="code"><pre>{code}</pre><Copy text={code} /></div>;
+}
+
+// The outline of a page while its data loads: a title, a row of tiles and a table, so the
+// layout doesn't jump when the data arrives. Shown only after 150 ms, so a fast load never flashes it.
+export function Skeleton({ tiles = 4, rows = 6, title = true }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setShown(true), 150); return () => clearTimeout(t); }, []);
+  if (!shown) return null;
+  return (
+    <div class="skeleton" aria-busy="true" aria-label="Loading">
+      {title && <div class="sk-head"><i style={{ width: 180, height: 26 }} /><i style={{ width: 280, height: 14 }} /></div>}
+      {tiles > 0 && <div class="sk-tiles">{Array.from({ length: tiles }, (_, i) => <i key={i} />)}</div>}
+      {rows > 0 && <div class="sk-table">{Array.from({ length: rows }, (_, i) => <div class="sk-row" key={i}><i class="sk-ico" /><span><i style={{ width: `${40 + ((i * 17) % 30)}%` }} /><i style={{ width: '24%' }} /></span><i class="sk-cell" /><i class="sk-cell" /></div>)}</div>}
+    </div>
+  );
 }

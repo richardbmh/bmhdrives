@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { HostLogo } from '../brands.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, Copy, age } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, osLine, cpuName, Copy, age, Skeleton } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel } from './agents.jsx';
@@ -15,7 +15,7 @@ function HostStatus({ h }) {
   if (!h.last_seen) return <Pill tone="warning" icon="clock">Waiting For Agent</Pill>;
   if (h.offline) return <Pill tone="negative" icon="alert">Not Reporting</Pill>;
   if (h.error) return <Pill tone="warning" icon="alert">Read Error</Pill>;
-  return <Pill tone="positive" icon="check">Reporting</Pill>;
+  return <Pill tone="positive" icon="check">Connected</Pill>;
 }
 
 export function Hosts() {
@@ -26,7 +26,7 @@ export function Hosts() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Hosts</h1><p>This server reads its own drives. Other hosts report through the agent.</p></div>
+        <div><h1>Hosts</h1><p>Every machine whose drives BmhDrives watches.</p></div>
         {can('admin') && <div class="actions"><a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a></div>}
       </div>
       <div class="panel">
@@ -37,7 +37,7 @@ export function Hosts() {
               <tbody>
                 {hosts.map((h) => (
                   <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
-                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> (This Server)</span> : ''}</span><span class="sub">{[PLATFORM[h.platform] || h.platform, h.os, h.hostname !== h.name && h.hostname].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> (This Server)</span> : ''}</span><span class="sub">{[osLine(h), h.hostname !== h.name && h.hostname].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
                     <td><HostStatus h={h} /></td>
                     <td class="right num">{h.drive_count}</td>
                     <td>{h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : h.drive_count ? <Pill tone="positive" icon="check">All Healthy</Pill> : <span class="faint">—</span>}</td>
@@ -59,7 +59,7 @@ export function Host({ id }) {
   const { can } = useApp();
   const q = useLoad(() => api(`api/hosts/${id}`), [id], { every: 30000, live: ['drives'] });
   if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Host</strong><span>{q.error}</span><a class="btn" href="#/hosts">Back To Hosts</a></div>;
-  if (!q.data) return null;
+  if (!q.data) return <Skeleton tiles={4} rows={5} />;
   const { host: h, drives } = q.data;
   const sys = h.system || {};
   const st = h.storage || {};
@@ -71,7 +71,7 @@ export function Host({ id }) {
       <div class="title-row">
         <div class="hero">
           <HostLogo h={h} hero />
-          <div><h1>{h.name} <HostStatus h={h} /></h1><p>{[PLATFORM[h.platform] || h.platform, h.os, sys.cpu, sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
+          <div><h1>{h.name} <HostStatus h={h} /></h1><p>{[osLine(h), cpuName(sys.cpu), sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
         </div>
         {can('operator') && !h.disabled && <div class="actions"><button class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</button></div>}
       </div>

@@ -5,15 +5,15 @@ import { Icon, driveIcon } from '../icons.jsx';
 import { Chassis } from '../bays.jsx';
 import { JoinRequests } from '../joins.jsx';
 import { HostLogo } from '../brands.jsx';
-import { agentState, AgentStatus } from './agents.jsx';
-import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, PLATFORM } from '../ui.jsx';
+import { agentState, AgentStatus, Encryption } from './agents.jsx';
+import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Skeleton } from '../ui.jsx';
 
 export function DriveCell({ d }) {
   const tone = d.missing ? 'missing' : d.grade || '';
   return (
     <span class="drive-cell">
       <span class={`drive-ico ${tone}`}><Icon name={driveIcon(d.type)} size={18} /></span>
-      <span><span class="main">{d.label || d.model || 'Unknown Drive'}</span><span class="sub">{[d.label ? d.model : null, d.device, d.serial].filter(Boolean).join(' · ')}</span></span>
+      <span><span class="main">{d.label || d.model || 'Unknown Drive'}</span><span class="sub">{[d.label ? d.model : null, d.device].filter(Boolean).join(' · ')}</span></span>
     </span>
   );
 }
@@ -41,7 +41,7 @@ export function DriveTable({ drives, showHost = true }) {
   return (
     <div class="table-wrap">
       <table class="rows">
-        <thead><tr><th>Drive</th>{showHost && <th>Host</th>}<th>Health</th><th class="right">Temperature</th><th class="right">Power-On Time</th><th class="right">Size</th><th class="hide-sm">Last Self-Test</th><th class="hide-sm">Warranty</th></tr></thead>
+        <thead><tr><th>Drive</th>{showHost && <th>Host</th>}<th>Health</th><th class="right">Temperature</th><th class="right">Power-On Time</th><th class="right">Size</th><th class="hide-sm">Last Self-Test</th>{!showHost && <th class="hide-sm">Warranty</th>}</tr></thead>
         <tbody>
           {drives.map((d) => (
             <tr class="link" key={d.id} tabIndex={0} onClick={() => go(d)} onKeyDown={(e) => e.key === 'Enter' && go(d)}>
@@ -52,7 +52,7 @@ export function DriveTable({ drives, showHost = true }) {
               <td class="right num">{age(d.power_on_hours)}</td>
               <td class="right num">{bytes(d.capacity, 1)}</td>
               <td class="hide-sm"><LastTest t={d.last_test} supported={d.tests_supported} /></td>
-              <td class="hide-sm"><Warranty d={d} /></td>
+              {!showHost && <td class="hide-sm"><Warranty d={d} /></td>}
             </tr>
           ))}
         </tbody>
@@ -77,7 +77,7 @@ export function Overview() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const o = q.data;
-  if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : null;
+  if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : <Skeleton tiles={5} rows={8} />;
   const c = o.counts;
   const online = o.hosts.filter((h) => !h.offline && h.last_seen).length;
   const trending = (d) => d.trends?.find((t) => t.level === 'warning');
@@ -106,7 +106,7 @@ export function Overview() {
             const tone = c.unhealthy || c.missing ? 'unhealthy' : c.replace_soon ? 'replace_soon' : 'healthy';
             return <p class={`verdict ${tone}`}><i aria-hidden="true" />{need ? `${need} of ${c.total} drive${c.total === 1 ? '' : 's'} need${need === 1 ? 's' : ''} attention` : `All ${c.total} drive${c.total === 1 ? ' is' : 's are'} healthy`}</p>;
           })()}
-          <p>{o.hosts.length} host{o.hosts.length === 1 ? '' : 's'}, {online} reporting{o.next_schedule ? ` · Next scheduled test ${dateTime(o.next_schedule.next_run)}` : ''}</p>
+          <p>{[online < o.hosts.length ? `${o.hosts.length - online} of ${o.hosts.length} hosts not reporting` : `${o.hosts.length} host${o.hosts.length === 1 ? '' : 's'}`, o.next_schedule && `next self-test ${dateTime(o.next_schedule.next_run)}`].filter(Boolean).join(' · ')}</p>
         </div>
         {can('operator') && <div class="actions"><button class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</button></div>}
       </div>
@@ -179,29 +179,34 @@ export function Overview() {
   );
 }
 
-// The machines reporting drives: whether each is connected, its agent's version, and its drives.
+// The machines reporting drives: how many drives each has, whether its connection is encrypted,
+// its agent's version and whether it's connected. Details and updates are on the Agents page.
 function Agents({ hosts, latest }) {
-  const { can } = useApp();
   if (!hosts.length) return null;
+  const go = (h) => { location.hash = `#/h/${h.id}`; };
   return (
     <>
       <div class="section-row"><h2>Agents</h2><a class="btn small" href="#/agents">See All</a></div>
-      <div class="panel agent-rows">
-        {hosts.map((h) => {
-          const s = agentState(h, latest);
-          return (
-            <a class="agent-row" key={h.id} href={`#/h/${h.id}`}>
-              <HostLogo h={h} />
-              <span class="grow">
-                <strong>{h.name}</strong>
-                <span class="muted">{[PLATFORM[h.platform] || h.platform, `${h.drive_count ?? 0} drive${h.drive_count === 1 ? '' : 's'}`, h.last_seen ? `last contact ${ago(h.last_seen)}` : 'never reported'].filter(Boolean).join(' · ')}</span>
-              </span>
-              <span class="agent-ver">{s.version ? `v${s.version}` : '—'}{s.outdated && can('admin') ? <span class="pill warning">v{latest} available</span> : null}</span>
-              <AgentStatus s={s} />
-              <Icon name="chevron" size={16} />
-            </a>
-          );
-        })}
+      <div class="panel">
+        <div class="table-wrap">
+          <table class="rows">
+            <thead><tr><th>Host</th><th class="right">Drives</th><th>Connection</th><th class="hide-sm">Agent</th><th>Status</th></tr></thead>
+            <tbody>
+              {hosts.map((h) => {
+                const s = agentState(h, latest);
+                return (
+                  <tr class="link" key={h.id} tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
+                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
+                    <td class="right num">{h.drive_count ?? 0}</td>
+                    <td><Encryption s={s} /></td>
+                    <td class="hide-sm"><span class={`num ${s.outdated ? 'warn-text' : ''}`} title={s.outdated ? `v${latest} is available` : undefined}>{s.version ? `v${s.version}` : '—'}</span></td>
+                    <td><AgentStatus s={s} />{s.status !== 'ok' && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </>
   );
