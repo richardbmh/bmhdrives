@@ -19,7 +19,7 @@ In BmhDrives, open **Add Agent**, pick what the host runs (Linux and Proxmox, ma
 | `ingress_sso` | Sign Home Assistant users in to BmhDrives automatically when opened from the sidebar. |
 | `local_drives` | Read this host's own drives. Turn off if only agents should report. |
 | `extra_devices` | Drives the scan can't find, such as drives behind a RAID card. One per entry, as `device:type`: `/dev/sda:megaraid,0`, `/dev/sg1:cciss,0`. |
-| `admin_password` | Optional: the password of a first `admin` user, made at start. Without it, the first administrator is created when someone first opens BmhDrives from Home Assistant's sidebar; the open port can't be used for that. |
+| `admin_password` | Optional: the password of a first `admin` user, made at start. Without it, the first administrator is created when a Home Assistant administrator first opens BmhDrives from Home Assistant's sidebar; the open port can't be used for that. |
 | `log_level` | `debug` shows every reading and command. |
 
 ## How grades work

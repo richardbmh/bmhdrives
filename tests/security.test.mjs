@@ -100,3 +100,39 @@ test('Home Assistant panel: only a Home Assistant administrator becomes the firs
     console.log(JSON.stringify(roles));`, { SUPERVISOR_TOKEN: 'test' });
   assert.deepEqual(out, ['viewer', 'admin', 'viewer'], 'the first one in is not enough; the owner is; later users are viewers');
 });
+
+test('Home Assistant panel: only a Home Assistant administrator may use the first-run setup form', () => {
+  const out = withDb(`
+    a.setHaAdminCheck(async (id) => id === 'ha-owner');
+    const req = (ip, id) => ({ socket: { remoteAddress: ip }, headers: id ? { 'x-remote-user-id': id } : {} });
+    console.log(JSON.stringify([
+      await a.haCanSetUp(req('172.30.32.2', 'ha-kid')),   // any Home Assistant user: no
+      await a.haCanSetUp(req('172.30.32.2', null)),       // no Home Assistant user named: no
+      await a.haCanSetUp(req('192.168.1.20', 'ha-owner')), // not through the panel: no
+      await a.haCanSetUp(req('172.30.32.2', 'ha-owner')),  // a Home Assistant administrator: yes
+    ]));`, { SUPERVISOR_TOKEN: 'test' });
+  assert.deepEqual(out, [false, false, false, true]);
+  const api = fs.readFileSync(path.join(root, 'bmhdrives/server/src/api.js'), 'utf8');
+  assert.match(api, /router\.post\('\/api\/auth\/setup'[\s\S]*?haCanSetUp\(req\)[\s\S]*?createUser/, 'the setup route asks before it creates the administrator');
+});
+
+test('installers: an agent name with a space survives the settings file and an update', () => {
+  for (const [file, prefix] of [['install.sh', 'BMHDRIVES_NAME='], ['install-macos.sh', 'export BMHDRIVES_NAME=']]) {
+    const src = fs.readFileSync(path.join(root, 'bmhdrives/agent', file), 'utf8');
+    const write = src.split('\n').find((l) => l.includes(`printf "${prefix}'%s'`));
+    assert.ok(write, `${file} writes the name quoted`);
+    const readBack = src.split('\n').find((l) => l.includes('NAME=$(') && l.includes(`s/^${prefix}//p`));
+    assert.ok(readBack, `${file} reads the name back`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-env-'));
+    const envFile = path.join(dir, 'agent.env');
+    try {
+      const script = [
+        'NAME="Media Server"', `{ ${write.trim().replace(/ #.*$/, '')}; } > "$1"`,
+        'set -a; . "$1"; set +a; printf "%s|" "$BMHDRIVES_NAME"',
+        file === 'install.sh' ? 'ENV_FILE="$1"' : 'old=$(cat "$1")', 'NAME=', readBack.trim(), 'printf "%s" "$NAME"',
+      ].join('\n');
+      const got = execFileSync('sh', ['-c', script, 'sh', envFile], { encoding: 'utf8' });
+      assert.equal(got, 'Media Server|Media Server', file);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});

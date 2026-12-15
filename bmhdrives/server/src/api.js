@@ -5,7 +5,7 @@ import { config } from './config.js';
 import {
   authenticate, requireRole, login, ingressLogin, endSession, startSession, createUser, userCount,
   publicUser, passwordFields, verifyPassword, audit, diff, ROLES, createApiKey, clientIp, throttled, fail, overLimit, isEmail, isSecure,
-  setupCodeRequired, setupAllowed, clearSetupCode,
+  setupCodeRequired, setupAllowed, haCanSetUp, clearSetupCode,
 } from './auth.js';
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
 import {
@@ -50,6 +50,7 @@ router.post('/api/auth/setup', async (req) => {
   const key = `setup|${clientIp(req)}`;
   if (throttled(key, 10, Date.now())) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
   if (!setupAllowed(req, b.setup_code)) { fail(key, 10, Date.now()); throw new HttpError(403, 'The setup code is wrong. Find it in the BmhDrives log (docker logs bmhdrives).'); }
+  if (!(await haCanSetUp(req))) { fail(key, 10, Date.now()); throw new HttpError(403, 'Only a Home Assistant administrator can set up BmhDrives. Ask one to open it from the sidebar, or set admin_password in the app’s configuration.'); }
   const run = setupLock.then(async () => {
     if (await userCount()) throw new HttpError(409, 'Setup is already complete. Sign in instead.');
     return createUser({ username: b.username, name: b.name, email: b.email, role: 'admin', password: b.password });

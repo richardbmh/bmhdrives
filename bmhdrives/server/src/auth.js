@@ -211,6 +211,15 @@ async function haUserIsAdmin(haId) {
 }
 let haAdminCheck = haUserIsAdmin;
 export const setHaAdminCheck = (fn) => { haAdminCheck = fn || haUserIsAdmin; };
+
+// The Home Assistant app's first-run setup form: every Home Assistant user can open the panel, so only
+// one of Home Assistant's own administrators may create the first BmhDrives administrator there.
+export async function haCanSetUp(req) {
+  if (!config.isAddon) return true;
+  const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const haId = req.headers['x-remote-user-id'];
+  return ip === SUPERVISOR_IP && Boolean(haId) && (await haAdminCheck(String(haId)));
+}
 export async function ingressLogin(req) {
   if (!config.ingressSso) return null;
   const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');

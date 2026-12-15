@@ -40,7 +40,7 @@ if [ -z "$KEY" ] && [ -z "$ENROLL" ] && root_owned "$DIR" && root_owned "$ENV_FI
   [ -n "$URL" ] || URL=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_URL=//p')
   KEY=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_KEY=//p')
   ENROLL=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_ENROLL=//p')
-  [ -n "$NAME" ] || NAME=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_NAME=//p')
+  [ -n "$NAME" ] || NAME=$(printf '%s\n' "$old" | sed -n "s/^export BMHDRIVES_NAME=//p" | sed "s/^'\(.*\)'\$/\1/")
   [ -n "$PIN" ] || PIN=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_PIN=//p')
 fi
 URL=${URL%/}
@@ -135,7 +135,7 @@ rm -rf "$tmp"
   printf 'export BMHDRIVES_URL=%s\nexport BMHDRIVES_STATE=%s\nexport SMARTCTL=%s\n' "$URL" "$DIR/state" "$SMARTCTL"
   [ -n "$KEY" ] && printf 'export BMHDRIVES_KEY=%s\n' "$KEY"
   [ -n "$ENROLL" ] && printf 'export BMHDRIVES_ENROLL=%s\n' "$ENROLL"
-  [ -n "$NAME" ] && printf 'export BMHDRIVES_NAME=%s\n' "$NAME"
+  [ -n "$NAME" ] && printf "export BMHDRIVES_NAME='%s'\n" "$NAME" # quoted: a name may hold spaces
   [ -n "$PIN" ] && printf 'export BMHDRIVES_PIN=%s\n' "$PIN"
   true
 } | sudo tee "$ENV_FILE" >/dev/null
