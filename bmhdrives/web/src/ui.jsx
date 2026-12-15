@@ -4,6 +4,7 @@ import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import { api, onLive } from './api.js';
+import { reducedMotion } from './theme.js';
 
 export const AppCtx = createContext({});
 export const useApp = () => useContext(AppCtx);
@@ -252,9 +253,23 @@ function useLayer(onClose) {
   }, []);
 }
 
+// Closing plays a short exit (the dialog sinks, the backdrop fades) before onClose runs. A dialog the
+// page removes itself (after Save, say) simply goes.
 export function Modal({ title: t, onClose, children, foot, wide }) {
   const ref = useRef();
-  useLayer(onClose);
+  const [closing, setClosing] = useState(false);
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  const state = useRef({ shut: false, gone: false });
+  useEffect(() => () => { state.current.gone = true; }, []);
+  const close = () => {
+    if (state.current.shut) return;
+    state.current.shut = true;
+    if (reducedMotion()) { latest.current(); return; }
+    setClosing(true);
+    setTimeout(() => { if (!state.current.gone) latest.current(); }, 170);
+  };
+  useLayer(close);
   useEffect(() => {
     const prev = document.activeElement;
     // Focus the first field only for a blank form on a desktop; otherwise focus the dialog itself,
@@ -266,9 +281,9 @@ export function Modal({ title: t, onClose, children, foot, wide }) {
     return () => prev?.focus?.();
   }, []);
   return (
-    <div class="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div class={`overlay ${closing ? 'closing' : ''}`} onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div class={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={t} ref={ref} tabIndex={-1}>
-        <div class="modal-head"><h2>{t}</h2><button class="btn quiet icon-only x-close" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
+        <div class="modal-head"><h2>{t}</h2><button class="btn quiet icon-only x-close" onClick={close} aria-label="Close"><Icon name="close" /></button></div>
         <div class="modal-body">{children}</div>
         {foot && <div class="modal-foot">{foot}</div>}
       </div>
@@ -313,32 +328,44 @@ export async function withWakeCheck(send) {
 // ---- toasts -------------------------------------------------------------------------------------
 let pushToast = () => {};
 export const toast = (msg, tone = '') => pushToast({ msg, tone, id: Math.random() });
+// A note rises in at the bottom, stays a few seconds and fades out; a tap sends it away sooner.
 export function Toasts() {
   const [list, setList] = useState([]);
-  useEffect(() => { pushToast = (t) => { setList((l) => [...l, t]); setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3800); }; }, []);
+  const leave = (id) => {
+    setList((l) => l.map((x) => (x.id === id ? { ...x, out: true } : x)));
+    setTimeout(() => setList((l) => l.filter((x) => x.id !== id)), reducedMotion() ? 0 : 200);
+  };
+  useEffect(() => { pushToast = (t) => { setList((l) => [...l, t]); setTimeout(() => leave(t.id), 3800); }; }, []);
   return (
-    <div style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 80, display: 'grid', gap: 8 }} aria-live="polite">
-      {list.map((t) => <div key={t.id} class={`pill ${t.tone}`} style={{ height: 'auto', padding: '10px 16px', fontSize: 14, boxShadow: 'var(--shadow)' }}>{t.msg}</div>)}
+    <div class="toasts" aria-live="polite">
+      {list.map((t) => <button type="button" key={t.id} class={`pill toast ${t.tone} ${t.out ? 'out' : ''}`} onClick={() => leave(t.id)} title="Dismiss">{t.msg}</button>)}
     </div>
   );
+}
+
+// A number that counts to its new value instead of jumping (from zero the first time it shows).
+export function Count({ value }) {
+  const [shown, setShown] = useState(reducedMotion() || typeof value !== 'number' ? value : 0);
+  const from = useRef(shown);
+  useEffect(() => {
+    if (typeof value !== 'number' || reducedMotion()) { setShown(value); from.current = value; return undefined; }
+    const start = typeof from.current === 'number' ? from.current : 0;
+    if (start === value) return undefined;
+    const t0 = performance.now(); const span = Math.min(700, 250 + Math.abs(value - start) * 40);
+    let raf;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / span); const e = 1 - (1 - k) ** 3;
+      const v = Math.round(start + (value - start) * e);
+      setShown(v); from.current = v;
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{shown}</>;
 }
 
 // ---- gauges ---------------------------------------------------------------------------------------
-export function Ring({ value, size = 76, stroke = 8, label, color, text }) {
-  const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
-  const v = value == null ? 0 : Math.max(0, Math.min(100, value));
-  const col = color || (v <= 20 ? 'var(--negative)' : v <= 40 ? 'var(--warning)' : 'var(--s3)');
-  return (
-    <div class="ring" style={{ width: size, height: size }}>
-      <svg width={size} height={size}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--raised)" stroke-width={stroke} />
-        {value != null && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={col} stroke-width={stroke} stroke-linecap="round" stroke-dasharray={`${(v / 100) * c} ${c}`} />}
-      </svg>
-      <div class="val"><strong>{text ?? (value == null ? '—' : `${Math.round(v)}%`)}</strong>{label && <span>{label}</span>}</div>
-    </div>
-  );
-}
-
 export function Bar({ value, max = 100, color }) {
   const v = value == null ? 0 : Math.max(0, Math.min(1, value / max));
   return <div class="bar" role="meter" aria-valuenow={value} aria-valuemax={max}><i style={{ width: `${v * 100}%`, '--c': color }} /></div>;
