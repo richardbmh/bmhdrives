@@ -169,7 +169,7 @@ export function Overview() {
 
       {o.recent.length > 0 && (
         <>
-          <div class="section-row"><h2>Recent Notifications</h2><a class="btn small" href="#/alerts">See All</a></div>
+          <div class="section-row"><h2>Recent Activity</h2><a class="btn small" href="#/alerts">See All</a></div>
           <div class="panel">{o.recent.map((e) => <EventRow key={e.id} e={e} />)}</div>
         </>
       )}
