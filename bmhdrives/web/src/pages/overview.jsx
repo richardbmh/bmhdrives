@@ -88,9 +88,11 @@ export function Overview() {
   const attention = o.drives.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon' || trending(d))
     .sort((a, b) => (b.grade === 'unhealthy') - (a.grade === 'unhealthy') || b.missing - a.missing || (b.grade === 'replace_soon') - (a.grade === 'replace_soon'));
   const s = search.trim().toLowerCase();
-  const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : d.type === filter))
+  const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : filter === 'ssd' ? d.type === 'ssd' || d.type === 'nvme' : d.type === filter))
     && (!s || [d.label, d.model, d.serial, d.device, d.host_name, d.location].some((x) => String(x || '').toLowerCase().includes(s))));
-  const types = ['hdd', 'ssd', 'nvme'].filter((t) => o.drives.some((d) => d.type === t));
+  // Always offered, so the filter doesn't change shape with the drives you have. SSD includes NVMe drives (they are SSDs).
+  const types = ['hdd', 'ssd', 'nvme'];
+  const KIND = { hdd: 'hard drives', ssd: 'SSDs', nvme: 'NVMe drives', attention: 'drives that need attention' };
   const refresh = async () => {
     try { for (const h of o.hosts.filter((x) => !x.disabled)) await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Reading all hosts now', 'positive'); }
     catch (e) { toast(e.message, 'negative'); }
@@ -141,7 +143,7 @@ export function Overview() {
           <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a> : null}>
             {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'No drives yet. Add Agent to connect your first host, or give this server access to its own drives.'}
           </Empty>
-        ) : list.length ? <DriveTable drives={list} /> : <Empty icon="search" title="No Matches">No drives match this search.</Empty>}
+        ) : list.length ? <DriveTable drives={list} /> : <Empty icon="search" title="No Matches">{s ? 'No drives match this search.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
       </div>
 
       <Agents hosts={o.hosts.filter((h) => !h.local)} latest={o.agent_latest} />
