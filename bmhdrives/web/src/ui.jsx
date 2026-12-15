@@ -70,13 +70,19 @@ export const monthLabel = (k, long) => { const [y, m] = k.split('-').map(Number)
 // Relative times, in sentence case: "just now", "5 min ago", "3 hr ago", "2 days ago".
 export function ago(ts) {
   if (!ts) return 'never';
-  const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} hr ago`;
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  const n = (v, unit) => `${v} ${unit}${v === 1 ? '' : 's'} ago`;
+  if (s < 45) return 'just now';
+  if (s < 3600) return n(Math.max(1, Math.round(s / 60)), 'minute');
+  if (s < 86400) return n(Math.round(s / 3600), 'hour');
   const d = Math.round(s / 86400);
-  return `${d} day${d === 1 ? '' : 's'} ago`;
+  if (d === 1) return 'yesterday';
+  if (d < 14) return n(d, 'day');
+  if (d < 60) return n(Math.round(d / 7), 'week');
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 ? 'numeric' : undefined });
 }
+// A time that says "5 minutes ago" and shows the exact date and time on hover.
+export const Ago = ({ ts }) => (ts ? <time dateTime={new Date(ts).toISOString()} title={new Date(ts).toLocaleString()}>{ago(ts)}</time> : <span>never</span>);
 // Durations: "32 min", "1 hr 15 min", "3 hr".
 export function duration(ms) {
   if (ms == null || ms < 0) return '—';
@@ -397,7 +403,8 @@ export function bytes(n, d = 1) {
 // Power-on time as people say it: "3 yr 2 mo", "5 mo", "12 days", "7 hr".
 export function age(hours) {
   if (hours == null) return '—';
-  if (hours < 48) return `${fmt(hours)} hr`;
+  if (hours < 1) return 'Under 1 hour';
+  if (hours < 48) { const h = Math.round(hours); return `${h} hour${h === 1 ? '' : 's'}`; }
   const days = hours / 24;
   if (days < 60) return `${Math.floor(days)} days`;
   const months = Math.floor(days / 30.44);
@@ -433,17 +440,47 @@ export function CodeBlock({ code }) {
   return <div class="code"><pre>{code}</pre><Copy text={code} /></div>;
 }
 
-// The outline of a page while its data loads: a title, a row of tiles and a table, so the
-// layout doesn't jump when the data arrives. Shown only after 150 ms, so a fast load never flashes it.
+// The outline of a page while its data loads, in the page's own shapes: a title and summary, a row
+// of tiles (label and number), and a table panel with its head row and drive rows (icon, two lines,
+// a pill and figures). Shown only after 150 ms, so a fast load never flashes it.
 export function Skeleton({ tiles = 4, rows = 6, title = true }) {
   const [shown, setShown] = useState(false);
   useEffect(() => { const t = setTimeout(() => setShown(true), 150); return () => clearTimeout(t); }, []);
   if (!shown) return null;
+  const bar = (w, h = 12) => <i class="sk" style={{ width: w, height: h }} />;
   return (
-    <div class="skeleton" aria-busy="true" aria-label="Loading">
-      {title && <div class="sk-head"><i style={{ width: 180, height: 26 }} /><i style={{ width: 280, height: 14 }} /></div>}
-      {tiles > 0 && <div class="sk-tiles">{Array.from({ length: tiles }, (_, i) => <i key={i} />)}</div>}
-      {rows > 0 && <div class="sk-table">{Array.from({ length: rows }, (_, i) => <div class="sk-row" key={i}><i class="sk-ico" /><span><i style={{ width: `${40 + ((i * 17) % 30)}%` }} /><i style={{ width: '24%' }} /></span><i class="sk-cell" /><i class="sk-cell" /></div>)}</div>}
+    <div class="skeleton" role="status" aria-busy="true" aria-label="Loading">
+      {title && <div class="sk-head">{bar(150, 28)}{bar(240, 16)}</div>}
+      {tiles > 0 && <div class="sk-tiles">{Array.from({ length: tiles }, (_, i) => <div key={i}>{bar(70 + (i % 3) * 14, 12)}{bar(36, 30)}</div>)}</div>}
+      {rows > 0 && (
+        <div class="sk-table">
+          <div class="sk-row sk-th">{bar('14%', 10)}{bar('60%', 10)}{bar('70%', 10)}{bar('50%', 10)}</div>
+          {Array.from({ length: rows }, (_, i) => (
+            <div class="sk-row" key={i}>
+              <span class="sk-main"><i class="sk sk-ico" /><span>{bar(`${46 + ((i * 17) % 34)}%`, 13)}{bar('28%', 11)}</span></span>
+              {bar(64, 22)}{bar(44)}{bar(52)}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
+  );
+}
+
+// A button for an action that takes a moment: while it runs, a ring spins in place of the label
+// (the button keeps its size) and it can't be pressed again. onClick returns the action's promise.
+export function BusyButton({ onClick, children, disabled, class: cls = 'btn', ...rest }) {
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const press = (e) => {
+    const r = onClick?.(e);
+    if (r && typeof r.then === 'function') { setBusy(true); r.finally(() => alive.current && setBusy(false)); }
+  };
+  return (
+    <button {...rest} class={`${cls}${busy ? ' busy' : ''}`} disabled={disabled || busy} aria-busy={busy || undefined} onClick={press}>
+      <span class="btn-label">{children}</span>
+      {busy && <span class="ring" role="status" aria-label="Working" />}
+    </button>
   );
 }

@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { HostLogo } from '../brands.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, osLine, cpuName, Copy, age, Skeleton } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, osLine, cpuName, Copy, age, Skeleton, BusyButton } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel } from './agents.jsx';
@@ -73,7 +73,7 @@ export function Host({ id }) {
           <HostLogo h={h} hero />
           <div><h1>{h.name} <HostStatus h={h} /></h1><p>{[osLine(h), cpuName(sys.cpu), sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
         </div>
-        {can('operator') && !h.disabled && <div class="actions"><button class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</button></div>}
+        {can('operator') && !h.disabled && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</BusyButton></div>}
       </div>
       {h.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{h.error}</span></div>}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. To set it up, use the command on <a href="#/agents/add">Add Agent</a>.</div>}
@@ -160,7 +160,7 @@ function HostSettings({ h, onChange }) {
         <SwitchRow title="Pools, RAID And Volumes" desc="Also report ZFS pools, Linux RAID and how full each volume is." checked={f.storage} onChange={set('storage')} />
         <Field label="Extra Drives" help="One per line, for drives the scan can’t find (behind a RAID card): /dev/sda:megaraid,0">{(id) => <textarea id={id} class="input mono" value={f.extra} onInput={(e) => set('extra')(e.currentTarget.value)} />}</Field>
         <Field label="Skip These Drives" help="One device per line, such as /dev/sdz">{(id) => <textarea id={id} class="input mono" value={f.exclude} onInput={(e) => set('exclude')(e.currentTarget.value)} />}</Field>
-        <button class="btn primary" style={{ justifySelf: 'start' }} onClick={save}>Save Settings</button>
+        <BusyButton class="btn primary" style={{ justifySelf: 'start' }} onClick={save}>Save Settings</BusyButton>
       </Section>
       <Section title={h.local ? 'This Server' : 'Agent'} desc={h.local ? 'Turn off if this server can’t or shouldn’t read its own drives.' : `Key starts ${h.key_prefix}…`}>
         {key && <><div class="notice warning">Copy the new Agent Key now. It’s shown only once.</div><div class="toolbar"><span class="secret" style={{ flex: 1 }}>{key}</span><Copy text={key} /></div></>}

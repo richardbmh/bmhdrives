@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api, download } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton } from '../ui.jsx';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton } from '../ui.jsx';
 
 export function Settings() {
   const { reloadMeta } = useApp();
@@ -59,7 +59,7 @@ function Prefs({ s, onSaved }) {
           <Field label="Temperatures">{(id) => <Num id={id} value={f.tempsDays} onInput={set('tempsDays')} unit="days" />}</Field>
           <Field label="Activity Log">{(id) => <Num id={id} value={f.auditDays} onInput={set('auditDays')} unit="days" />}</Field>
         </div>
-        <button class="btn primary" style={{ justifySelf: 'start' }} onClick={save}>Save Settings</button>
+        <BusyButton class="btn primary" style={{ justifySelf: 'start' }} onClick={save}>Save Settings</BusyButton>
       </Section>
     </>
   );
@@ -177,8 +177,8 @@ function Backups() {
         {q.data.password_set && <button class="btn small quiet" onClick={() => savePw(true)}>Remove Password</button>}
       </div>
       <div class="toolbar">
-        <button class="btn small" disabled={k === q.data.keep} onClick={saveKeep}>Save Daily Backups</button>
-        <button class="btn small" onClick={saveNow}><Icon name="archive" size={15} />Save Backup Now</button>
+        <BusyButton class="btn small" disabled={k === q.data.keep} onClick={saveKeep}>Save Daily Backups</BusyButton>
+        <BusyButton class="btn small" onClick={saveNow}><Icon name="archive" size={15} />Save Backup Now</BusyButton>
       </div>
       {list.length > 0 && <div class="notice">Saved backups are on the same disk as BmhDrives. Download one now and then, so a failed disk doesn’t take them too.</div>}
       {!list.length ? <p class="faint" style={{ margin: 0 }}>No saved backups yet. The first daily backup is made within an hour.</p> : (

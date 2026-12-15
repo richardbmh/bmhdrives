@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, withWakeCheck, dateTime, ago, Skeleton } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, withWakeCheck, dateTime, ago, Skeleton, BusyButton } from '../ui.jsx';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -116,7 +116,7 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
     <Modal title={s ? 'Edit Schedule' : 'Add Schedule'} onClose={onClose} foot={<>
       {s && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete Schedule</button>}
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
-      <button class="btn" onClick={onClose}>Cancel</button><button class="btn primary" onClick={save}>{s ? 'Save Changes' : 'Add Schedule'}</button>
+      <button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" onClick={save}>{s ? 'Save Changes' : 'Add Schedule'}</BusyButton>
     </>}>
       <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} placeholder={`${f.kind === 'long' ? 'Long' : 'Short'} self-test, ${f.frequency}`} />}</Field>
       <div class="field"><span class="label">Self-Test</span><Seg value={f.kind} onChange={set('kind')} label="Self-Test" options={[{ value: 'short', label: 'Short (about 2 minutes)' }, { value: 'long', label: 'Long (several hours)' }]} /></div>

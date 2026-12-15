@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { Brand, HostLogo } from '../brands.jsx';
 import { JoinRequests } from '../joins.jsx';
-import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateStr, Section, PLATFORM, osLine, SwitchRow, Empty, ago, bytes, age } from '../ui.jsx';
+import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateStr, Section, PLATFORM, osLine, SwitchRow, Empty, ago, bytes, age, BusyButton } from '../ui.jsx';
 
 export const SYSTEMS = [
   { id: 'linux', label: 'Linux', sub: 'Debian, Ubuntu, Fedora, Arch', brand: 'linux' },
@@ -213,7 +213,7 @@ function UpdateCell({ h, s, latest, last, onChange, admin }) {
     return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last update failed</span> : <span class="faint">Up to date</span>;
   }
   if (!s.canUpdate) return <a class="btn small" href={`#/agents/add?system=${h.platform || 'linux'}`} onClick={(e) => e.stopPropagation()}>Reinstall Once</a>;
-  return <button class="btn small" onClick={(e) => { e.stopPropagation(); sendUpdate(h, onChange); }}><Icon name="download" size={15} />{s.outdated ? `Update to ${latest}` : 'Switch To HTTPS'}</button>;
+  return <BusyButton class="btn small" onClick={(e) => { e.stopPropagation(); return sendUpdate(h, onChange); }}><Icon name="download" size={15} />{s.outdated ? `Update to ${latest}` : 'Switch To HTTPS'}</BusyButton>;
 }
 
 export function AgentList() {
@@ -246,7 +246,7 @@ export function AgentList() {
           {d && <p>{hosts.length ? `The machines that report their drives here. Latest version ${latest}.` : 'Machines that run the BmhDrives agent and report their drives here.'}</p>}
         </div>
         {can('admin') && <div class="actions">
-          {updatable.length > 0 && <button class="btn" onClick={updateAll}><Icon name="download" size={16} />Update All ({updatable.length})</button>}
+          {updatable.length > 0 && <BusyButton class="btn" onClick={updateAll}><Icon name="download" size={16} />Update All ({updatable.length})</BusyButton>}
           <a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a>
         </div>}
       </div>

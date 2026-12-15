@@ -1,7 +1,7 @@
 // The signed-in user's own profile, theme and password.
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { useApp, Section, Field, Text, Seg, toast, Pill, Avatar, pickPhoto } from '../ui.jsx';
+import { useApp, Section, Field, Text, Seg, toast, Pill, Avatar, pickPhoto, BusyButton } from '../ui.jsx';
 import { Icon } from '../icons.jsx';
 import { chooseTheme } from '../theme.js';
 
@@ -49,7 +49,7 @@ export function Account() {
       <Section title="Profile">
         <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={(x) => setF({ ...f, name: x })} />}</Field>
         <Field label="Email (Optional)">{(id) => <Text id={id} type="email" value={f.email} onInput={(x) => setF({ ...f, email: x })} />}</Field>
-        <button class="btn primary" style={{ justifySelf: 'start' }} onClick={saveProfile}>Save Profile</button>
+        <BusyButton class="btn primary" style={{ justifySelf: 'start' }} onClick={saveProfile}>Save Profile</BusyButton>
       </Section>
       <Section title="Appearance">
         <Seg value={theme} onChange={saveTheme} label="Theme" options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'Match System' }]} />

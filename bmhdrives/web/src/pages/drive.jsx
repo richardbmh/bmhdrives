@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import {
   useApp, useLoad, GradePill, GRADE, Pill, Seg, Field, Text, Num, Modal, toast, confirmAsk, withWakeCheck, bytes, age, temp, fmt, ago, dateTime, dateStr,
-  TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator, Skeleton } from '../ui.jsx';
+  TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator, Skeleton, BusyButton } from '../ui.jsx';
 import { LineChart, SERIES } from '../charts.jsx';
 import { EventRow } from './overview.jsx';
 import { bayOf } from '../bays.jsx';
@@ -66,7 +66,7 @@ function TestButtons({ d, onDone }) {
   if (d.missing) return null;
   return (
     <div class="actions">
-      <button class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</button>
+      <BusyButton class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</BusyButton>
       {d.test_running
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
         : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Run Short Self-Test</button>
@@ -300,14 +300,14 @@ function Details({ d, detail, host, onChange }) {
 
 function ArchiveBtn({ d, onChange }) {
   const run = async () => { try { await api(`api/drives/${d.id}`, { method: 'PUT', body: { archived: !d.archived } }); toast(d.archived ? 'Drive restored' : 'Drive archived'); onChange(); } catch (e) { toast(e.message, 'negative'); } };
-  return <button class="btn" onClick={run}><Icon name="archive" size={16} />{d.archived ? 'Restore Drive' : 'Archive Drive'}</button>;
+  return <BusyButton class="btn" onClick={run}><Icon name="archive" size={16} />{d.archived ? 'Restore Drive' : 'Archive Drive'}</BusyButton>;
 }
 function DeleteBtn({ d }) {
   const run = async () => {
     if (!confirmAsk(`Delete ${d.label || d.model} and all its history? This can’t be undone. If it’s still connected, it comes back as a new drive at the next reading.`)) return;
     try { await api(`api/drives/${d.id}`, { method: 'DELETE' }); toast('Drive deleted'); location.hash = '#/'; } catch (e) { toast(e.message, 'negative'); }
   };
-  return <button class="btn danger" onClick={run}><Icon name="trash" size={16} />Delete Drive</button>;
+  return <BusyButton class="btn danger" onClick={run}><Icon name="trash" size={16} />Delete Drive</BusyButton>;
 }
 
 function EditDrive({ d, onClose, onSaved }) {
@@ -318,7 +318,7 @@ function EditDrive({ d, onClose, onSaved }) {
     try { await api(`api/drives/${d.id}`, { method: 'PUT', body: f }); toast('Drive saved', 'positive'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   return (
-    <Modal title="Edit Drive" onClose={onClose} foot={<><span class="grow">{err && <span class="error-text">{err}</span>}</span><button class="btn" onClick={onClose}>Cancel</button><button class="btn primary" onClick={save}>Save Changes</button></>}>
+    <Modal title="Edit Drive" onClose={onClose} foot={<><span class="grow">{err && <span class="error-text">{err}</span>}</span><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" onClick={save}>Save Changes</BusyButton></>}>
       <div class="form-grid">
         <Field label="Name" help="Shown instead of the model">{(id) => <Text id={id} value={f.label} onInput={set('label')} placeholder={d.model} />}</Field>
         <Field label="Location" help="Bay, slot or shelf">{(id) => <Text id={id} value={f.location} onInput={set('location')} placeholder="NAS bay 3" />}</Field>

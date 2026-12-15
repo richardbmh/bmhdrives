@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Field, Text, Select, Modal, Pill, toast, ago, confirmAsk, Avatar, SwitchRow, title } from '../ui.jsx';
+import { useApp, useLoad, Field, Text, Select, Modal, Pill, toast, ago, confirmAsk, Avatar, SwitchRow, title, BusyButton } from '../ui.jsx';
 
 const ROLE_INFO = {
   viewer: 'Views drives, hosts, self-tests and notifications',
@@ -72,7 +72,7 @@ function UserModal({ user, me, onClose, onSaved }) {
       {user && user.id !== me.id && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete User</button>}
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
       <button class="btn" onClick={onClose}>Cancel</button>
-      <button class="btn primary" disabled={busy || !f.username || (!user && f.password.length < 8)} onClick={save}>{user ? 'Save Changes' : 'Add User'}</button>
+      <BusyButton class="btn primary" disabled={busy || !f.username || (!user && f.password.length < 8)} onClick={save}>{user ? 'Save Changes' : 'Add User'}</BusyButton>
     </>}>
       <div class="form-grid">
         <Field label="Username">{(id) => <Text id={id} value={f.username} onInput={set('username')} disabled={Boolean(user)} autoCapitalize="none" />}</Field>
