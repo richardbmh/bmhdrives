@@ -43,10 +43,6 @@ table.rows tr.ignored td { opacity: .55; }
 .code pre { margin: 0; padding: 12px 14px; padding-right: 96px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; color: var(--text); }
 .code > .btn { position: absolute; top: 8px; right: 8px; }
 pre.raw { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.5 var(--mono); background: var(--ground); border-radius: 12px; padding: 14px; white-space: pre; }
-
-.platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.platforms button { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--control); background: transparent; color: var(--text); font-weight: 500; }
-.platforms button[aria-pressed='true'] { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
 ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 12px; }
 ol.steps li { padding-left: 4px; }
 ol.steps li > p { margin: 0 0 8px; }
@@ -84,13 +80,10 @@ ol.steps li > p { margin: 0 0 8px; }
 .chassis-title { justify-self: start; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #a8a29e; font-weight: 600; }
 .bay-grid { display: grid; gap: 8px; grid-template-columns: repeat(var(--cols), var(--bay-w)); }
 .chassis.desk { --bay-w: 76px; --bay-h: 168px; }
-.chassis.desk.form-2\.5 { --bay-w: 40px; --bay-h: 128px; }
 .chassis.rack { --bay-w: 220px; --bay-h: 46px; }
-.chassis.rack.form-2\.5 { --bay-w: 180px; --bay-h: 34px; }
 .chassis.small { padding: 10px; gap: 8px; border-radius: 14px; }
 .chassis.small .bay-grid { gap: 4px; }
 .chassis.small.desk { --bay-w: 20px; --bay-h: 46px; }
-.chassis.small.desk.form-2\.5 { --bay-w: 12px; --bay-h: 36px; }
 .chassis.small.rack { --bay-w: 64px; --bay-h: 15px; }
 .chassis.small .chassis-title { font-size: 10.5px; }
 
@@ -113,7 +106,6 @@ ol.steps li > p { margin: 0 0 8px; }
 .bay.h .what { left: 40px; right: 30px; bottom: auto; top: 50%; transform: translateY(-50%); grid-auto-flow: column; justify-content: start; gap: 8px; align-items: baseline; }
 .bay .grip { position: absolute; left: 50%; bottom: 9px; width: 60%; height: 8px; transform: translateX(-50%); border-radius: 4px; background: linear-gradient(180deg, #1a1918, #2b2927); box-shadow: inset 0 1px 1px rgba(0,0,0,.6); }
 .bay.h .grip, .bay.stick .grip, .bay.is-empty .grip, .chassis.small .bay .grip { display: none; }
-.chassis.desk.form-2\.5 .bay .what { display: none; }
 .chassis.small .bay { border-radius: 4px; }
 .chassis.small .bay .num { display: none; }
 .chassis.small .bay .led { width: 6px; height: 6px; top: 5px; right: 50%; transform: translateX(50%); }
@@ -162,7 +154,6 @@ ol.steps li > p { margin: 0 0 8px; }
 .os-pick button small { color: var(--muted); font-weight: 400; font-size: 12px; text-align: center; }
 .os-pick button[aria-pressed='true'] { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
 .os-pick button[aria-pressed='true'] small { color: inherit; opacity: .75; }
-.step-num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--raised); font-size: 13px; font-weight: 600; margin-right: 8px; }
 .arrivals { display: grid; gap: 8px; }
 .arrival { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--pill-positive-bg); color: var(--pill-positive-ink); text-decoration: none; }
 .arrival .grow { flex: 1; }
@@ -198,9 +189,7 @@ ol.steps li > p { margin: 0 0 8px; }
 .chassis.small.card { padding: 14px 16px; gap: 10px; border-radius: 16px; }
 .chassis.small.card .bay-grid { gap: 6px; }
 .chassis.small.card.desk { --bay-w: 30px; --bay-h: 76px; }
-.chassis.small.card.desk.form-2\.5 { --bay-w: 18px; --bay-h: 60px; }
 .chassis.small.card.rack { --bay-w: 112px; --bay-h: 22px; }
-.chassis.small.card.rack.form-2\.5 { --bay-w: 92px; --bay-h: 18px; }
 
 /* ---- Drive page: one calm panel for the reasons, colour only on the signal ---------------------- */
 .reasons { background: var(--surface); border-radius: var(--radius-card); padding: 6px 18px; gap: 0; }
@@ -237,7 +226,7 @@ table.rows tbody tr:nth-child(n+8) { animation-delay: 140ms; }
 @keyframes row-in { from { opacity: 0; transform: translateY(4px); } }
 /* Press feedback: a row or card dips the moment it's pressed. */
 table.rows tr.link:active td { background: var(--raised-2); }
-.enclosure-card:active, .tile-link:active { transform: scale(.985); transition-duration: .08s; }
+.enclosure-card:active { transform: scale(.985); transition-duration: .08s; }
 /* Numbers that change while you watch (a live update) fade across instead of jumping. */
 .strip strong { transition: color .3s var(--ease); }
 .tabs.sliding a[aria-current='page'] { box-shadow: none; }
@@ -253,10 +242,64 @@ table.rows tr td { transition: background-color .12s; }
 .bay:active { transform: scale(.96); }
 .modal { animation: modal-in .34s var(--spring) both; transform-origin: 50% 40%; }
 @keyframes modal-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+/* Closing a dialog: the backdrop fades and the dialog sinks slightly, the reverse of how it came in. */
+.overlay.closing { animation: fade-out .17s ease both; pointer-events: none; }
+.overlay.closing .modal { animation: modal-out .17s var(--ease) both; }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes modal-out { to { opacity: 0; transform: translateY(8px) scale(.98); } }
+/* Notes at the bottom of the screen rise in, fade out, and go away when tapped. */
+.toasts { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); z-index: 80; display: grid; gap: 8px; justify-items: center; width: max-content; max-width: calc(100vw - 32px); }
+.pill.toast { height: auto; padding: 10px 16px; border: 0; font: inherit; font-size: 14px; font-weight: 500; white-space: normal; text-align: center; box-shadow: var(--shadow); cursor: pointer;
+  animation: toast-in .34s var(--spring) both; transition: opacity .2s, transform .2s var(--ease); }
+.pill.toast.out { opacity: 0; transform: translateY(8px) scale(.97); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+/* Header: a line slides under the page you're on; on a phone the menu drops in, one link after another. */
+.nav { position: relative; }
+.nav a { transition: color .15s; }
+.nav.sliding::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--iw); transform: translateX(var(--ix)); background: var(--text); border-radius: 2px; transition: transform .34s var(--spring), width .34s var(--spring); pointer-events: none; }
+.nav.open::after { display: none; }
+.nav.open { animation: nav-drop .28s var(--spring) both; }
+.nav.open a { animation: page-in .36s var(--spring) both; }
+.nav.open a:nth-child(2) { animation-delay: 30ms; } .nav.open a:nth-child(3) { animation-delay: 60ms; }
+.nav.open a:nth-child(4) { animation-delay: 90ms; } .nav.open a:nth-child(n+5) { animation-delay: 120ms; }
+@keyframes nav-drop { from { opacity: 0; transform: translateY(-8px); } }
+/* Small things that answer the pointer. */
+.menu a, .menu button { transition: background-color .12s; }
+.back, .foot-links a { transition: color .15s; }
+.back .icon { transition: transform .2s var(--spring); }
+.back:hover .icon { transform: translateX(-3px); }
+.att-row > .icon:last-child { color: var(--faint); transition: transform .2s var(--spring), color .15s; }
+.att-row:hover > .icon:last-child { transform: translateX(3px); color: var(--text); }
+.enclosure-card { transition: box-shadow .15s, transform .25s var(--spring); }
+.enclosure-card:hover { transform: translateY(-2px); }
+.input { transition: outline-color .15s, background-color .15s; }
+/* The counts in the strip that show drives below them. */
+.strip:has(> .go) { overflow: hidden; }
+.strip > .go { cursor: pointer; transition: background-color .15s, transform .12s; }
+.strip > .go:hover { background: var(--raised); }
+.strip > .go:active { transform: scale(.98); }
+.strip > .go:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.section-row { scroll-margin-top: 68px; }
+/* Drive search: icon in front, a / hint (or a clear button) at the end, a little wider while in use. */
+.search { position: relative; display: inline-flex; align-items: center; }
+.search > .icon { position: absolute; left: 11px; color: var(--faint); pointer-events: none; }
+.search .input { width: 220px; height: 36px; padding-left: 34px; padding-right: 36px; transition: width .3s var(--spring), outline-color .15s; }
+.search .input:focus { width: 260px; }
+.search kbd { position: absolute; right: 9px; font: 500 11px/1 var(--mono); color: var(--faint); box-shadow: inset 0 0 0 1px var(--border); border-radius: 5px; padding: 3px 6px; pointer-events: none; }
+.search .clear { position: absolute; right: 6px; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--raised); color: var(--muted); cursor: pointer; animation: pop .14s var(--ease); }
+.search .clear:hover { color: var(--text); }
+@media (pointer: coarse) { .search kbd { display: none; } }
+@media (max-width: 600px) { .search { flex: 1 1 100%; } .search .input, .search .input:focus { width: 100%; } }
+/* Usage bars fill from empty when they appear and glide when a figure changes. */
+.bar { height: 6px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: inherit; background: var(--c, var(--accent)); transition: width .5s var(--spring); animation: bar-fill .8s var(--spring) both; }
+@keyframes bar-fill { from { width: 0; } }
+/* Switching light and dark cross-fades the whole page. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; }
 @media (prefers-reduced-motion: reduce) {
   .page > *, .modal, table.rows tbody tr { animation: fade-in .2s ease both !important; animation-delay: 0ms !important; }
   @keyframes fade-in { from { opacity: 0; } }
-  .tabs.sliding::after, .seg.sliding::before { transition: none; }
+  .tabs.sliding::after, .seg.sliding::before, .nav.sliding::after { transition: none; }
 }
 
 /* ---- Phone ---------------------------------------------------------------------------------------- */
@@ -302,7 +345,7 @@ table.rows tr td { transition: background-color .12s; }
 .agent-facts strong .pill { font-size: 13px; }
 .facts strong .enc { font-size: 15px; }
 @media (prefers-reduced-motion: reduce) { .updating .dot { animation: none; } }
-.field + .switch-row, .field + .sw-row { margin-top: 10px; }
+.field + .switch-row { margin-top: 10px; }
 .agent-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .agent-facts > div { box-shadow: -1px 0 0 var(--border), 0 -1px 0 var(--border); }
 .facts strong .pill { display: inline-flex; width: auto; vertical-align: middle; }

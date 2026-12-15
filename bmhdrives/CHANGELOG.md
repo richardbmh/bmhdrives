@@ -50,6 +50,13 @@ Self-tests, schedules and fixes:
 - Note: after updating, test results that drives no longer reporting had in their own logs are gone; their other history is kept.
 - Smaller fixes: warranty end dates at the end of a month, Linux RAID arrays with flags such as *(auto-read-only)*, drives renamed between boots, the sudo hint in the Linux install command, links from Home Assistant to the app, and SSD sensors in Home Assistant.
 
+Web app:
+- **The counts at the top of the Drives page can be pressed.** Drives shows the whole list, and Replace Soon or Unhealthy shows the drives that need attention; the page scrolls down to the list. The numbers count up when the page opens and when they change.
+- **Press `/` to jump to the drive search.** The search box has an icon and a clear button, and Escape clears it.
+- Smoother movement throughout: dialogs ease out when closed as well as in, notes at the bottom of the screen slide in and can be tapped away, a line slides under the current page in the header, the phone menu drops in, light and dark cross-fade, and usage bars fill in. All of it is turned off when the system asks for reduced motion.
+- Fixed: the usage bars for pools, arrays and volumes on a host's page didn't show.
+- About 100 style rules left over from an earlier app were removed, with no visible change.
+
 ## 0.5.0
 
 - **New machines ask to join, and you approve them.** The install command no longer adds a host by itself. The agent asks to join, and administrators see **pve-01 wants to join BmhDrives with 4 drives** at the top of the Drives, Agents and Add Agent pages, with **Approve** and **Decline**. Approved, it joins within seconds; declined, it gets no key and can't join until you select **Allow Again** under Declined on the Agents page. Hosts already set up, and a known host running the command again, connect as before. A new notification, *A machine asks to join BmhDrives*, is on by default (Home Assistant event `bmhdrives_host_join`). Agents older than 0.5.0 can't ask, so new machines need the current install command.

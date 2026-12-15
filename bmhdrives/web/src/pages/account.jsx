@@ -14,7 +14,7 @@ export function Account() {
     try { const out = await api('api/me', { method: 'PUT', body: f }); setUser(out.user); toast('Profile saved', 'positive'); } catch (e) { toast(e.message, 'negative'); }
   };
   const saveTheme = async (t) => {
-    chooseTheme(t);
+    chooseTheme(t, { animate: true });
     setUser({ ...user, theme: t });
     const out = await api('api/me', { method: 'PUT', body: { theme: t } }).catch(() => null);
     if (out) setUser(out.user);

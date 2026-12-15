@@ -1,12 +1,13 @@
 // Every drive on every host, at a glance: counts, what needs attention, then the full list.
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import { Chassis } from '../bays.jsx';
 import { JoinRequests } from '../joins.jsx';
 import { HostLogo } from '../brands.jsx';
 import { agentState, AgentStatus, Encryption } from './agents.jsx';
-import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton } from '../ui.jsx';
+import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton, Count } from '../ui.jsx';
+import { reducedMotion } from '../theme.js';
 
 export function DriveCell({ d }) {
   const tone = d.missing ? 'missing' : d.grade || '';
@@ -72,11 +73,38 @@ export function EventRow({ e }) {
   );
 }
 
+// One count in the strip. With to, pressing it shows those drives in the list below.
+function Cell({ label, value, tone, to, hint, show, children }) {
+  const go = to && value > 0;
+  const act = () => show(to);
+  return (
+    <div class={go ? 'go' : ''} {...(go ? { role: 'button', tabIndex: 0, title: hint, 'aria-label': `${label}: ${value}. ${hint}`, onClick: act, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } } } : {})}>
+      <span>{label}</span><strong class={value ? tone || '' : 'zero'}><Count value={value} /></strong>{children}
+    </div>
+  );
+}
+
 export function Overview() {
   const { can } = useApp();
   const q = useLoad(() => api('api/overview'), [], { every: 60000, live: ['drives', 'tests', 'events', 'schedules'] });
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const searchRef = useRef();
+  const listRef = useRef();
+  // Press / anywhere on the page to jump to the drive search (as on many sites), unless you're typing.
+  useEffect(() => {
+    const on = (e) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target;
+      if (t.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=dialog]')) return;
+      if (!searchRef.current) return;
+      e.preventDefault();
+      searchRef.current.focus();
+      searchRef.current.select();
+    };
+    addEventListener('keydown', on);
+    return () => removeEventListener('keydown', on);
+  }, []);
   const o = q.data;
   if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : <Skeleton tiles={5} rows={8} />;
   const c = o.counts;
@@ -93,6 +121,11 @@ export function Overview() {
   // Always offered, so the filter doesn't change shape with the drives you have. SSD includes NVMe drives (they are SSDs).
   const types = ['hdd', 'ssd', 'nvme'];
   const KIND = { hdd: 'hard drives', ssd: 'SSDs', nvme: 'NVMe drives', attention: 'drives that need attention' };
+  // Pressing a count in the strip shows its drives in the list below.
+  const show = (f) => {
+    setFilter(f); setSearch('');
+    listRef.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  };
   const refresh = async () => {
     try { for (const h of o.hosts.filter((x) => !x.disabled)) await api(`api/hosts/${h.id}/refresh`, { method: 'POST' }); toast('Reading all hosts now', 'positive'); }
     catch (e) { toast(e.message, 'negative'); }
@@ -109,11 +142,11 @@ export function Overview() {
         {can('operator') && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
       </div>
       <div class="strip" style={{ '--n': 5 }}>
-        <div><span>Drives</span><strong class={c.total ? '' : 'zero'}>{c.total}</strong>{c.missing ? <em>{c.missing} missing</em> : null}</div>
-        <div><span>Healthy</span><strong class={c.healthy ? 'healthy' : 'zero'}>{c.healthy}</strong></div>
-        <div><span>Replace Soon</span><strong class={c.replace_soon ? 'replace_soon' : 'zero'}>{c.replace_soon}</strong></div>
-        <div><span>Unhealthy</span><strong class={c.unhealthy ? 'unhealthy' : 'zero'}>{c.unhealthy}</strong></div>
-        <div><span>Self-Tests Running</span><strong class={c.running ? '' : 'zero'}>{c.running}</strong></div>
+        <Cell show={show} label="Drives" value={c.total} to="all" hint="Show all drives">{c.missing ? <em>{c.missing} missing</em> : null}</Cell>
+        <Cell label="Healthy" value={c.healthy} tone="healthy" />
+        <Cell show={show} label="Replace Soon" value={c.replace_soon} tone="replace_soon" to="attention" hint="Show drives that need attention" />
+        <Cell show={show} label="Unhealthy" value={c.unhealthy} tone="unhealthy" to="attention" hint="Show drives that need attention" />
+        <Cell label="Self-Tests Running" value={c.running} />
       </div>
 
       {attention.length > 0 && (
@@ -131,10 +164,16 @@ export function Overview() {
         </div>
       )}
 
-      <div class="section-row">
+      <div class="section-row" ref={listRef}>
         <h2>All Drives</h2>
         <div class="toolbar">
-          <input class="input" style={{ width: 220, height: 36 }} placeholder="Search Drives" aria-label="Search Drives" value={search} onInput={(e) => setSearch(e.currentTarget.value)} />
+          <label class="search">
+            <Icon name="search" size={16} />
+            <input ref={searchRef} class="input" placeholder="Search Drives" aria-label="Search Drives" aria-keyshortcuts="/" value={search}
+              onInput={(e) => setSearch(e.currentTarget.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.preventDefault(); setSearch(''); } }} />
+            {search ? <button type="button" class="clear" aria-label="Clear Search" onClick={() => { setSearch(''); searchRef.current?.focus(); }}><Icon name="close" size={14} /></button> : <kbd aria-hidden="true">/</kbd>}
+          </label>
           <Seg value={filter} onChange={setFilter} label="Show" options={[{ value: 'all', label: 'All' }, { value: 'attention', label: 'Needs Attention' }, ...types.map((t) => ({ value: t, label: { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' }[t] }))]} />
         </div>
       </div>

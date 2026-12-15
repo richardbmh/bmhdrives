@@ -6,7 +6,7 @@ import './app.css';
 import './drives.css';
 import { Icon, Mark } from './icons.jsx';
 import { api, session, setAuthLost, AuthError } from './api.js';
-import { AppCtx, Field, Toasts, Asks, toast, Avatar } from './ui.jsx';
+import { AppCtx, Field, Toasts, Asks, toast, Avatar, useIndicator } from './ui.jsx';
 import { Overview } from './pages/overview.jsx';
 import { Drive } from './pages/drive.jsx';
 import { Hosts, Host } from './pages/hosts.jsx';
@@ -68,7 +68,7 @@ function Login({ setup, needCode, inHa, onDone }) {
 function ThemeSwitch({ onTheme }) {
   const [mode, setMode] = useState(document.documentElement.dataset.theme || 'dark');
   useEffect(() => { const on = () => setMode(document.documentElement.dataset.theme); addEventListener('bmhdrives-theme', on); return () => removeEventListener('bmhdrives-theme', on); }, []);
-  const pick = (next) => { setMode(chooseTheme(next)); onTheme(next); };
+  const pick = (next) => { setMode(chooseTheme(next, { animate: true })); onTheme(next); };
   return (
     <div class="seg theme-seg" role="group" aria-label="Theme">
       <button type="button" aria-pressed={mode === 'light'} onClick={() => pick('light')}><Icon name="sun" size={15} />Light</button>
@@ -90,7 +90,7 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
     return () => { removeEventListener('pointerdown', away); removeEventListener('keydown', esc); };
   }, [open]);
   const close = () => setOpen(false);
-  const flip = () => { const next = dark ? 'light' : 'dark'; setDark(chooseTheme(next) === 'dark'); onTheme(next); };
+  const flip = () => { const next = dark ? 'light' : 'dark'; setDark(chooseTheme(next, { animate: true }) === 'dark'); onTheme(next); };
   const admin = user.role === 'admin';
   return (
     <div class="profile" ref={ref}>
@@ -123,15 +123,23 @@ function Shell({ user, setUser, route, onSignOut, children, attention }) {
   const [menu, setMenu] = useState(false);
   useEffect(() => { const on = () => setScrolled(scrollY > 4); addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []);
   useEffect(() => setMenu(false), [route.join('/')]);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const esc = (e) => e.key === 'Escape' && setMenu(false);
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, [menu]);
   const nav = [['', 'Drives', attention], ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
   const current = route[0] === 'd' ? '' : route[0] === 'h' ? 'hosts' : route[0] || '';
+  // The menu toggling rewrites the nav's class, so the indicator is placed again then too.
+  const navRef = useIndicator(`${current}|${menu}`);
   const saveTheme = (theme) => { setUser({ ...user, theme }); api('api/me', { method: 'PUT', body: { theme } }).catch(() => {}); };
   return (
     <>
       <header class={`top ${scrolled ? 'scrolled' : ''}`}>
         <div class="col">
           <a class="brand" href="#/"><Mark size={24} />BmhDrives</a>
-          <nav class={`nav ${menu ? 'open' : ''}`} aria-label="Main" onClick={() => setMenu(false)}>
+          <nav class={`nav ${menu ? 'open' : ''}`} aria-label="Main" ref={navRef} onClick={() => setMenu(false)}>
             {nav.map(([p, label, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}>{label}{n ? <span class="n">{n}</span> : null}</a>)}
           </nav>
           <div class="top-end">
