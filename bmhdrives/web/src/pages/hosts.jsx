@@ -98,6 +98,8 @@ function Storage({ st }) {
   const vols = st.volumes || [];
   if (!pools.length && !vols.length) return null;
   const tone = (u, s) => (u / s > 0.9 ? 'var(--negative)' : u / s > 0.8 ? 'var(--warning)' : 'var(--accent)');
+  // "15.2 GB of 247 GB (6%)": what is used, out of the whole, then the share.
+  const used = (u, s) => `${bytes(u || 0)} of ${bytes(s, 0)} (${fmt(((u || 0) / s) * 100)}%)`;
   return (
     <>
       {pools.length > 0 && <>
@@ -111,7 +113,7 @@ function Storage({ st }) {
                   <span class="main">{p.name} <span class="faint">{p.kind}</span></span>
                   {/* RAID arrays report a size but not how full they are: the size alone, no bar. */}
                   {p.size && p.used != null ? <Bar value={p.used} max={p.size} color={tone(p.used, p.size)} /> : <span />}
-                  <span class="right num muted">{p.size ? (p.used != null ? `${fmt((p.used / p.size) * 100)}% of ${bytes(p.size, 0)}` : bytes(p.size, 0)) : ''}</span>
+                  <span class="right num muted">{p.size ? (p.used != null ? used(p.used, p.size) : bytes(p.size, 0)) : ''}</span>
                   <span class="right">{health && <Pill tone={/online|healthy|active|clean/i.test(health) ? 'positive' : 'negative'}>{health}</Pill>}</span>
                 </div>
                 {p.members?.length > 0 && <ul class="pool-members">{p.members.map((m) => (
@@ -130,7 +132,7 @@ function Storage({ st }) {
             <div class="usage vol" key={v.name + v.device}>
               <span><span class="main">{v.label || v.name}</span><span class="muted mono-wrap" style={{ display: 'block', fontSize: 13 }}>{[v.fs, v.device].filter(Boolean).join(' · ')}</span></span>
               <Bar value={v.used || 0} max={v.size} color={tone(v.used || 0, v.size)} />
-              <span class="right num muted">{fmt((v.used / v.size) * 100)}% of {bytes(v.size, 0)}</span>
+              <span class="right num muted">{used(v.used, v.size)}</span>
             </div>
           ))}
         </div>

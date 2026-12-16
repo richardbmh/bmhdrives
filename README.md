@@ -503,7 +503,7 @@ Start a self-test from a drive's page, or with the buttons in Home Assistant. Yo
 
 When a self-test started from BmhDrives, a schedule or Home Assistant finishes, a notice at the bottom left of the screen says whether it **passed**, **failed** or **stopped**, on whatever page you're on. **Open Self-Tests** goes to the drive's results. A passed test fades away after 15 seconds; a failed or stopped one stays until you dismiss it. If BmhDrives wasn't open when a test finished, its notice shows the next time you open it, for up to a day.
 
-<p align="center"><img src="docs/screenshot-test-results.png" alt="Two notices at the bottom left: a short self-test passed, and another one stopped" width="900"></p>
+<p align="center"><img src="docs/screenshot-test-results.png" alt="Three notices at the bottom left: a short self-test passed, one failed and one stopped" width="900"></p>
 
 **Schedules** (operators and administrators) run self-tests for you. Each schedule has:
 

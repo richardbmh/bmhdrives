@@ -236,6 +236,7 @@ const ev = [
   [8 * DAY, 'agent_update', 'positive', null, `Agent on pve-01: updated to ${AGENT_VERSION}`, '', made[1].id],
   // Self-tests that finished in the last hour: shown at the bottom left (docs/screenshot-test-results.png).
   [12 * 60000, 'test_passed', 'positive', vm, 'Short self-test passed on VM Storage (pve-01)', ''],
+  [30 * 60000, 'test_failed', 'critical', sick, 'Short self-test failed on Old Archive (garage-nas)', 'Completed: read failure. First error at LBA 1953525160.\nBack up its data and replace the drive.\nLocation: Bay 4 of garage-nas.'],
   [48 * 60000, 'test_failed', 'warning', worn, 'Short self-test stopped on Backup Disk (garage-nas)', 'Aborted by host.\nRun it again when the drive is idle.\nLocation: Bay 3 of garage-nas.'],
 ];
 for (const [ago, kind, level, d, title, message, hostId] of ev) insE.run(`e_demo${kind}${ago}`, now - ago, kind, level, d?.id || null, hostId || d?.host_id || null, title, message, '{}');

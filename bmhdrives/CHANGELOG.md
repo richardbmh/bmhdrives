@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.3 (2026-12-16)
+
+- **Host page: Pools And Arrays and Volumes show how much is used out of the whole, then the share**, such as "15.2 GB of 247 GB (6%)", in place of "6% of 247 GB". A RAID array still shows its size alone, since how full it is isn't known.
+
 ## 0.6.2 (2026-12-16)
 
 - **New: self-test results at the bottom left of the screen.** When a short or long self-test finishes, a notice says whether it passed, failed or stopped, on whichever page you're on, with a link to the drive's self-tests. A passed test fades away after 15 seconds; a failed or stopped one stays until you dismiss it. Results that finished while BmhDrives was closed show the next time you open it, up to a day back.
