@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.2 (2026-12-16)
+
+- **New: self-test results at the bottom left of the screen.** When a short or long self-test finishes, a notice says whether it passed, failed or stopped, on whichever page you're on, with a link to the drive's self-tests. A passed test fades away after 15 seconds; a failed or stopped one stays until you dismiss it. Results that finished while BmhDrives was closed show the next time you open it, up to a day back.
+- **Fixed: some self-tests still showed "The drive stopped the test without logging a result."** after 0.6.1. The correction skipped a test when the drive logged its result in the same power-on hour that the test was started, which is the usual case for a short self-test. Those tests now get the drive's real result at its next reading.
+- **Host page: Linux RAID arrays show their size**, not "0% of" their size and an empty bar, since how full an array is isn't known.
+- **Home Assistant: the README has step-by-step pictures** for installing from Home Assistant. The app store lists the repository as BmhDrives.
+- The Activity log names the host setting Read Every, as the app does.
+
 ## 0.6.1 (2026-12-16)
 
 Fixes from the first production run:

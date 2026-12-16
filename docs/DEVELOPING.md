@@ -79,4 +79,4 @@ Home Assistant offers an update only when the version in `config.yaml` changes, 
 
 1. Set the new version in `bmhdrives/server/package.json`, `bmhdrives/web/package.json` (and the top of both `package-lock.json` files), `bmhdrives/config.yaml`, `bmhdrives-agent/config.yaml` and `custom_components/bmhdrives/manifest.json`. When the agent's code changed, also raise `VERSION` in `bmhdrives/agent/agent.js` and its `package.json`, then run `node tools/sync-collector.mjs`.
 2. Move the **Unreleased** notes in `bmhdrives/CHANGELOG.md` under the new version, and add the agent's changes to `bmhdrives-agent/CHANGELOG.md`. The tests check that the versions agree and that both changelogs have an entry.
-3. Merge to main, then tag it: `git tag v0.6.1 && git push origin v0.6.1`. The **Images** workflow publishes `ghcr.io/richardbmh/bmhdrives` and `ghcr.io/richardbmh/bmhdrives-agent` as `0.6.1` and `latest`.
+3. Merge to main, then tag it: `git tag v0.6.2 && git push origin v0.6.2`. The **Images** workflow publishes `ghcr.io/richardbmh/bmhdrives` and `ghcr.io/richardbmh/bmhdrives-agent` as `0.6.1` and `latest`.

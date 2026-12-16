@@ -1,6 +1,7 @@
 // Screenshots of a running BmhDrives (start one with tools/demo.mjs), with headless Chrome over the
 // DevTools protocol. Set CHROME to the browser's path when it isn't in the usual macOS place.
 // Each route may end in |Button Text (click it first) and @width; THEME=light, MAXH=pixels,
+// NOTICES=1 to show the self-test results of the last day (otherwise only ones that finish later),
 // HOST_MAP=name to open the app under a made-up host name that points at this computer.
 // node tools/screenshots.mjs <base> <session token> <outdir> <route>...
 import { spawn } from 'node:child_process';
@@ -26,7 +27,7 @@ await send('Runtime.enable'); await send('Page.enable');
 await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: base + '/' }); await sleep(800);
-await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'dark'}')` });
+await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'dark'}'); ${process.env.NOTICES ? "localStorage.setItem('bmhdrives.test-notices', JSON.stringify({ from: 0, gone: [] }))" : "localStorage.removeItem('bmhdrives.test-notices')"}` });
 for (const r of routes) {
   const [spec, w] = r.split('@');
   const [route, click] = spec.split('|');

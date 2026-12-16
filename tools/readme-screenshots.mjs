@@ -45,9 +45,10 @@ const drive = (name) => drives.find((d) => d.name === name)?.id || (() => { thro
 const host = (name) => hosts.find((h) => h.name === name)?.id || (() => { throw new Error(`No demo host named ${name}`); })();
 
 // 3. Each picture: its file in docs/, the route (with |Button to press first, and @width), the theme
-// and the height to keep (0 keeps the whole page).
+// the height to keep (0 keeps the whole page), and any settings for tools/screenshots.mjs.
 const shots = [
   ['drives', '/', 'dark', 1440],
+  ['test-results', '/', 'dark', 1000, { NOTICES: '1' }],
   ['drive', `/d/${drive('Old Archive')}`, 'dark', 1420],
   ['attributes', `/d/${drive('Old Archive')}/attributes`, 'dark', 1260],
   ['trends', `/d/${drive('Backup Disk')}`, 'dark', 700],
@@ -72,10 +73,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-shots-'));
 let failed = 0;
 // ONLY=host,settings retakes just those.
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
-for (const [file, route, theme, maxh] of shots) {
+for (const [file, route, theme, maxh, extra] of shots) {
   if (only && !only.includes(file)) continue;
   const r = spawnSync(process.execPath, [path.join(root, 'tools/screenshots.mjs'), base, token, tmp, route], {
-    env: { ...process.env, HOST_MAP: HOST, THEME: theme, ...(maxh ? { MAXH: String(maxh) } : {}) },
+    env: { ...process.env, HOST_MAP: HOST, THEME: theme, ...(maxh ? { MAXH: String(maxh) } : {}), ...extra },
     stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',
   });
   const src = path.join(tmp, nameOf(route));

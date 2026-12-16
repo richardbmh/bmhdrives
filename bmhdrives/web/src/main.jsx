@@ -7,6 +7,7 @@ import './drives.css';
 import { Icon, Mark } from './icons.jsx';
 import { api, session, setAuthLost, AuthError } from './api.js';
 import { AppCtx, Field, Toasts, Asks, toast, Avatar, useIndicator } from './ui.jsx';
+import { TestNotices } from './testnotices.jsx';
 import { Overview } from './pages/overview.jsx';
 import { Drive } from './pages/drive.jsx';
 import { Hosts, Host } from './pages/hosts.jsx';
@@ -151,7 +152,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention }) {
       <main class="page col">{children}</main>
       <footer class="foot col">
         <span class="foot-links">
-          <span class="faint">BmhDrives {__VERSION__} · by Bmh Smart Systems</span>
+          <span class="faint">BmhDrives {__VERSION__}</span>
           <a href="#/about">About And Drive Care</a>
           {SUPPORT_URL && <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={14} />Buy Me A Coffee</a>}
         </span>
@@ -231,6 +232,7 @@ function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <Shell user={user} setUser={setUser} route={route} onSignOut={signOut} attention={attention}>{meta ? page : null}</Shell>
+      <TestNotices />
       <Toasts />
       <Asks />
     </AppCtx.Provider>

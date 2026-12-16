@@ -84,7 +84,7 @@ export function About() {
         {!on('short') && can('operator') && <a class="btn small" style={{ justifySelf: 'start' }} href="#/schedules">Add Recommended Schedules</a>}
       </Section>
 
-      <Section title="BmhDrives" desc={`Version ${meta?.version || __VERSION__} · by Bmh Smart Systems`}>
+      <Section title="BmhDrives" desc={`Version ${meta?.version || __VERSION__}`}>
         <p class="muted" style={{ margin: 0 }}>Attribute meanings and failure rates build on Scrutiny and Backblaze’s public drive data. System logos are from Simple Icons.</p>
         {SUPPORT_URL && <a class="btn primary" style={{ justifySelf: 'start' }} href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={16} />Buy Me A Coffee</a>}
       </Section>
