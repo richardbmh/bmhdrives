@@ -4,9 +4,11 @@
 
 **Drive health for every host you own, by [Bmh Smart Systems LLC](https://smartbmh.com/).**
 
-BmhDrives reads the SMART data of every hard drive, SSD and NVMe drive on your network and grades each one **Healthy**, **Replace Soon** or **Unhealthy**, with the reasons in plain words. It keeps each drive's history, runs short and long self-tests when you ask or on a schedule, shows each drive in the bay it sits in, and tracks warranties. Notifications go out through Home Assistant, email, Discord, Telegram or a webhook. In Home Assistant, every drive is a device with sensors and self-test buttons, and every schedule is a switch.
+BmhDrives reads the SMART data of every hard drive, SSD and NVMe drive on your network and grades each one **Healthy**, **Replace Soon** or **Unhealthy**, with the reasons in plain words. It keeps each drive's history, runs short and long self-tests when you ask or on a schedule, shows each drive in the bay it sits in, and tracks warranties. Notifications go out through email, Discord, Telegram, a webhook or Home Assistant.
 
-The server runs as a Home Assistant app, as a Docker container, or with Node.js. Small agents report to it from:
+BmhDrives runs on its own and doesn't need Home Assistant. If you do use Home Assistant, it fits in too: every drive becomes a device with sensors and self-test buttons, and every schedule becomes a switch.
+
+The server runs in Docker (recommended), with Node.js, or as a Home Assistant app. Small agents report to it from:
 
 - Linux, Proxmox VE, TrueNAS SCALE and Unraid
 - Windows and macOS
@@ -72,7 +74,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 
 Setting up takes seven steps. Only the first three are needed to see your drives:
 
-1. [Install the server](#1-install-the-server) on one machine: a Home Assistant app, a Docker container, or Node.js.
+1. [Install the server](#1-install-the-server) on one machine, with Docker (recommended), Node.js or a Home Assistant app.
 2. [Sign in for the first time](#2-sign-in-for-the-first-time) and create the administrator.
 3. [Add your hosts](#3-add-your-hosts): copy one command onto each machine with drives, then approve it.
 4. [Schedule self-tests](#4-schedule-self-tests) with one button.
@@ -84,21 +86,9 @@ Setting up takes seven steps. Only the first three are needed to see your drives
 
 The server keeps the database, grades the drives, runs schedules, sends notifications and serves the web app. It also reads the drives of the machine it runs on, so that machine needs no agent. Pick one way to run it.
 
-#### Option 1: Home Assistant app (recommended with Home Assistant)
+#### Option 1: Docker (recommended)
 
-1. In Home Assistant, open **Settings → Apps → App Store**, then **⋮ → Repositories**, and add `https://github.com/richardbmh/bmhdrives`.
-2. Install **BmhDrives**. In its **Info** tab, turn off **Protection Mode**, because reading drives needs raw access. Then start the app.
-3. Open **Drives** in the sidebar. Home Assistant signs you in (see [Sign in for the first time](#2-sign-in-for-the-first-time)).
-4. Home Assistant offers the integration under **Settings → Devices & services → Discovered**. Select **Add**. There's no key to copy.
-
-Install the integration in one of two ways:
-
-- **With HACS**: open **HACS → ⋮ → Custom repositories** and add this repository as an *Integration*.
-- **By hand**: copy `custom_components/bmhdrives` into Home Assistant's `config/custom_components/`, then restart Home Assistant.
-
-Home Assistant's own backups include the BmhDrives app and its data.
-
-#### Option 2: Docker, without Home Assistant
+Docker is the simplest way to run BmhDrives, on any Linux machine, NAS or server that runs Docker. You need Docker with Docker Compose.
 
 ```sh
 git clone https://github.com/richardbmh/bmhdrives.git
@@ -111,14 +101,14 @@ Then open `http://THIS-MACHINE:8097` and [sign in for the first time](#2-sign-in
 
 The container reads the host's own drives, so it runs with `--privileged` and with `/dev` mounted. If it shouldn't read them, remove those lines from `docker-compose.yml` and set `LOCAL_DRIVES=off`. The database, the HTTPS key and the daily backups are in the `data` folder next to `docker-compose.yml`.
 
-To connect Home Assistant to a BmhDrives server running in Docker:
+If you use Home Assistant and want your drives in it too (optional):
 
 1. In BmhDrives, create an API key under **Settings → API Keys**, with access *View And Run Self-Tests*.
-2. In Home Assistant, add the BmhDrives integration with the server's address and that key.
+2. Install the integration in Home Assistant (see [Home Assistant](#home-assistant)), then add it with the server's address and that key.
 
 To update, run `git pull && docker compose up -d --build`.
 
-#### Option 3: Node.js directly
+#### Option 2: Node.js directly
 
 This needs Node.js 22.13 or newer and smartmontools 7 or newer:
 
@@ -129,13 +119,18 @@ cd ../server && npm ci --omit=dev && sudo npm start
 
 `sudo` is needed only to read this machine's own drives. With `LOCAL_DRIVES=off`, any user can run it.
 
+#### Option 3: Home Assistant app
+
+Only if you already run Home Assistant OS or Supervised and want BmhDrives inside it. BmhDrives doesn't need Home Assistant, and Docker works with Home Assistant too.
+
+1. In Home Assistant, open **Settings → Apps → App Store**, then **⋮ → Repositories**, and add `https://github.com/richardbmh/bmhdrives`.
+2. Install **BmhDrives**. In its **Info** tab, turn off **Protection Mode**, because reading drives needs raw access. Then start the app.
+3. Open **Drives** in the sidebar. Home Assistant signs you in (see [Sign in for the first time](#2-sign-in-for-the-first-time)).
+4. Install the integration (see [Home Assistant](#home-assistant)). Home Assistant then offers it under **Settings → Devices & services → Discovered**. Select **Add**. There's no key to copy.
+
+Home Assistant's own backups include the BmhDrives app and its data.
+
 ### 2. Sign in for the first time
-
-**In the Home Assistant app**, open **Drives** in Home Assistant's sidebar. Home Assistant signs you in, so there's no password to make:
-
-- The first Home Assistant **administrator** to open it becomes BmhDrives' administrator.
-- Everyone else who opens it joins as a **viewer**. An administrator can give them another role under **Users** (see [Add users](#6-add-users)).
-- To make the first administrator another way, set `admin_password` in the app's **Configuration** tab before the first start.
 
 **With Docker or Node.js**, open `http://THIS-MACHINE:8097` in a browser:
 
@@ -147,6 +142,12 @@ cd ../server && npm ci --omit=dev && sudo npm start
 3. You're signed in, on the **Drives** page. The server's own drives appear after its first reading.
 
 Or set `ADMIN_PASSWORD` before the first start. That creates the user `admin` (or `ADMIN_USERNAME`) with that password, and asks you to choose a new one at the first sign-in.
+
+**In the Home Assistant app**, open **Drives** in Home Assistant's sidebar. Home Assistant signs you in, so there's no password to make:
+
+- The first Home Assistant **administrator** to open it becomes BmhDrives' administrator.
+- Everyone else who opens it joins as a **viewer**. An administrator can give them another role under **Users** (see [Add users](#6-add-users)).
+- To make the first administrator another way, set `admin_password` in the app's **Configuration** tab before the first start.
 
 ### 3. Add your hosts
 
@@ -621,7 +622,14 @@ Notifications that arrive together are sent as one message, so a host coming bac
 
 ## Home Assistant
 
-The integration is set up automatically with the app, or with an API key otherwise. It adds the following.
+Home Assistant is optional. BmhDrives works the same without it. If you use it, the BmhDrives integration shows your drives there too.
+
+Install the integration in one of two ways:
+
+- **With HACS**: open **HACS → ⋮ → Custom repositories** and add this repository as an *Integration*.
+- **By hand**: copy `custom_components/bmhdrives` into Home Assistant's `config/custom_components/`, then restart Home Assistant.
+
+With the Home Assistant app, Home Assistant then finds the integration on its own. With Docker or Node.js, add it with the server's address and an API key from **Settings → API Keys**. It adds the following.
 
 **For each drive**, a device under its host, with:
 
@@ -938,7 +946,7 @@ sudo docker volume ls -q | grep bmhdrives-agent | xargs -r sudo docker volume rm
 ### How it fits together
 
 ```
- hosts with drives                             BmhDrives server (Node, SQLite)        Home Assistant
+ hosts with drives                             BmhDrives server (Node, SQLite)        Home Assistant (optional)
  ┌───────────────────────────┐  HTTPS/HTTP    ┌──────────────────────────────┐ REST ┌───────────────────────┐
  │ agent (Linux, Proxmox,    │ ─────────────► │ grades · history · tests     │◄─────│ BmhDrives integration │
  │ TrueNAS, Unraid, Windows, │  reports, and  │ schedules · notify · web app │      │ devices, sensors,     │
@@ -949,11 +957,11 @@ sudo docker volume ls -q | grep bmhdrives-agent | xargs -r sudo docker volume rm
 
 - **The server** (`bmhdrives/`) is a Node.js app with a SQLite database and a Preact web app. It grades drives, keeps their history, runs schedules, sends notifications and serves the web app. It also reads the drives of the machine it runs on.
 - **Agents** run `smartctl` on each host every 15 minutes (adjustable) and send the results to the server. They pick up commands by long-polling, so the host needs no open port. Commands are: read now, start or stop a self-test, and update. While a self-test runs, the agent reports every minute.
-- **The Home Assistant integration** (`custom_components/bmhdrives/`) reads the server's API. It turns drives into devices, sensors, buttons and switches, and turns notifications into events.
+- **The Home Assistant integration** (`custom_components/bmhdrives/`), optional, reads the server's API. It turns drives into devices, sensors, buttons and switches, and turns notifications into events.
 
 | Folder | Contents |
 |---|---|
-| `bmhdrives/` | The server and web app. Runs as a Home Assistant app or on its own as a Docker container. |
+| `bmhdrives/` | The server and web app. Runs on its own in Docker or Node.js, or as a Home Assistant app. |
 | `bmhdrives/agent/` | The agent, its Dockerfile, and the installers for Linux, macOS and Windows. The server hands these out. |
 | `bmhdrives-agent/` | The agent as a Home Assistant app, for a Home Assistant host reporting to a BmhDrives server elsewhere. |
 | `custom_components/bmhdrives/` | The Home Assistant integration. |
