@@ -51,6 +51,13 @@ ol.steps li > p { margin: 0 0 8px; }
 .usage:first-child { border-top: 0; }
 .usage .main { font-weight: 500; }
 .usage .bar { height: 8px; }
+.pool { padding: 12px 0; border-top: 1px solid var(--rule); }
+.pool:first-child { border-top: 0; padding-top: 0; }
+.pool .usage { grid-template-columns: minmax(0, 1fr) minmax(120px, 240px) 130px 110px; padding: 0; border-top: 0; }
+.pool-members { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+.pool-members .mono, .mono-wrap { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.pool-scan { margin: 6px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.usage.vol { grid-template-columns: minmax(0, 1fr) minmax(120px, 240px) 130px; }
 .check-list { display: grid; gap: 8px; }
 .check-list label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .event-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; padding: 12px 4px; border-top: 1px solid var(--rule); align-items: start; }
@@ -69,6 +76,7 @@ ol.steps li > p { margin: 0 0 8px; }
 @media (max-width: 760px) {
   .usage { grid-template-columns: 1fr auto; }
   .usage .bar { grid-column: 1 / -1; }
+  .pool .usage { grid-template-columns: 1fr auto; }
   .kv { grid-template-columns: 1fr; gap: 2px; }
   .kv dd { margin-bottom: 8px; }
 }

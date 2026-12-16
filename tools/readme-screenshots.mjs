@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Retakes every screenshot in the README from the demo, in one go.
-//   node tools/readme-screenshots.mjs
+//   node tools/readme-screenshots.mjs            (ONLY=host,settings for just those)
 // It starts tools/demo.mjs (made-up hosts and drives, its own ports and a temporary folder), takes
 // each picture with tools/screenshots.mjs into docs/, then stops the demo, which deletes its data.
 // Needs Google Chrome (the usual macOS place, or set CHROME to its path) and a built web app
@@ -52,7 +52,7 @@ const shots = [
   ['attributes', `/d/${drive('Old Archive')}/attributes`, 'dark', 1260],
   ['trends', `/d/${drive('Backup Disk')}`, 'dark', 700],
   ['hosts', '/hosts', 'dark', 900],
-  ['host', `/h/${host('garage-nas')}`, 'dark', 1140],
+  ['host', `/h/${host('garage-nas')}`, 'dark', 1560],
   ['agents', '/agents', 'dark', 1040],
   ['add-agent', '/agents/add', 'dark', 1100],
   ['schedules', '/schedules', 'dark', 520],
@@ -70,7 +70,10 @@ const shots = [
 const nameOf = (route) => { const [spec, w] = route.split('@'); return (spec.replace(/\W+/g, '_') || 'home') + (w ? `_${w}` : '') + '.png'; };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-shots-'));
 let failed = 0;
+// ONLY=host,settings retakes just those.
+const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 for (const [file, route, theme, maxh] of shots) {
+  if (only && !only.includes(file)) continue;
   const r = spawnSync(process.execPath, [path.join(root, 'tools/screenshots.mjs'), base, token, tmp, route], {
     env: { ...process.env, HOST_MAP: HOST, THEME: theme, ...(maxh ? { MAXH: String(maxh) } : {}) },
     stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',

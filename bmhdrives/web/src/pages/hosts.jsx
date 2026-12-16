@@ -80,13 +80,13 @@ export function Host({ id }) {
       <div class="strip" style={{ '--n': 4 }}>
         <div><span>Drives</span><strong>{live.length}</strong></div>
         <div><span>Last Report</span><strong style={{ fontSize: 18 }}>{h.last_report ? ago(h.last_report) : 'Never'}</strong></div>
-        <div><span>Reads Every</span><strong>{h.interval}<small>min</small></strong>{h.reading?.standby ? <em>Sleeping drives left asleep</em> : <em>Wakes sleeping drives</em>}</div>
+        <div><span>Reads Every</span><strong>{h.interval % 60 === 0 ? h.interval / 60 : h.interval}<small>{h.interval % 60 === 0 ? (h.interval === 60 ? 'hour' : 'hours') : 'min'}</small></strong>{h.reading?.standby ? <em>Sleeping drives left asleep</em> : <em>Wakes sleeping drives</em>}</div>
         <div><span>Up For</span><strong style={{ fontSize: 18 }}>{sys.uptime_s ? age(sys.uptime_s / 3600) : '—'}</strong></div>
       </div>
-      <HostBays host={h} drives={drives} onChange={q.reload} />
       <div class="section-row"><h2>Drives</h2></div>
       <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see any drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : 'Nothing reported yet.'}</Empty>}</div>
       <Storage st={st} />
+      <HostBays host={h} drives={drives} onChange={q.reload} />
       {!h.local && <AgentPanel h={h} onChange={q.reload} />}
       {can('admin') && <HostSettings h={h} onChange={q.reload} />}
     </>
@@ -97,29 +97,44 @@ function Storage({ st }) {
   const pools = [...(st.pools || []), ...(st.arrays || []).map((a) => ({ ...a, kind: a.level ? a.level.toUpperCase() : 'RAID', members: a.members.map((m) => ({ path: m, state: '' })) }))];
   const vols = st.volumes || [];
   if (!pools.length && !vols.length) return null;
+  const tone = (u, s) => (u / s > 0.9 ? 'var(--negative)' : u / s > 0.8 ? 'var(--warning)' : 'var(--accent)');
   return (
-    <div class="grid two" style={{ marginTop: 'var(--gap)' }}>
-      {pools.length > 0 && <div class="panel">
-        <div class="panel-head"><h2>Pools And Arrays</h2></div>
-        {pools.map((p) => (
-          <div class="usage" key={p.name}>
-            <span><span class="main">{p.name} <span class="faint">{p.kind}</span></span><span class="sub muted" style={{ display: 'block', fontSize: 13 }}>{[p.members?.map((m) => m.path.replace('/dev/disk/by-id/', '')).join(', '), p.progress ? `rebuilding ${p.progress}%` : '', p.scan].filter(Boolean).join(' · ')}</span></span>
-            {p.size ? <Bar value={p.used || 0} max={p.size} color={p.used / p.size > 0.9 ? 'var(--negative)' : 'var(--accent)'} /> : <span />}
-            <span class="right"><Pill tone={/online|healthy|active|clean/.test(p.health || p.state) ? 'positive' : 'negative'}>{(p.health || p.state || '').toUpperCase()}</Pill></span>
-          </div>
-        ))}
-      </div>}
-      {vols.length > 0 && <div class="panel">
-        <div class="panel-head"><h2>Volumes</h2></div>
-        {vols.filter((v) => v.size).map((v) => (
-          <div class="usage" key={v.name + v.device}>
-            <span><span class="main">{v.label || v.name}</span><span class="muted" style={{ display: 'block', fontSize: 13 }}>{[v.fs, v.device].filter(Boolean).join(' · ')}</span></span>
-            <Bar value={v.used || 0} max={v.size} color={v.used / v.size > 0.9 ? 'var(--negative)' : v.used / v.size > 0.8 ? 'var(--warning)' : 'var(--accent)'} />
-            <span class="right num muted">{fmt((v.used / v.size) * 100)}% of {bytes(v.size, 0)}</span>
-          </div>
-        ))}
-      </div>}
-    </div>
+    <>
+      {pools.length > 0 && <>
+        <div class="section-row"><h2>Pools And Arrays</h2></div>
+        <div class="panel">
+          {pools.map((p) => {
+            const health = (p.health || p.state || '').toUpperCase();
+            return (
+              <div class="pool" key={p.name}>
+                <div class="usage">
+                  <span class="main">{p.name} <span class="faint">{p.kind}</span></span>
+                  {p.size ? <Bar value={p.used || 0} max={p.size} color={tone(p.used || 0, p.size)} /> : <span />}
+                  <span class="right num muted">{p.size ? `${fmt(((p.used || 0) / p.size) * 100)}% of ${bytes(p.size, 0)}` : ''}</span>
+                  <span class="right">{health && <Pill tone={/online|healthy|active|clean/i.test(health) ? 'positive' : 'negative'}>{health}</Pill>}</span>
+                </div>
+                {p.members?.length > 0 && <ul class="pool-members">{p.members.map((m) => (
+                  <li key={m.path}><span class="mono">{m.path.replace('/dev/disk/by-id/', '')}</span>{m.state && !/^online$/i.test(m.state) && <span class="faint"> {m.state}</span>}</li>
+                ))}</ul>}
+                {(p.progress || p.scan) && <p class="pool-scan muted">{p.progress ? `Rebuilding, ${p.progress}% done` : p.scan.charAt(0).toUpperCase() + p.scan.slice(1)}</p>}
+              </div>
+            );
+          })}
+        </div>
+      </>}
+      {vols.length > 0 && <>
+        <div class="section-row"><h2>Volumes</h2></div>
+        <div class="panel">
+          {vols.filter((v) => v.size).map((v) => (
+            <div class="usage vol" key={v.name + v.device}>
+              <span><span class="main">{v.label || v.name}</span><span class="muted mono-wrap" style={{ display: 'block', fontSize: 13 }}>{[v.fs, v.device].filter(Boolean).join(' · ')}</span></span>
+              <Bar value={v.used || 0} max={v.size} color={tone(v.used || 0, v.size)} />
+              <span class="right num muted">{fmt((v.used / v.size) * 100)}% of {bytes(v.size, 0)}</span>
+            </div>
+          ))}
+        </div>
+      </>}
+    </>
   );
 }
 

@@ -521,7 +521,7 @@ The About page checks each of these settings against yours:
 
 | Setting | Recommended | Default |
 |---|---|---|
-| Read Every | 15–60 minutes | 15 minutes |
+| Read Every | 15–60 minutes | 60 minutes |
 | Leave Sleeping Drives Asleep | On | On |
 | Look For New Drives Every | 6 hours or more | 6 hours |
 | Read Hard Drives Only While Spinning | On (or wake every 24 hours or more) | On |
@@ -837,7 +837,7 @@ All of them are stored as hashes and can be revoked.
 | SSD Life Used Limit | 90% | The share of its rated writes an SSD has used. |
 | Age Limit | 0 (off) | Years of power-on time after which a drive is Replace Soon. |
 | Warranty Reminder | 30 days | 0 turns it off. |
-| Read Every | 15 min | Each host can change it. |
+| Read Every | 60 min | Each host can change it. |
 | Host Not Reporting After | 0 | 0 means after three missed readings. |
 | Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
 | Read Hard Drives Only While Spinning | On | A sleeping drive is never woken to be read. |
@@ -956,7 +956,7 @@ sudo docker volume ls -q | grep bmhdrives-agent | xargs -r sudo docker volume rm
 ```
 
 - **The server** (`bmhdrives/`) is a Node.js app with a SQLite database and a Preact web app. It grades drives, keeps their history, runs schedules, sends notifications and serves the web app. It also reads the drives of the machine it runs on.
-- **Agents** run `smartctl` on each host every 15 minutes (adjustable) and send the results to the server. They pick up commands by long-polling, so the host needs no open port. Commands are: read now, start or stop a self-test, and update. While a self-test runs, the agent reports every minute.
+- **Agents** run `smartctl` on each host every hour (adjustable) and send the results to the server. They pick up commands by long-polling, so the host needs no open port. Commands are: read now, start or stop a self-test, and update. While a self-test runs, the agent reports every minute.
 - **The Home Assistant integration** (`custom_components/bmhdrives/`), optional, reads the server's API. It turns drives into devices, sensors, buttons and switches, and turns notifications into events.
 
 | Folder | Contents |
@@ -1022,7 +1022,7 @@ Home Assistant offers an update only when the version in `config.yaml` changes, 
 
 1. Set the new version in `bmhdrives/server/package.json`, `bmhdrives/web/package.json` (and the top of both `package-lock.json` files), `bmhdrives/config.yaml`, `bmhdrives-agent/config.yaml` and `custom_components/bmhdrives/manifest.json`. When the agent's code changed, also raise `VERSION` in `bmhdrives/agent/agent.js` and its `package.json`, then run `node tools/sync-collector.mjs`.
 2. Move the **Unreleased** notes in `bmhdrives/CHANGELOG.md` under the new version, and add the agent's changes to `bmhdrives-agent/CHANGELOG.md`. The tests check that the versions agree and that both changelogs have an entry.
-3. Merge to main, then tag it: `git tag v0.6.0 && git push origin v0.6.0`. The **Images** workflow publishes `ghcr.io/richardbmh/bmhdrives` and `ghcr.io/richardbmh/bmhdrives-agent` as `0.6.0` and `latest`.
+3. Merge to main, then tag it: `git tag v0.6.1 && git push origin v0.6.1`. The **Images** workflow publishes `ghcr.io/richardbmh/bmhdrives` and `ghcr.io/richardbmh/bmhdrives-agent` as `0.6.1` and `latest`.
 
 ## Support
 

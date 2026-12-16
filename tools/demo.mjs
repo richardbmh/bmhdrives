@@ -107,7 +107,7 @@ const HOSTS = [
       drive('smart-nvme.json', '/dev/nvme0', { model: 'Samsung SSD 980 PRO 1TB', bytes: 1e12, temp: 41, hours: 9120, wear: 4 }),
     ],
     storage: { pools: [
-      { name: 'tank', kind: 'zfs', size: 50e12, used: 31.4e12, free: 18.6e12, health: 'online', members: [], scan: 'scrub repaired 0B with 0 errors' },
+      { name: 'tank', kind: 'zfs', size: 50e12, used: 31.4e12, free: 18.6e12, health: 'online', members: ['ata-WDC_WD140EDGZ-11B2DA2_9LG5K2RA', 'ata-WDC_WD140EDGZ-11B2DA2_9LG5M8TP', 'ata-WDC_WD140EDGZ-11B2DA2_Y5H3ZB1C', 'ata-ST8000VN004-2M2101_WSD4Q7RX'].map((m) => ({ path: `/dev/disk/by-id/${m}`, state: 'ONLINE' })), scan: 'scrub repaired 0B in 05:12:41 with 0 errors on Sun Dec 13 05:36:02 2026' },
       { name: 'apps', kind: 'zfs', size: 0.96e12, used: 0.21e12, free: 0.75e12, health: 'online', members: [], scan: null },
     ], arrays: [], volumes: [] },
     bays: { model: 'Garage NAS', preset: 'nas6', bays: { count: 6, cols: 6, orientation: 'vertical', form: '3.5' }, m2: { count: 2 }, place: ['b1', 'b2', 'b3', 'b4', 'b6', 'm1'] },

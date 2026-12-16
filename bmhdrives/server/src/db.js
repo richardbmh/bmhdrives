@@ -95,7 +95,7 @@ export const DEFAULT_PREFS = {
   tempLimitSsd: 70,
   maxAgeYears: 0,
   nvmeWearPct: 90,
-  intervalMin: 15,        // how often hosts report (agents follow the server's value)
+  intervalMin: 60,        // how often hosts report (agents follow the server's value)
   standby: true,          // leave sleeping drives asleep (read them when awake, and every wakeHours)
   scanHours: 6,           // with standby: look for new or removed drives this often (listing can wake drives)
   wakeHours: 0,           // with standby: read a drive that slept through every reading this often (0: never, only while spinning)

@@ -56,14 +56,16 @@ if (t) {
   if (DRIVES[dev].protocol === 'ATA') {
     j.ata_smart_data = j.ata_smart_data || {};
     j.ata_smart_data.self_test = { status: running ? { value: 240 + Math.ceil(remaining / 10), string: 'in progress', remaining_percent: remaining } : { value: 0, string: 'completed without error', passed: true } };
+    // Like smartctl -x: the extended log where the sample has one, else the standard log.
     j.ata_smart_self_test_log = j.ata_smart_self_test_log || { standard: { table: [] } };
-    j.ata_smart_self_test_log.standard = j.ata_smart_self_test_log.standard || { table: [] };
+    const logKey = j.ata_smart_self_test_log.extended ? 'extended' : 'standard';
+    j.ata_smart_self_test_log[logKey] = j.ata_smart_self_test_log[logKey] || { table: [] };
     const ataEntry = (x) => (x.aborted
       ? { type: { value: 1, string: `${x.kind === 'long' ? 'Extended' : 'Short'} offline` }, status: { value: 16, string: 'Aborted by host', passed: true }, lifetime_hours: hours }
       : x.fail
         ? { type: { value: 1, string: `${x.kind === 'long' ? 'Extended' : 'Short'} offline` }, status: { value: 121, string: 'Completed: read failure', passed: false }, lifetime_hours: hours, lba: 123456 }
         : { type: { value: 1, string: `${x.kind === 'long' ? 'Extended' : 'Short'} offline` }, status: { value: 0, string: 'Completed without error', passed: true }, lifetime_hours: hours });
-    j.ata_smart_self_test_log.standard.table = [...(running ? [] : [ataEntry(t)]), ...(t.history || []).map(ataEntry), ...(j.ata_smart_self_test_log.standard.table || [])];
+    j.ata_smart_self_test_log[logKey].table = [...(running ? [] : [ataEntry(t)]), ...(t.history || []).map(ataEntry), ...(j.ata_smart_self_test_log[logKey].table || [])];
   } else if (DRIVES[dev].protocol === 'NVMe') {
     const nvmeEntry = (x) => ({ self_test_code: { value: x.kind === 'long' ? 2 : 1, string: x.kind === 'long' ? 'Extended' : 'Short' }, self_test_result: x.aborted ? { value: 1, string: 'Aborted: Self-test command' } : { value: x.fail ? 5 : 0, string: x.fail ? 'Completed: failed segments' : 'Completed without error' }, power_on_hours: hours });
     j.nvme_self_test_log = { current_self_test_operation: { value: running ? (t.kind === 'long' ? 2 : 1) : 0 }, current_self_test_completion_percent: 100 - remaining, table: [...(running ? [] : [nvmeEntry(t)]), ...(t.history || []).map(nvmeEntry)] };

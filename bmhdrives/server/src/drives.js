@@ -139,6 +139,11 @@ export async function ingestReport(host, report) {
   return { anyRunning };
 }
 
+const NO_RESULT = 'The drive stopped the test without logging a result.';
+// ATA self-test logs keep power-on hours in 16 bits, so past 65,535 hours they start again from 0.
+// Brings a full hour count into the log's range when the log's value has wrapped.
+const logHours = (full, logged) => (full >= 65536 && logged < 65536 ? full % 65536 : full);
+
 // Matches the drive's own self-test log with the tests BmhDrives started, finishes them, and
 // records tests started some other way (another tool, the drive's own schedule).
 async function followTests(d, host, tests, isNew) {
@@ -162,23 +167,33 @@ async function followTests(d, host, tests, isNew) {
     // to begin), then take the newest entry from this test's hour on, or call it stopped.
     const fresh = t.baseline && sig !== t.baseline ? tests.log.find((x) => x.result !== 'running') : null;
     if (!fresh && now - t.started_at < 120000) { stillOpen = true; continue; }
-    const done = fresh || tests.log.find((x) => x.result !== 'running' && (x.hours == null || t.hours == null || x.hours >= t.hours));
+    const done = fresh || tests.log.find((x) => x.result !== 'running' && (x.hours == null || t.hours == null || x.hours >= logHours(t.hours, x.hours)));
     const status = done ? (done.result === 'passed' ? 'passed' : done.result === 'failed' ? 'failed' : 'aborted') : 'aborted';
     await db.run('UPDATE tests SET status = ?, finished_at = ?, message = ?, hours = COALESCE(?, hours), lba = ? WHERE id = ?',
-      [status, now, done?.text || 'The drive stopped the test without logging a result.', done?.hours ?? null, done?.lba ?? null, t.id]);
+      [status, now, done?.text || NO_RESULT, done?.hours ?? null, done?.lba ?? null, t.id]);
     const label = `${KIND_LABEL[t.kind] || ''} self-test`.trim();
     if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed on ${driveName(d)} (${host.name})`, message: [`${done?.text || ''}${done?.lba != null ? ` First error at LBA ${done.lba}.` : ''}`.trim(), NEXT_STEP.unhealthy].filter(Boolean).join('\n') });
     else if (status === 'passed') await emit('test_passed', { level: 'positive', drive: d, host, title: `${label} passed on ${driveName(d)} (${host.name})` });
     else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} stopped on ${driveName(d)} (${host.name})`, message: [done?.text, 'Run it again when the drive is idle.'].filter(Boolean).join('\n') });
   }
   // The drive's own log: record entries we haven't seen (all of them the first time we see the drive).
-  const known = await db.all('SELECT kind, hours, source FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
+  const known = await db.all('SELECT id, kind, hours, source, status, message FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
   const has = new Set(known.map((k) => `${k.kind}|${k.hours}`));
   const top = known.reduce((a, k) => Math.max(a, k.hours), -1);
   // The whole log is taken the first time it's read: for a new drive, or after migration 0010 cleared it.
   const whole = isNew || !known.some((k) => k.source === 'drive');
   for (const x of tests.log.slice(0, 50).reverse()) {
     if (x.result === 'running' || x.hours == null || has.has(`${x.kind}|${x.hours}`)) continue;
+    // A test once closed as "stopped without a result" (the log wasn't read): the drive's entry for
+    // that hour is its real result.
+    const guess = known.find((k) => k.status === 'aborted' && k.message === NO_RESULT && k.kind === x.kind && [0, 1].includes(x.hours - logHours(k.hours, x.hours)));
+    if (guess) {
+      const status = x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted';
+      await db.run('UPDATE tests SET status = ?, message = ?, hours = ?, lba = ? WHERE id = ?', [status, x.text, x.hours, x.lba, guess.id]);
+      guess.message = null;
+      has.add(`${x.kind}|${x.hours}`);
+      continue;
+    }
     if (!whole && x.hours <= top) continue;
     has.add(`${x.kind}|${x.hours}`);
     await db.run('INSERT INTO tests(id, drive_id, kind, source, requested_at, finished_at, status, message, hours, lba) VALUES(?,?,?,?,?,?,?,?,?,?)',
