@@ -48,7 +48,7 @@ const host = (name) => hosts.find((h) => h.name === name)?.id || (() => { throw 
 // and the height to keep (0 keeps the whole page).
 const shots = [
   ['drives', '/', 'dark', 1440],
-  ['drive', `/d/${drive('Old Archive')}`, 'dark', 1260],
+  ['drive', `/d/${drive('Old Archive')}`, 'dark', 1420],
   ['attributes', `/d/${drive('Old Archive')}/attributes`, 'dark', 1260],
   ['trends', `/d/${drive('Backup Disk')}`, 'dark', 700],
   ['hosts', '/hosts', 'dark', 900],
@@ -56,7 +56,7 @@ const shots = [
   ['agents', '/agents', 'dark', 1040],
   ['add-agent', '/agents/add', 'dark', 1100],
   ['schedules', '/schedules', 'dark', 520],
-  ['add-schedule', '/schedules|Add Schedule', 'dark', 800],
+  ['add-schedule', '/schedules|Add Schedule', 'dark', 880],
   ['notifications', '/alerts', 'dark', 1260],
   ['users', '/users', 'dark', 760],
   ['activity', '/activity', 'dark', 900],

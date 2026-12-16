@@ -73,10 +73,10 @@ export function About() {
 
       <Section title="Recommended Settings" desc={`${good} of ${rows.length} match the recommendation.`}>
         <div class="table-wrap">
-          <table class="rows">
+          <table class="rows rec">
             <thead><tr><th>Setting</th><th>Recommended</th><th>Yours</th><th class="right">Status</th></tr></thead>
             <tbody>{rows.map(([k, rec, yours, ok]) => (
-              <tr key={k}><td><span class="main">{k}</span></td><td class="muted">{rec}</td><td>{yours}</td>
+              <tr key={k}><td class="wrap"><span class="main">{k}</span></td><td class="muted wrap">{rec}</td><td class="wrap">{yours}</td>
                 <td class="right">{ok ? <Pill tone="positive" icon="check">Recommended</Pill> : <Pill tone="warning" icon="alert">Review</Pill>}</td></tr>
             ))}</tbody>
           </table>
