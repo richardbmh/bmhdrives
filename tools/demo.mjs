@@ -234,6 +234,9 @@ const ev = [
   [26 * HOUR, 'host_offline', 'warning', null, 'office-pc stopped reporting', 'No report since yesterday, 6:12 PM.\nCheck that the host and its agent are running.', made[4].id],
   [25 * HOUR, 'host_back', 'positive', null, 'office-pc is reporting again', '', made[4].id],
   [8 * DAY, 'agent_update', 'positive', null, `Agent on pve-01: updated to ${AGENT_VERSION}`, '', made[1].id],
+  // Self-tests that finished in the last hour: shown at the bottom left (docs/screenshot-test-results.png).
+  [12 * 60000, 'test_passed', 'positive', vm, 'Short self-test passed on VM Storage (pve-01)', ''],
+  [48 * 60000, 'test_failed', 'warning', worn, 'Short self-test stopped on Backup Disk (garage-nas)', 'Aborted by host.\nRun it again when the drive is idle.\nLocation: Bay 3 of garage-nas.'],
 ];
 for (const [ago, kind, level, d, title, message, hostId] of ev) insE.run(`e_demo${kind}${ago}`, now - ago, kind, level, d?.id || null, hostId || d?.host_id || null, title, message, '{}');
 db.close();

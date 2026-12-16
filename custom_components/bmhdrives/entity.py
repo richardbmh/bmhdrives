@@ -23,7 +23,7 @@ def link(coordinator, path: str = "") -> str:
 
 def hub_device(coordinator) -> DeviceInfo:
     return DeviceInfo(
-        identifiers={(DOMAIN, "hub")}, name="BmhDrives", manufacturer="Bmh Smart Systems", model="BmhDrives server",
+        identifiers={(DOMAIN, "hub")}, name="BmhDrives", manufacturer="BmhDrives", model="BmhDrives server",
         sw_version=(coordinator.data or {}).get("version"), configuration_url=link(coordinator),
     )
 

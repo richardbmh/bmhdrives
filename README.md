@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/logo.png" alt="BmhDrives by Bmh Smart Systems" width="400"></p>
+<p align="center"><img src="docs/logo.png" alt="BmhDrives" width="400"></p>
 
 # BmhDrives
 
-**Drive health for every host you own, by [Bmh Smart Systems LLC](https://smartbmh.com/).**
+**Drive health for every host you own. Free and open source.**
 
 BmhDrives reads the SMART data of every hard drive, SSD and NVMe drive on your network and grades each one **Healthy**, **Replace Soon** or **Unhealthy**, with the reasons in plain words. It keeps each drive's history, runs short and long self-tests when you ask or on a schedule, shows each drive in the bay it sits in, and tracks warranties. Notifications go out through email, Discord, Telegram, a webhook or Home Assistant.
 
@@ -22,7 +22,7 @@ The server runs in Docker (recommended), with Node.js, or as a Home Assistant ap
 
 - [What BmhDrives does](#what-bmhdrives-does)
 - [Get started](#get-started)
-  1. [Install the server](#1-install-the-server)
+  1. [Install the server](#1-install-the-server): with [Docker](#option-1-docker-recommended), [Node.js](#option-2-nodejs-directly) or [from Home Assistant](#option-3-install-from-home-assistant)
   2. [Sign in for the first time](#2-sign-in-for-the-first-time)
   3. [Add your hosts](#3-add-your-hosts)
   4. [Schedule self-tests](#4-schedule-self-tests)
@@ -118,16 +118,43 @@ cd ../server && npm ci --omit=dev && sudo npm start
 
 `sudo` is needed only to read this machine's own drives. With `LOCAL_DRIVES=off`, any user can run it.
 
-#### Option 3: Home Assistant app
+#### Option 3: Install from Home Assistant
 
-Only if you already run Home Assistant OS or Supervised and want BmhDrives inside it. BmhDrives doesn't need Home Assistant, and Docker works with Home Assistant too.
+Use this if you run Home Assistant OS or Supervised and want BmhDrives inside it. BmhDrives doesn't need Home Assistant, and Docker works with Home Assistant too.
 
-1. In Home Assistant, open **Settings → Apps → App Store**, then **⋮ → Repositories**, and add `https://github.com/richardbmh/bmhdrives`.
-2. Install **BmhDrives**. In its **Info** tab, turn off **Protection Mode**, because reading drives needs raw access. Then start the app.
-3. Open **Drives** in the sidebar. Home Assistant signs you in (see [Sign in for the first time](#2-sign-in-for-the-first-time)).
-4. Install the integration (see [Home Assistant](#home-assistant)). Home Assistant then offers it under **Settings → Devices & services → Discovered**. Select **Add**. There's no key to copy.
+**1. Open Settings, then Apps.**
 
-Home Assistant's own backups include the BmhDrives app and its data.
+<p align="center"><img src="docs/ha-install-1-apps.png" alt="Home Assistant's Settings, with Apps selected" width="600"></p>
+
+**2. Select Install app, at the bottom right.** The app store opens.
+
+<p align="center"><img src="docs/ha-install-2-install-app.png" alt="The Install app button" width="300"></p>
+
+**3. Open the ⋮ menu at the top right, and select Repositories.**
+
+<p align="center"><img src="docs/ha-install-3-repositories.png" alt="The menu with Check for updates, Repositories and Registry credentials" width="300"></p>
+
+**4. Add this repository:** paste `https://github.com/richardbmh/bmhdrives`, select **Add**, and close the window once it shows in the list.
+
+<p align="center"><img src="docs/ha-install-4-added.png" alt="The BmhDrives repository in the list of repositories" width="300"></p>
+
+**5. Search the app store for BmhDrives**, and select the **BmhDrives** app.
+
+<p align="center"><img src="docs/ha-install-5-search.png" alt="Two apps found: BmhDrives and BmhDrives Agent" width="600"></p>
+
+- **BmhDrives** is the server. Pick it if BmhDrives should run inside Home Assistant.
+- **BmhDrives Agent** is only for when the server already runs somewhere else, such as in Docker. It sends this Home Assistant machine's drives to that server. See [Add your hosts](#3-add-your-hosts).
+
+**6. Select Install.** Then, in the app's **Info** tab:
+
+1. Turn off **Protection Mode**. Reading drives needs raw access to them.
+2. Make sure **Show in sidebar** is on, then select **Start**.
+
+**7. Open Drives in the sidebar.** Home Assistant signs you in, and the first Home Assistant administrator to open it becomes BmhDrives' administrator (see [Sign in for the first time](#2-sign-in-for-the-first-time)).
+
+**8. To see your drives as Home Assistant devices (optional)**, install the integration (see [Home Assistant](#home-assistant)). Home Assistant then offers it under **Settings → Devices & services → Discovered**. Select **Add**. There's no key to copy.
+
+To update, open the app in **Settings → Apps** and select **Update** when one is offered. Home Assistant's own backups include the BmhDrives app and its data.
 
 ### 2. Sign in for the first time
 
@@ -303,15 +330,16 @@ A drive's page has six tabs:
 
 <p align="center"><img src="docs/screenshot-host.png" alt="A TrueNAS host: its six bays and two M.2 slots lit by drive health, and its drives with warranty status" width="900"></p>
 
-A host's page has these sections:
+A host's page has these sections, from top to bottom:
 
-- **Header**: whether the host is reporting, plus its system, CPU, memory, reading interval and uptime.
-- **Bays**: its chassis, drawn as it looks.
+- **Header**: whether the host is reporting and what it runs, then its number of drives, when it last reported, how often it's read and how long it has been up.
 - **Drives**: every drive on the host, with its warranty.
-- **Pools And Arrays**: ZFS pools and Linux RAID arrays, with their health and last scrub.
+- **Pools And Arrays**: ZFS pools and Linux RAID arrays, with their health, their drives and their last scrub or rebuild.
 - **Volumes**: how full each volume is.
+- **Bays**: its chassis, drawn as it looks.
+- **Agent** status (hosts with an agent): whether the agent is connected and encrypted, its version and whether an update is available, how long it has run, its memory, and how long its last reading took. Administrators can update it from here.
 - **Host Settings** (administrators): reading options for this host only, such as its name, how often to read it, sleeping drives, extra drives behind a RAID card, and drives to skip. Empty fields use the defaults from Settings.
-- **Agent**, or **This Server** for the server's own machine (administrators): **Replace Agent Key**, **Turn Off** to stop reading the host for a while, **Delete Host** to remove it with its drives and history, and the commands to remove the agent from the machine.
+- **Agent** controls, or **This Server** for the server's own machine (administrators): **Replace Agent Key**, **Turn Off** to stop reading the host for a while, **Delete Host** to remove it with its drives and history, and the command to remove the agent from the machine.
 
 **Read Now** asks this host for a fresh reading, and **Edit Bays** draws its bays (see [Bays](#bays)).
 
@@ -472,6 +500,10 @@ Start a self-test from a drive's page, or with the buttons in Home Assistant. Yo
 - While the test runs, the drive shows **Testing** and its progress, and its host reports every minute.
 - The result goes to the drive's **Self-Tests** tab.
 - A failed self-test makes the drive **Unhealthy** and sends a notification.
+
+When a self-test started from BmhDrives, a schedule or Home Assistant finishes, a notice at the bottom left of the screen says whether it **passed**, **failed** or **stopped**, on whatever page you're on. **Open Self-Tests** goes to the drive's results. A passed test fades away after 15 seconds; a failed or stopped one stays until you dismiss it. If BmhDrives wasn't open when a test finished, its notice shows the next time you open it, for up to a day.
+
+<p align="center"><img src="docs/screenshot-test-results.png" alt="Two notices at the bottom left: a short self-test passed, and another one stopped" width="900"></p>
 
 **Schedules** (operators and administrators) run self-tests for you. Each schedule has:
 
@@ -907,3 +939,5 @@ BmhDrives builds on [Scrutiny](https://github.com/AnalogJ/scrutiny) by Jason Kul
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<sub>Made by [Bmh Smart Systems LLC](https://smartbmh.com/).</sub>

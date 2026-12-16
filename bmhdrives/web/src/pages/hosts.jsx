@@ -109,8 +109,9 @@ function Storage({ st }) {
               <div class="pool" key={p.name}>
                 <div class="usage">
                   <span class="main">{p.name} <span class="faint">{p.kind}</span></span>
-                  {p.size ? <Bar value={p.used || 0} max={p.size} color={tone(p.used || 0, p.size)} /> : <span />}
-                  <span class="right num muted">{p.size ? `${fmt(((p.used || 0) / p.size) * 100)}% of ${bytes(p.size, 0)}` : ''}</span>
+                  {/* RAID arrays report a size but not how full they are: the size alone, no bar. */}
+                  {p.size && p.used != null ? <Bar value={p.used} max={p.size} color={tone(p.used, p.size)} /> : <span />}
+                  <span class="right num muted">{p.size ? (p.used != null ? `${fmt((p.used / p.size) * 100)}% of ${bytes(p.size, 0)}` : bytes(p.size, 0)) : ''}</span>
                   <span class="right">{health && <Pill tone={/online|healthy|active|clean/i.test(health) ? 'positive' : 'negative'}>{health}</Pill>}</span>
                 </div>
                 {p.members?.length > 0 && <ul class="pool-members">{p.members.map((m) => (

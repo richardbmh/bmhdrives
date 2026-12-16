@@ -261,6 +261,25 @@ table.rows tr td { transition: background-color .12s; }
   animation: toast-in .34s var(--spring) both; transition: opacity .2s, transform .2s var(--ease); }
 .pill.toast.out { opacity: 0; transform: translateY(8px) scale(.97); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+/* Self-test results: a stack at the bottom left, newest on top. On a phone it spans the screen, above the notes. */
+.test-notices { position: fixed; left: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 79; display: grid; gap: 8px; width: min(360px, calc(100vw - 40px)); }
+.test-notice { --tone: var(--positive); display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 12px 10px 12px 12px;
+  background: var(--raised); border: 1px solid var(--border); border-left: 3px solid var(--tone); border-radius: var(--radius-card); box-shadow: var(--shadow);
+  animation: notice-in .36s var(--spring) both; transition: opacity .2s, transform .2s var(--ease); }
+.test-notice.failed { --tone: var(--negative); }
+.test-notice.stopped { --tone: var(--warning); }
+.test-notice.out { opacity: 0; transform: translateX(-12px); }
+.tn-ico { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 16%, transparent); }
+.tn-body { display: grid; gap: 3px; min-width: 0; font-size: 13px; }
+.tn-word { font-size: 12px; font-weight: 600; color: var(--tone); text-transform: none; }
+.tn-body strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.tn-line { color: var(--muted); }
+.tn-foot { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-top: 2px; }
+.tn-foot a { font-weight: 500; }
+.tn-x { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--radius-control); background: none; color: var(--muted); cursor: pointer; }
+.tn-x:hover { background: var(--control); color: var(--text); }
+@keyframes notice-in { from { opacity: 0; transform: translateX(-16px); } }
+@media (max-width: 600px) { .test-notices { left: 16px; right: 16px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } }
 /* Header: a line slides under the page you're on; on a phone the menu drops in, one link after another. */
 .nav { position: relative; }
 .nav a { transition: color .15s; }
@@ -333,6 +352,7 @@ table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 va
   .page > *, .modal, table.rows tbody tr { animation: fade-in .2s ease both !important; animation-delay: 0ms !important; }
   @keyframes fade-in { from { opacity: 0; } }
   .tabs.sliding::after, .seg.sliding::before, .nav.sliding::after { transition: none; }
+  .test-notice { animation: fade-in .2s ease both; transition: opacity .2s; } .test-notice.out { transform: none; }
 }
 
 /* ---- Phone ---------------------------------------------------------------------------------------- */

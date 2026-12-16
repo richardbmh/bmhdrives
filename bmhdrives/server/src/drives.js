@@ -183,19 +183,23 @@ async function followTests(d, host, tests, isNew) {
   // The whole log is taken the first time it's read: for a new drive, or after migration 0010 cleared it.
   const whole = isNew || !known.some((k) => k.source === 'drive');
   for (const x of tests.log.slice(0, 50).reverse()) {
-    if (x.result === 'running' || x.hours == null || has.has(`${x.kind}|${x.hours}`)) continue;
+    if (x.result === 'running' || x.hours == null) continue;
+    const key = `${x.kind}|${x.hours}`;
     // A test once closed as "stopped without a result" (the log wasn't read): the drive's entry for
-    // that hour is its real result.
+    // that hour is its real result. Checked before the duplicate check, because the stuck row often
+    // has that same hour. A copy of the entry taken from the log already is dropped.
     const guess = known.find((k) => k.status === 'aborted' && k.message === NO_RESULT && k.kind === x.kind && [0, 1].includes(x.hours - logHours(k.hours, x.hours)));
     if (guess) {
       const status = x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted';
       await db.run('UPDATE tests SET status = ?, message = ?, hours = ?, lba = ? WHERE id = ?', [status, x.text, x.hours, x.lba, guess.id]);
+      await db.run("DELETE FROM tests WHERE drive_id = ? AND id != ? AND source = 'drive' AND kind = ? AND hours = ?", [d.id, guess.id, x.kind, x.hours]);
       guess.message = null;
-      has.add(`${x.kind}|${x.hours}`);
+      has.add(key);
       continue;
     }
+    if (has.has(key)) continue;
     if (!whole && x.hours <= top) continue;
-    has.add(`${x.kind}|${x.hours}`);
+    has.add(key);
     await db.run('INSERT INTO tests(id, drive_id, kind, source, requested_at, finished_at, status, message, hours, lba) VALUES(?,?,?,?,?,?,?,?,?,?)',
       [newId('t_'), d.id, x.kind, 'drive', null, null, x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted', x.text, x.hours, x.lba]);
   }

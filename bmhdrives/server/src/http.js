@@ -6,7 +6,7 @@ import path from 'node:path';
 export const titleCase = (s) => String(s ?? '').replace(/_/g, ' ').replace(/(^|[\s(/-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
 
 const FIELD_LABELS = {
-  purchased_on: 'Bought On', warranty_months: 'Warranty Length', purchase_price: 'Price', interval_min: 'Report Every',
+  purchased_on: 'Bought On', warranty_months: 'Warranty Length', purchase_price: 'Price', interval_min: 'Read Every',
   temp_limit_hdd: 'Hard Drive Temperature Limit', temp_limit_ssd: 'SSD Temperature Limit', time: 'Time',
 };
 export const fieldLabel = (k) => FIELD_LABELS[k] || titleCase(k);
