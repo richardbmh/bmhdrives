@@ -73,9 +73,14 @@ test('identity and drive key', () => {
   assert.equal(identity(fixture('smart-ata')).type, 'hdd');
 });
 
-test('self-test log is read', () => {
+test('self-test log is read, from the extended log smartctl -x gives', () => {
   const t = selfTests(fixture('smart-ata-full'));
-  assert.ok(Array.isArray(t.log));
+  assert.ok(t.log.length > 0);
+  assert.equal(t.log[0].result, 'passed');
+  assert.equal(t.log[0].hours, 14417);
+  // Drives without the extended log fall back to the standard one.
+  const std = selfTests({ device: { protocol: 'ATA' }, ata_smart_self_test_log: { standard: { table: [{ type: { string: 'Short offline' }, status: { value: 0, string: 'Completed without error' }, lifetime_hours: 5 }] } } });
+  assert.equal(std.log[0].result, 'passed');
 });
 
 test('a drive that says it has no self-tests is marked so (Apple SSDs)', async () => {

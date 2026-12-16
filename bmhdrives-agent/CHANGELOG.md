@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 (2026-12-16)
+
+Agent 0.5.3, no change. Released with BmhDrives 0.6.1.
+
 ## 0.6.0 (2026-12-14)
 
 Agent 0.5.3.

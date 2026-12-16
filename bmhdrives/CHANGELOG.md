@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 (2026-12-16)
+
+Fixes from the first production run:
+- **Fixed: short and long self-tests on SATA drives ended as "The drive stopped the test without logging a result."** BmhDrives read only the drive's standard self-test log, but `smartctl -x` gives the extended log on drives that have one (most modern hard drives and many SSDs), so no result was ever found. Tests already recorded that way are corrected with the drive's real result at its next reading, and the drive's own test history now shows too. Results are also matched correctly on drives past 65,535 power-on hours, where the drive's log starts counting again from 0.
+- **Hosts are read every hour by default** (was every 15 minutes). Settings now keep only what you changed, so a setting you never touched follows the new default. If you saved Settings before, Read Every stays at what was saved there.
+- **Host page:** Pools And Arrays uses the full width, with each member device on its own line and the scrub result under them, so long device names no longer run into the usage bar. Bays now come after Pools And Arrays, before the agent. Reads Every shows hours when it's a whole number of hours.
+- **A browser that refuses BmhDrives' own certificate is logged once an hour** per device instead of on every page load; the repeats go to the debug log.
+
 ## 0.6.0 (2026-12-14)
 
 Security:

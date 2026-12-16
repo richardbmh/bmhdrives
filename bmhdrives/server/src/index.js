@@ -86,7 +86,20 @@ if (config.httpsPort) {
     secure.on('error', (e) => log.error(`HTTPS on :${config.httpsPort} is off: ${e.message}`));
     // A client that drops the connection during the handshake (a Windows installer, a wrong pin): say why.
     // A reset is an agent closing its certificate check (agents before 0.4.1 do this): not a failure.
-    secure.on('tlsClientError', (e, sock) => log[e.code === 'ECONNRESET' ? 'debug' : 'warn'](`HTTPS handshake with ${sock?.remoteAddress?.replace(/^::ffff:/, '') || 'a client'} failed: ${e.code || e.message}`));
+    // A browser that hasn't accepted BmhDrives' own certificate refuses it on every page load, so each
+    // address and reason is logged once an hour; the repeats go to the debug log.
+    const seenTls = new Map();
+    secure.on('tlsClientError', (e, sock) => {
+      const who = sock?.remoteAddress?.replace(/^::ffff:/, '') || 'a client';
+      const why = e.code || e.message;
+      const key = `${who}|${why}`;
+      const now = Date.now();
+      const repeat = now - (seenTls.get(key) || 0) < 3600000;
+      if (!repeat) { seenTls.set(key, now); if (seenTls.size > 1000) seenTls.clear(); }
+      const untrusted = /CERTIFICATE_UNKNOWN|BAD_CERTIFICATE|UNKNOWN_CA/.test(why);
+      const hint = untrusted && !t.own ? ' (that device doesn’t trust BmhDrives’ own certificate yet; a browser does this until you accept the certificate)' : '';
+      log[e.code === 'ECONNRESET' || repeat ? 'debug' : 'warn'](`HTTPS handshake with ${who} failed: ${why}${hint}${repeat ? '' : '. Repeats in the next hour are logged at debug level.'}`);
+    });
     secure.listen(config.httpsPort, () => log.info(`HTTPS on :${config.httpsPort} with ${t.own ? 'your certificate' : 'BmhDrives’ own certificate'}, key pin ${t.pin}, SHA-256 fingerprint ${t.fingerprint}`));
   } catch (e) { log.error(`HTTPS is off: ${e.message}`); }
 }

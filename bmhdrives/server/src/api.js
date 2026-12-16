@@ -627,7 +627,8 @@ router.put('/api/settings/prefs', role('admin'), async (req) => {
     if (!Number.isFinite(n) || n < rule[0] || n > rule[1]) throw new HttpError(400, `Enter ${rule[0]} to ${rule[1]}.`);
     next[k] = n;
   }
-  await settings.set('prefs', next);
+  // Only what differs from the defaults is kept, so a setting left alone follows a new default.
+  await settings.set('prefs', Object.fromEntries(Object.entries(next).filter(([k, v]) => DEFAULT_PREFS[k] !== v)));
   await audit({ req, action: 'settings.update', summary: 'Updated settings', changes: diff(cur, next) });
   // Hosts learn reading settings with their next report: ask for one now (no fresh drive listing, which can wake drives).
   if (['standby', 'scanHours', 'wakeHours', 'intervalMin'].some((k) => next[k] !== cur[k])) {
