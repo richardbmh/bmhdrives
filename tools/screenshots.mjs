@@ -22,6 +22,8 @@ ws.addEventListener('message', (e) => {
 });
 const send = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
 await send('Runtime.enable'); await send('Page.enable');
+// Reduced motion, so a sliding indicator or a fade is never caught halfway.
+await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: base + '/' }); await sleep(800);
 await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'dark'}')` });

@@ -91,7 +91,9 @@ function drive(file, dev, o) {
   return { device: { name: dev, type: j.device.type, protocol: j.device.protocol }, smart: j, exit_code: 0 };
 }
 const TB = 1e12;
-const agentInfo = (managed, version = '0.3.0') => ({ version, caps: ['update', 'tls', 'reading'], url: `https://10.0.0.20:${HTTPS}`, pinned: true, node: '22.12.0', started_at: now - 9 * DAY, rss: 46e6, managed });
+// Agents run the current version, except media-server, which waits for an update.
+const AGENT_VERSION = JSON.parse(fs.readFileSync(path.join(root, 'bmhdrives/agent/package.json'), 'utf8')).version;
+const agentInfo = (managed, version = AGENT_VERSION) => ({ version, caps: ['update', 'tls', 'reading'], url: `https://10.0.0.20:${HTTPS}`, pinned: true, node: '22.12.0', started_at: now - 9 * DAY, rss: 46e6, managed });
 
 const HOSTS = [
   {
@@ -119,7 +121,7 @@ const HOSTS = [
     ],
   },
   {
-    name: 'media-server', system: { hostname: 'media-server', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'Intel(R) Core(TM) i5-12400', memory_bytes: 16e9 }, agent: { ...agentInfo('systemd', '0.2.9'), url: `http://10.0.0.20:${HTTP}`, pinned: false }, plain: true,
+    name: 'media-server', system: { hostname: 'media-server', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'Intel(R) Core(TM) i5-12400', memory_bytes: 16e9 }, agent: { ...agentInfo('systemd', '0.4.2'), url: `http://10.0.0.20:${HTTP}`, pinned: false }, plain: true,
     drives: [
       drive('smart-ata.json', '/dev/sda', { model: 'WDC WD180EDGZ-11B2DA0', family: 'Western Digital Ultrastar DC HC550', bytes: 18 * TB, temp: 36, hours: 15800 }),
       drive('smart-ata.json', '/dev/sdb', { model: 'WDC WD180EDGZ-11B2DA0', family: 'Western Digital Ultrastar DC HC550', bytes: 18 * TB, temp: 37, hours: 15796 }),
@@ -231,7 +233,7 @@ const ev = [
   [2 * DAY, 'warranty', 'warning', worn, 'Warranty for Backup Disk (garage-nas) ends soon', `Ends on ${date(now + 21 * DAY)}. Bought from Newegg.\nFile any claim before then.`],
   [26 * HOUR, 'host_offline', 'warning', null, 'office-pc stopped reporting', 'No report since yesterday, 6:12 PM.\nCheck that the host and its agent are running.', made[4].id],
   [25 * HOUR, 'host_back', 'positive', null, 'office-pc is reporting again', '', made[4].id],
-  [8 * DAY, 'agent_update', 'positive', null, 'Agent on pve-01: updated to 0.3.0', '', made[1].id],
+  [8 * DAY, 'agent_update', 'positive', null, `Agent on pve-01: updated to ${AGENT_VERSION}`, '', made[1].id],
 ];
 for (const [ago, kind, level, d, title, message, hostId] of ev) insE.run(`e_demo${kind}${ago}`, now - ago, kind, level, d?.id || null, hostId || d?.host_id || null, title, message, '{}');
 db.close();

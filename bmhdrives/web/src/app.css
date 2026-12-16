@@ -90,6 +90,7 @@ table.rows { width: 100%; border-collapse: collapse; }
 table.rows th { text-align: left; font-size: 12px; font-weight: 500; color: var(--faint); padding: 0 12px 8px; white-space: nowrap; }
 table.rows td { padding: 0 12px; height: 56px; border-top: 1px solid var(--rule); vertical-align: middle; white-space: nowrap; }
 table.rows td.wrap { white-space: normal; min-width: 200px; }
+table.rows.rec td.wrap { min-width: 110px; }
 table.rows tr.link { cursor: pointer; }
 table.rows tr.link:hover td { background: var(--raised); }
 table.rows tr.link:hover td:first-child { border-radius: 12px 0 0 12px; }
