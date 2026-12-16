@@ -1,6 +1,6 @@
 # BmhDrives wording
 
-One name for each thing, used the same way in the web app, notifications, Home Assistant and these docs. The full list of past changes is in [WORDING-CHANGES.md](WORDING-CHANGES.md).
+One name for each thing, used the same way in the web app, notifications, Home Assistant and these docs.
 
 ## Capitalization
 

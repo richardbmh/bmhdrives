@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Retakes every screenshot in the README from the demo, in one go.
+//   node tools/readme-screenshots.mjs
+// It starts tools/demo.mjs (made-up hosts and drives, its own ports and a temporary folder), takes
+// each picture with tools/screenshots.mjs into docs/, then stops the demo, which deletes its data.
+// Needs Google Chrome (the usual macOS place, or set CHROME to its path) and a built web app
+// (cd bmhdrives/web && npm ci && npx vite build).
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const docs = path.join(root, 'docs');
+const HOST = 'bmhdrives.home.lan';
+const PORT = 8197;
+const base = `http://${HOST}:${PORT}`;
+
+if (!fs.existsSync(path.join(root, 'bmhdrives/web/dist/index.html'))) {
+  console.error('Build the web app first: cd bmhdrives/web && npm ci && npx vite build');
+  process.exit(1);
+}
+
+// 1. Start the demo and wait for its session token.
+const demo = spawn(process.execPath, [path.join(root, 'tools/demo.mjs')], { stdio: ['ignore', 'pipe', 'inherit'] });
+const stop = () => { if (demo.exitCode === null) demo.kill('SIGTERM'); };
+process.on('exit', stop);
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(1));
+const token = await new Promise((resolve, reject) => {
+  let out = '';
+  const t = setTimeout(() => reject(new Error('The demo didn’t start within 90 seconds')), 90000);
+  demo.stdout.on('data', (b) => {
+    out += b;
+    const m = out.match(/SESSION (\S+)/);
+    if (m) { clearTimeout(t); resolve(m[1]); }
+  });
+  demo.on('exit', (code) => reject(new Error(`The demo stopped (exit ${code})`)));
+});
+
+// 2. Find the demo's drives and hosts by name, since their ids change on every run.
+const get = async (p) => (await fetch(`http://127.0.0.1:${PORT}${p}`, { headers: { Authorization: `Bearer ${token}` } })).json();
+const { drives } = await get('/api/drives');
+const { hosts } = await get('/api/hosts');
+const drive = (name) => drives.find((d) => d.name === name)?.id || (() => { throw new Error(`No demo drive named ${name}`); })();
+const host = (name) => hosts.find((h) => h.name === name)?.id || (() => { throw new Error(`No demo host named ${name}`); })();
+
+// 3. Each picture: its file in docs/, the route (with |Button to press first, and @width), the theme
+// and the height to keep (0 keeps the whole page).
+const shots = [
+  ['drives', '/', 'dark', 1440],
+  ['drive', `/d/${drive('Old Archive')}`, 'dark', 1260],
+  ['attributes', `/d/${drive('Old Archive')}/attributes`, 'dark', 1260],
+  ['trends', `/d/${drive('Backup Disk')}`, 'dark', 700],
+  ['hosts', '/hosts', 'dark', 900],
+  ['host', `/h/${host('garage-nas')}`, 'dark', 1140],
+  ['agents', '/agents', 'dark', 1040],
+  ['add-agent', '/agents/add', 'dark', 1100],
+  ['schedules', '/schedules', 'dark', 520],
+  ['add-schedule', '/schedules|Add Schedule', 'dark', 800],
+  ['notifications', '/alerts', 'dark', 1260],
+  ['users', '/users', 'dark', 760],
+  ['activity', '/activity', 'dark', 900],
+  ['about', '/about', 'dark', 0],
+  ['settings', '/settings', 'dark', 0],
+  ['light', '/', 'light', 1000],
+  ['phone', '/@390', 'dark', 1700],
+];
+
+// tools/screenshots.mjs names each file after its route, the same way as here.
+const nameOf = (route) => { const [spec, w] = route.split('@'); return (spec.replace(/\W+/g, '_') || 'home') + (w ? `_${w}` : '') + '.png'; };
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-shots-'));
+let failed = 0;
+for (const [file, route, theme, maxh] of shots) {
+  const r = spawnSync(process.execPath, [path.join(root, 'tools/screenshots.mjs'), base, token, tmp, route], {
+    env: { ...process.env, HOST_MAP: HOST, THEME: theme, ...(maxh ? { MAXH: String(maxh) } : {}) },
+    stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',
+  });
+  const src = path.join(tmp, nameOf(route));
+  if (r.status === 0 && fs.existsSync(src)) {
+    fs.copyFileSync(src, path.join(docs, `screenshot-${file}.png`));
+    fs.rmSync(src);
+    console.log(`docs/screenshot-${file}.png`);
+    const errors = r.stdout.split('\n').filter((l) => /^(EXC|error|warning) /.test(l));
+    if (errors.length) console.log(`  page errors:\n  ${errors.join('\n  ')}`);
+  } else {
+    failed++;
+    console.error(`Couldn’t take docs/screenshot-${file}.png (${route})`);
+  }
+}
+fs.rmSync(tmp, { recursive: true, force: true });
+stop();
+console.log(failed ? `${failed} screenshot(s) failed.` : 'All screenshots retaken. Check them, then commit docs/.');
+process.exit(failed ? 1 : 0);

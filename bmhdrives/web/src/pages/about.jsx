@@ -21,7 +21,7 @@ const NEVER = [
   'Change drive settings: power, cache or firmware',
   'Run a self-test unless you start one or a schedule does',
   'Start a long self-test on an Unhealthy drive without asking first',
-  'Wake a sleeping hard drive for a scheduled self-test, when Run Self-Tests Only While Spinning is on',
+  'Wake a sleeping hard drive for a scheduled self-test, unless you set that schedule to wake drives',
 ];
 
 export function About() {
