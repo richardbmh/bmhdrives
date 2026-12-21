@@ -97,7 +97,7 @@ function EditChannel({ c, onClose, onSaved }) {
         <Field label="Port">{(id) => <Num id={id} value={cfg.port} onInput={setC('port')} />}</Field>
         <Field label="Security" class="full">{(id) => <Select id={id} value={cfg.security} onChange={setC('security')} options={[{ value: 'starttls', label: 'STARTTLS (usually port 587)' }, { value: 'tls', label: 'TLS (usually port 465)' }, { value: 'none', label: 'None (local relay only)' }]} />}</Field>
         <Field label="Username">{(id) => <Text id={id} value={cfg.username} onInput={setC('username')} autoComplete="off" />}</Field>
-        <Field label="Password" help="For Gmail, use an app password">{(id) => <Text id={id} type="password" value={cfg.password} onInput={setC('password')} autoComplete="new-password" />}</Field>
+        <Field label="Password" help="For Gmail, use an app password. Enter it again if you change the server or the username">{(id) => <Text id={id} type="password" value={cfg.password} onInput={setC('password')} autoComplete="new-password" />}</Field>
         <Field label="From">{(id) => <Text id={id} value={cfg.from} onInput={setC('from')} placeholder="BmhDrives <nas@example.com>" />}</Field>
         <Field label="To" help="Separate addresses with commas">{(id) => <Text id={id} value={cfg.to} onInput={setC('to')} />}</Field>
       </div>}

@@ -740,6 +740,8 @@ router.put('/api/settings/ha', role('admin'), async (req) => {
   const cur = await settings.get('ha', {});
   const url = String(b.url || '').trim().replace(/\/$/, '');
   if (url && !/^https?:\/\/[^\s]+$/.test(url)) throw new HttpError(400, 'Enter Home Assistant’s address, such as http://homeassistant.local:8123.');
+  // The saved token goes only to the address it was saved for: a new address needs it typed again.
+  if (url !== (cur.url || '') && cur.token && !b.token && !b.clear_token) throw new HttpError(400, 'Enter the access token again: BmhDrives sends the saved one only to the address it was saved with.');
   await settings.set('ha', { url, token: b.token ? String(b.token).trim() : b.clear_token ? '' : cur.token || '' });
   await audit({ req, action: 'settings.ha', summary: 'Updated the Home Assistant connection' });
 });

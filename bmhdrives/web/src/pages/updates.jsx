@@ -231,7 +231,7 @@ function Pending({ d }) {
 
 const vulnLink = (v) => {
   const cve = v.aliases?.find((a) => /^CVE-/.test(a)) || (/^CVE-/.test(v.vuln_id) ? v.vuln_id : null);
-  return v.source === 'osv' ? `https://osv.dev/vulnerability/${encodeURIComponent(v.vuln_id)}` : cve ? `https://www.cve.org/CVERecord?id=${cve}` : null;
+  return v.source === 'osv' ? `https://osv.dev/vulnerability/${encodeURIComponent(v.vuln_id)}` : cve ? `https://www.cve.org/CVERecord?id=${encodeURIComponent(cve)}` : null;
 };
 
 function Vulns({ d }) {

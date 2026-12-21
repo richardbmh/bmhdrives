@@ -99,6 +99,8 @@ async function osvIds(ecosystem, pkgs) {
     if (c && now - c.ts < 24 * 3600000) out.set(key, parseJson(c.ids, []));
     else ask.push({ key, p });
   }
+  // At most 5,000 new lookups a scan, so one host can't make this server flood osv.dev (the rest come next time).
+  ask.splice(5000);
   for (let i = 0; i < ask.length; i += 1000) {
     const part = ask.slice(i, i + 1000);
     const r = await fetch(`${OSV_URL()}/v1/querybatch`, {

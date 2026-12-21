@@ -88,7 +88,7 @@ function HomeAssistant({ s, onSaved }) {
     <Section title="Home Assistant" desc="Needed for Home Assistant channels. To show drives in Home Assistant, add the BmhDrives integration with an API key.">
       <div class="form-grid">
         <Field label="Address">{(id) => <Text id={id} value={f.url} onInput={(v) => setF({ ...f, url: v })} placeholder="http://homeassistant.local:8123" />}</Field>
-        <Field label="Long-Lived Access Token" help={s.ha.token_set ? 'A token is saved. Enter a new one to replace it.' : 'Your profile in Home Assistant → Security → Create Token'}>{(id) => <Text id={id} type="password" value={f.token} onInput={(v) => setF({ ...f, token: v })} autoComplete="off" />}</Field>
+        <Field label="Long-Lived Access Token" help={s.ha.token_set ? 'A token is saved. Enter a new one to replace it, or enter it again to change the address.' : 'Your profile in Home Assistant → Security → Create Token'}>{(id) => <Text id={id} type="password" value={f.token} onInput={(v) => setF({ ...f, token: v })} autoComplete="off" />}</Field>
       </div>
       <div class="toolbar">
         <button class="btn primary" onClick={() => save(false)}>Save Connection</button>

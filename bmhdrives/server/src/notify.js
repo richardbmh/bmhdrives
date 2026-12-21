@@ -35,6 +35,10 @@ export function cleanChannel(input, before = null) {
   } else if (kind === 'email') {
     cfg = { host: str(c.host, 200), port: Number(c.port) || 587, security: ['tls', 'starttls', 'none'].includes(c.security) ? c.security : 'starttls', username: str(c.username, 200), password: str(keep('password'), 500), from: str(c.from, 200), to: str(c.to, 1000) };
     if (!cfg.host) throw new HttpError(400, 'Enter the mail server.');
+    // The saved password goes only to the server and account it was saved for.
+    if (before && old.password && (c.password === MASK || c.password === undefined) && (cfg.host !== old.host || cfg.port !== (Number(old.port) || 587) || cfg.username !== (old.username || '') || cfg.security !== (old.security || 'starttls'))) {
+      throw new HttpError(400, 'Enter the password again: BmhDrives sends the saved one only to the mail server and account it was saved with.');
+    }
     if (!cfg.from || !cfg.to) throw new HttpError(400, 'Enter who the email is from and who it goes to.');
     if (!(cfg.port >= 1 && cfg.port <= 65535)) throw new HttpError(400, 'Enter a port from 1 to 65535.');
   } else if (kind === 'discord') {

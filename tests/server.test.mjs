@@ -105,6 +105,26 @@ test('backups without a password leave out the HTTPS key and saved tokens', asyn
   await call('/api/settings/ha', { method: 'PUT', token: admin, body: { url: '', clear_token: true } });
 });
 
+test('saved secrets go only where they were saved for: a new Home Assistant or mail server address needs them typed again', async () => {
+  const ha = (body) => call('/api/settings/ha', { method: 'PUT', token: admin, body });
+  assert.equal((await ha({ url: 'http://ha.local:8123', token: 'ha-token-one' })).status, 200);
+  assert.equal((await ha({ url: 'http://ha.local:8123' })).status, 200, 'same address, saved token kept');
+  const moved = await ha({ url: 'http://elsewhere.example:8123' });
+  assert.equal(moved.status, 400); assert.match(moved.data.error, /token again/);
+  assert.equal((await ha({ url: 'http://elsewhere.example:8123', token: 'ha-token-two' })).status, 200);
+  await ha({ url: '', clear_token: true });
+  const made = await call('/api/channels', { method: 'POST', token: admin, body: { kind: 'email', name: 'Mail', config: { host: 'smtp.example.com', port: 587, username: 'me', password: 'smtp-pass-1', from: 'a@example.com', to: 'b@example.com' } } });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const id = made.data.channel?.id || made.data.id || (await call('/api/channels', { token: admin })).data.channels.find((c) => c.name === 'Mail').id;
+  const masked = (await call('/api/channels', { token: admin })).data.channels.find((c) => c.id === id).config;
+  const put = (cfg) => call(`/api/channels/${id}`, { method: 'PUT', token: admin, body: { name: 'Mail', config: { ...masked, ...cfg } } });
+  assert.equal((await put({ to: 'c@example.com' })).status, 200, 'other changes keep the password');
+  const r = await put({ host: 'smtp.attacker.example' });
+  assert.equal(r.status, 400); assert.match(r.data.error, /password again/);
+  assert.equal((await put({ host: 'smtp.other.example', password: 'smtp-pass-2' })).status, 200);
+  await call(`/api/channels/${id}`, { method: 'DELETE', token: admin });
+});
+
 test('an agent can report at most 256 drives', async () => {
   const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Too many' } });
   const drives = Array.from({ length: 257 }, (_, i) => ({ device: { name: `/dev/sd${i}` }, asleep: true }));

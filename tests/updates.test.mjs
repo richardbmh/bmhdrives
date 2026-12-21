@@ -361,3 +361,19 @@ test('a real agent: checks with a stand-in package manager, installs over HTTPS 
     assert.deepEqual([after2.pending, after2.state], [0, 'reboot']);
   } finally { a.kill(); }
 });
+
+test('a restore cancels updates that were only waiting when the backup was made', async () => {
+  const h = await newHost('restore-vm');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'restore-vm' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'backup-pass-1' }) });
+  const buf = Buffer.from(await res.arrayBuffer());
+  const back = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream', 'X-Backup-Password': 'backup-pass-1' }, body: buf });
+  assert.equal(back.status, 200, await back.text());
+  const run = (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run;
+  assert.equal(run.status, 'cancelled');
+  const cmds = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands;
+  assert.ok(!cmds.some((c) => c.action === 'os_update'), 'the waiting update isn’t sent');
+});

@@ -179,6 +179,9 @@ export async function restoreBackup(buf, password, restorer = null) {
       await save(await makeBackup({ reason: 'before-restore', full: true })); // the way back, complete
     } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
     await replaceDb(tmp);
+    // Updates that were waiting when the backup was made don't start now, perhaps weeks later.
+    await db.run("DELETE FROM commands WHERE action = 'os_update' AND status = 'pending'");
+    await db.run("UPDATE update_runs SET status = 'cancelled', message = 'Cancelled: BmhDrives was restored from a backup made before it started.', finished_at = ? WHERE status IN ('waiting', 'queued')", [Date.now()]);
     let keyRestored = false;
     if (tls?.cert && tls?.key && !tlsState.own) {
       fs.mkdirSync(tlsDir(), { recursive: true, mode: 0o700 });
