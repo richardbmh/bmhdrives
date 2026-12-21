@@ -87,15 +87,14 @@ export function Updates() {
           : !shown.length ? <Empty icon="search" title="No Hosts Match">Change the filter or the search.</Empty> : (
             <div class="table-wrap">
               <table class="rows updates-table">
-                <thead><tr><th>Host</th><th>Status</th><th class="right">Updates</th><th>Vulnerabilities</th><th class="hide-sm">Checked</th><th class="hide-sm">Automatic</th>{can('admin') && <th class="right"><span class="sr">Action</span></th>}</tr></thead>
+                <thead><tr><th>Host</th><th>Status</th><th class="right">Updates</th><th>Vulnerabilities</th><th class="hide-sm">Automatic</th>{can('admin') && <th class="right"><span class="sr">Action</span></th>}</tr></thead>
                 <tbody>
                   {shown.map((h) => (
                     <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
                       <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}</span><span class="sub">{[osLine(h), virtLabel(h.virt), h.manager && MANAGER[h.manager]].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
-                      <td>{h.run ? <Pill tone="warning" icon="refresh">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : <UpdateState s={h} />}{h.stale && <span class="sub faint">Last check {ago(h.checked_at)}</span>}</td>
+                      <td>{h.run ? <Pill tone="warning" icon="refresh">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : <UpdateState s={h} />}{h.checked_at && <span class={`sub ${h.stale ? 'warn-ink' : 'faint'}`}>Checked {ago(h.checked_at)}</span>}</td>
                       <td class="right num">{h.pending == null ? <span class="faint">{notChecked(h)}</span> : h.pending ? <><strong>{h.pending}</strong>{h.security ? <span class="sub warn-ink">{h.security} security</span> : null}</> : <span class="faint">0</span>}</td>
                       <td><VulnCell v={h.vulns} /></td>
-                      <td class="hide-sm muted">{h.checked_at ? ago(h.checked_at) : 'Never'}</td>
                       <td class="hide-sm muted">{h.auto?.enabled ? <span title={autoLine(h.auto)}><Icon name="clock" size={14} /> {h.auto.mode === 'all' ? 'All' : 'Security'}, {h.auto.frequency}</span> : <span class="faint">Off</span>}</td>
                       {can('admin') && <td class="right">{h.can_update && (h.pending || h.reboot?.required) && !h.run ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>Update</button> : null}</td>}
                     </tr>
@@ -142,7 +141,7 @@ export function UpdatesHost({ id }) {
       {active && <button type="button" class="notice warning run-notice" onClick={() => setRun(active.id)}><Icon name="refresh" size={15} />{active.status === 'running' ? 'Updating now.' : active.status === 'waiting' ? 'Waiting its turn in Update All.' : 'Waiting for the host to pick up the update.'} <u>Show Output</u></button>}
       {!s.can_update && s.why_not && can('admin') && s.installs && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>{s.why_not}</div>}
       <div class="strip" style={{ '--n': 5 }}>
-        <div><span>Updates Waiting</span><strong class={s.pending ? '' : 'zero'}>{s.pending ?? '—'}</strong>{s.security ? <em>{s.security} security{s.security_since ? `, waiting ${ago(s.security_since).replace(/ ago$/, '')}` : ''}</em> : null}</div>
+        <div><span>Updates Waiting</span><strong class={s.pending ? '' : 'zero'}>{s.pending ?? '—'}</strong>{s.security ? <em>{s.security} security{s.security_since && Date.now() - s.security_since > 3600000 ? `, waiting ${ago(s.security_since).replace(/ ago$/, '')}` : ''}</em> : null}</div>
         <div><span>Urgent Vulnerabilities</span><strong class={s.vulns.urgent ? 'unhealthy' : 'zero'}>{s.vulns.urgent}</strong><em>{s.vulns.total ? `${s.vulns.total} known in all, ${s.vulns.fixable} with a fix` : 'None known'}</em></div>
         <div><span>Exploited In The Wild</span><strong class={s.vulns.kev ? 'unhealthy' : 'zero'}>{s.vulns.kev}</strong><em>On CISA’s known exploited list</em></div>
         <div><span>Restart</span><strong style={{ fontSize: 18 }}>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.reason}>{s.reboot.reason}</em> : null}</div>

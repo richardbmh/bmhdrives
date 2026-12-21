@@ -365,7 +365,11 @@ Pick what the host runs, then copy the one command shown and paste it on that ho
 
 ### Updates
 
+<p align="center"><img src="docs/screenshot-updates.png" alt="The Updates page: eight hosts, four vulnerable, one up to date, with their updates and vulnerabilities" width="900"></p>
+
 **Updates** shows every host's operating system and package updates: Up To Date, Updates Available, Security Updates, Vulnerable (a known exploited vulnerability, or a critical or high one with a fix out) or Needs Restart, with how many updates wait, the vulnerabilities by severity, when it last checked and whether Automatic Updates are on. Press a count in the strip to show those hosts. **Check All Now** asks every agent to check again, and **Update All** (administrators) updates the hosts you pick in turn. Select a host to see its updates, its vulnerabilities, its update history with each run's output, and its update settings. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
+
+<p align="center"><img src="docs/screenshot-updates-host.png" alt="A Proxmox host's updates: eight waiting, three security, an exploited vulnerability, a restart needed, weekly security updates" width="900"></p>
 
 ### Schedules
 
@@ -652,9 +656,14 @@ The agent must connect over HTTPS set up by the install command, like agent upda
 
 Every update, and every change to these settings, is in the Activity log with who did it.
 
+<p align="center"><img src="docs/screenshot-update-now.png" alt="Update a host: security or all updates, restart if needed, type the host's name to confirm" width="440"> <img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, one at a time, stop at the first failure" width="440"></p>
+<p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>
+
 ### VMs, containers and VPSes
 
 A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Agent. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
+
+<p align="center"><img src="docs/screenshot-add-agent-vm.png" alt="Add Agent for a VM, CT or VPS: updates only, with Allow Updates From BmhDrives" width="900"></p>
 
 ## Notification channels
 
