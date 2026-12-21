@@ -122,6 +122,7 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
 }
 
 function Shell({ user, setUser, route, onSignOut, children, attention, updatesAttention }) {
+  const sees = ['operator', 'admin'].includes(user.role);
   const [scrolled, setScrolled] = useState(false);
   const [menu, setMenu] = useState(false);
   useEffect(() => { const on = () => setScrolled(scrollY > 4); addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []);
@@ -132,7 +133,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, [menu]);
-  const nav = [['', 'Drives', attention], ['hosts', 'Hosts'], ['updates', 'Updates', updatesAttention], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
+  const nav = [['', 'Drives', attention], ...(sees ? [['updates', 'Updates', updatesAttention]] : []), ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
   const current = route[0] === 'd' ? '' : route[0] === 'h' ? 'hosts' : route[0] || '';
   // The menu toggling rewrites the nav's class, so the indicator is placed again then too.
   const navRef = useIndicator(`${current}|${menu}`);
@@ -203,7 +204,7 @@ function App() {
     const load = () => {
       api('api/drives').then((d) => setAttention(d.drives.filter((x) => x.missing || x.grade === 'unhealthy' || x.grade === 'replace_soon').length)).catch(() => {});
       // Hosts with security updates or urgent vulnerabilities.
-      api('api/updates').then((d) => setUpdatesAttention(d.hosts.filter((h) => h.state === 'vulnerable' || h.security > 0).length)).catch(() => {});
+      if (['operator', 'admin'].includes(user.role)) api('api/updates').then((d) => setUpdatesAttention(d.hosts.filter((h) => h.state === 'vulnerable' || h.security > 0).length)).catch(() => {});
     };
     load();
     const t = setInterval(load, 60000);
@@ -227,6 +228,7 @@ function App() {
   else if (a === 'agents' && String(b || '').split('?')[0] === 'add' && can('admin')) page = <AddAgent />;
   else if (a === 'agents') page = <AgentList />;
   else if (a === 'h' && b) page = <Host id={b} key={b} />;
+  else if (a === 'updates' && !can('operator')) page = <Overview />;
   else if (a === 'updates' && b) page = <UpdatesHost id={b} key={b} />;
   else if (a === 'updates') page = <Updates />;
   else if (a === 'schedules') page = <Schedules />;

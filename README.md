@@ -644,17 +644,21 @@ Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's o
 
 Updates install only on a host allowed twice:
 
-1. **On the machine itself.** Turn on **Allow Updates From BmhDrives** on Add Agent before copying the command, or set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart the agent. Without it, the machine reports its updates and never installs any for BmhDrives.
+1. **On the machine itself.** Turn on **Allow Updates From BmhDrives** on Add Agent before copying the command, or set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart the agent. Without it, the machine reports its updates and never installs any for BmhDrives. The machine can hold BmhDrives to less: `BMHDRIVES_UPDATES=security` allows security updates only, and `BMHDRIVES_REBOOT=never` means BmhDrives never restarts it, whatever is asked from here.
 2. **In BmhDrives**, with **Allow Updates From BmhDrives** in the host's Update Settings (administrators).
 
 The agent must connect over HTTPS set up by the install command, like agent updates. BmhDrives sends only which updates (security or all) and whether to restart if needed, never a command or a package name. The agent runs a fixed command for its package manager, from the repositories the machine already uses and keeping its configuration files, in a systemd unit of its own so that restarting services can't stop it halfway. Its output streams to the host's **Update History**. Updates can't be stopped once they start; one that is still waiting can be cancelled.
 
-- **Update Now** on a host: you type the host's name to confirm.
-- **Update All**: pick the hosts, one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts to confirm.
-- **Automatic Updates** in a host's Update Settings: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
-- **Restart If Needed** restarts the host a minute after its updates, only when they need it. The host shows as restarting rather than not reporting. Proxmox hosts with running VMs or containers aren't restarted.
+Each dialog says in one line what will happen before anything starts: how many updates on which hosts, in what order, and whether any host will restart.
 
-Every update, and every change to these settings, is in the Activity log with who did it.
+- **Install Updates** on a host: you type the host's name, and your password, to confirm.
+- **Update All**: pick the hosts (all, or only machines, VMs or containers), one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts, and your password, to confirm.
+- **Automatic Updates** in a host's Update Settings: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
+- **Restart Afterwards If Needed** restarts the host a minute after its updates, only when they need it. The host shows as restarting rather than not reporting. Proxmox hosts with running VMs or containers aren't restarted.
+
+The **Remote Updates** column on the Updates page shows for each host whether it takes updates from here: **Automatic** (on a schedule), **By hand**, **Not yet** (allowed here but not on the machine), **Off** or **Report only** (TrueNAS and Unraid update themselves).
+
+Only people can install updates: API keys can't, even with control access. Installing updates, Update All, and turning on remote updates or a wider schedule ask for the administrator's password again (people signed in through Home Assistant have none, so the typed confirmation stands alone); five wrong passwords pause it for a few minutes. Turning anything off never asks. Viewers don't see the Updates page, since it lists which hosts are vulnerable. Every update, scheduled ones included, every wrong password and every change to these settings is in the Activity log with who did it.
 
 <p align="center"><img src="docs/screenshot-update-now.png" alt="Update a host: security or all updates, restart if needed, type the host's name to confirm" width="440"> <img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, one at a time, stop at the first failure" width="440"></p>
 <p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>

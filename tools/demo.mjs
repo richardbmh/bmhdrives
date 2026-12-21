@@ -122,7 +122,7 @@ function drive(file, dev, o) {
 const TB = 1e12;
 // Agents run the current version, except media-server, which waits for an update.
 const AGENT_VERSION = JSON.parse(fs.readFileSync(path.join(root, 'bmhdrives/agent/package.json'), 'utf8')).version;
-const agentInfo = (managed, version = AGENT_VERSION, extra = {}) => ({ version, caps: ['update', 'tls', 'reading', 'power', ...(version === AGENT_VERSION ? ['packages'] : [])], url: `https://10.0.0.20:${HTTPS}`, pinned: true, trusted: true, node: '22.12.0', started_at: now - 9 * DAY, rss: 46e6, managed, updates_allowed: true, drives: true, ...extra });
+const agentInfo = (managed, version = AGENT_VERSION, extra = {}) => ({ version, caps: ['update', 'tls', 'reading', 'power', ...(version === AGENT_VERSION ? ['packages'] : [])], url: `https://10.0.0.20:${HTTPS}`, pinned: true, trusted: true, node: '22.12.0', started_at: now - 9 * DAY, rss: 46e6, managed, updates_allowed: true, drives: true, virt: { kind: 'machine', type: null }, ...extra });
 
 const HOSTS = [
   {
@@ -168,9 +168,9 @@ const HOSTS = [
     ],
   },
   // Machines with no drives to watch (a Proxmox CT, a VPS and a VM): their agents report updates only.
-  { name: 'web-ct', system: { hostname: 'web-ct', platform: 'linux', os: 'Debian GNU/Linux 12 (bookworm)', arch: 'x64', cpu: 'AMD Ryzen 7 5700G', memory_bytes: 4e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false }), drives: [] },
-  { name: 'vps-edge', system: { hostname: 'vps-edge', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'AMD EPYC-Rome Processor', memory_bytes: 2e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false }), drives: [] },
-  { name: 'docs-vm', system: { hostname: 'docs-vm', platform: 'linux', os: 'Rocky Linux 9.5 (Blue Onyx)', arch: 'x64', cpu: 'QEMU Virtual CPU', memory_bytes: 8e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false, updates_allowed: false }), drives: [] },
+  { name: 'web-ct', system: { hostname: 'web-ct', platform: 'linux', os: 'Debian GNU/Linux 12 (bookworm)', arch: 'x64', cpu: 'AMD Ryzen 7 5700G', memory_bytes: 4e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false, virt: { kind: 'container', type: 'lxc' } }), drives: [] },
+  { name: 'vps-edge', system: { hostname: 'vps-edge', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'AMD EPYC-Rome Processor', memory_bytes: 2e9 }, agent: agentInfo('systemd', AGENT_VERSION, { allowed_modes: ['security'], reboots: false,  drives: false, virt: { kind: 'vm', type: 'kvm' } }), drives: [] },
+  { name: 'docs-vm', system: { hostname: 'docs-vm', platform: 'linux', os: 'Rocky Linux 9.5 (Blue Onyx)', arch: 'x64', cpu: 'QEMU Virtual CPU', memory_bytes: 8e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false, updates_allowed: false, virt: { kind: 'vm', type: 'kvm' } }), drives: [] },
 ];
 
 const made = [];
@@ -313,9 +313,9 @@ for (const h of made) {
   await call('/api/agent/updates', { method: 'POST', key: h.key, body: { allowed: h.agent.updates_allowed, installed_hash: installed ? `demo${h.name.replace(/\W/g, '')}` : null, installed, ...check } });
 }
 const id = (n) => made.find((h) => h.name === n).id;
-await call(`/api/hosts/${id('pve-01')}/update-policy`, { method: 'PUT', body: { allow: true, auto: { enabled: true, mode: 'security', frequency: 'weekly', weekday: 0, time: '03:00', reboot: 'never' } } });
-await call(`/api/hosts/${id('web-ct')}/update-policy`, { method: 'PUT', body: { allow: true, auto: { enabled: true, mode: 'all', frequency: 'daily', time: '04:00', reboot: 'if-needed' } } });
-for (const n of ['vps-edge', 'office-pc', 'studio-mac', 'docs-vm']) await call(`/api/hosts/${id(n)}/update-policy`, { method: 'PUT', body: { allow: true } });
+await call(`/api/hosts/${id('pve-01')}/update-policy`, { method: 'PUT', body: { password: 'demo-password-1', allow: true, auto: { enabled: true, mode: 'security', frequency: 'weekly', weekday: 0, time: '03:00', reboot: 'never' } } });
+await call(`/api/hosts/${id('web-ct')}/update-policy`, { method: 'PUT', body: { password: 'demo-password-1', allow: true, auto: { enabled: true, mode: 'all', frequency: 'daily', time: '04:00', reboot: 'if-needed' } } });
+for (const n of ['vps-edge', 'office-pc', 'studio-mac', 'docs-vm']) await call(`/api/hosts/${id(n)}/update-policy`, { method: 'PUT', body: { password: 'demo-password-1', allow: true } });
 for (let i = 0; i < 40; i++) { const u = await call('/api/updates'); if (u.hosts.find((h) => h.name === 'vps-edge')?.vulns.total && u.hosts.find((h) => h.name === 'pve-01')?.vulns.total) break; await sleep(200); }
 // A week of update runs, with their output.
 const db3 = new DatabaseSync(path.join(data, 'bmhdrives.db'));

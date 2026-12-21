@@ -469,6 +469,22 @@ router.post('/api/agent/result', async (req) => {
 });
 
 // ---- host updates and vulnerabilities ------------------------------------------------------------------
+// Installing updates runs as root on another machine, so these steps take a person, not an API key, and
+// that person's password again (when they have one), throttled like a sign-in.
+async function updatesStepUp(req, password) {
+  if (req.user?.isKey) throw new HttpError(403, 'API keys can’t install updates or change who may. Sign in as an administrator.');
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  if (!u) throw new HttpError(401, 'Your session ended. Sign in again.');
+  if (!u.pw_hash) return; // signed in through Home Assistant: the typed confirmation stands alone
+  const tkey = `stepup|${u.id}`;
+  if (throttled(tkey, 5, Date.now())) throw new HttpError(429, 'Too many wrong passwords. Try again in a few minutes.');
+  if (!password) throw new HttpError(400, 'Enter your password to confirm.');
+  if (!(await verifyPassword(u, password))) {
+    fail(tkey, 5, Date.now());
+    await audit({ req, action: 'updates.password_failed', summary: 'Wrong password when confirming updates' });
+    throw new HttpError(400, 'That password is incorrect.');
+  }
+}
 router.post('/api/agent/updates', async (req) => {
   await agentTransport(req);
   const host = await agentAuth(req);
@@ -481,12 +497,13 @@ router.post('/api/agent/updates', async (req) => {
 router.post('/api/agent/os-update', async (req) => {
   await agentTransport(req);
   const host = await agentAuth(req);
+  if (overLimit(`osupdate|${host.id}`, 240, 60000)) throw new HttpError(429, 'This agent is sending update progress too often.');
   const buf = await readBody(req, 2 * 1024 * 1024);
   let b;
   try { b = JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, 'The update progress couldn’t be read.'); }
   return updates.runProgress(host, b);
 });
-router.get('/api/updates', auth, async () => updates.overview());
+router.get('/api/updates', role('operator'), async () => updates.overview());
 router.post('/api/updates/check', role('operator'), async (req) => {
   const ids = (await db.all("SELECT id FROM hosts WHERE local = 0 AND disabled = 0 AND offline = 0 AND json_extract(agent_info, '$.caps') LIKE '%packages%'")).map((r) => r.id);
   for (const id of ids) await updates.requestCheck(id).catch(() => {});
@@ -496,11 +513,12 @@ router.post('/api/updates/check', role('operator'), async (req) => {
 router.get('/api/updates/plan', role('admin'), async (req) => updates.plan(req.query.get('mode') || 'security', req.query.get('hosts') ? req.query.get('hosts').split(',') : null));
 router.post('/api/updates/run', role('admin'), async (req) => {
   const b = await readJson(req);
+  await updatesStepUp(req, b.password);
   const out = await updates.runMany({ ...b, by: req.user?.username });
   await audit({ req, action: 'updates.run_many', summary: `Started ${b.mode === 'all' ? 'all updates' : 'security updates'} on ${out.hosts.length} host${out.hosts.length === 1 ? '' : 's'} (${out.started} at a time${b.reboot === 'if-needed' ? ', restarting where needed' : ''}): ${out.hosts.join(', ')}` });
   return out;
 });
-router.get('/api/hosts/:id/updates', auth, async (req) => {
+router.get('/api/hosts/:id/updates', role('operator'), async (req) => {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
   return updates.hostDetail(h);
@@ -511,6 +529,7 @@ router.post('/api/hosts/:id/updates/check', role('operator'), async (req) => {
 });
 router.post('/api/hosts/:id/os-update', role('admin'), async (req) => {
   const b = await readJson(req);
+  await updatesStepUp(req, b.password);
   const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username });
   const h = await db.get('SELECT name FROM hosts WHERE id = ?', [req.params.id]);
   await audit({ req, action: 'host.os_update', entity_type: 'host', entity_id: req.params.id, summary: `Started ${run.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${run.reboot === 'if-needed' ? ', restarting if needed' : ''}` });
@@ -520,7 +539,12 @@ router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
   const h = await db.get('SELECT * FROM hosts WHERE id = ? AND local = 0', [req.params.id]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
   const old = updates.updatePolicy(h);
-  const next = updates.cleanPolicy(await readJson(req), old);
+  const body = await readJson(req);
+  const next = updates.cleanPolicy(body, old);
+  // Turning remote installs on, or a schedule on or wider, needs the password; turning things off never does.
+  const wider = (next.allow && !old.allow) || (next.auto.enabled && (!old.auto.enabled || (next.auto.mode === 'all' && old.auto.mode !== 'all') || (next.auto.reboot === 'if-needed' && old.auto.reboot !== 'if-needed')));
+  if (wider) await updatesStepUp(req, body.password);
+  else if (req.user?.isKey) throw new HttpError(403, 'API keys can’t change update settings. Sign in as an administrator.');
   await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify(next), h.id]);
   const what = [old.allow !== next.allow && (next.allow ? 'allowed updates from BmhDrives' : 'turned off updates from BmhDrives'),
     JSON.stringify(old.auto) !== JSON.stringify(next.auto) && (next.auto.enabled ? `scheduled ${next.auto.mode === 'all' ? 'all' : 'security'} updates ${next.auto.frequency} at ${next.auto.time}${next.auto.reboot === 'if-needed' ? ', restarting if needed' : ''}` : 'turned off scheduled updates')].filter(Boolean);
@@ -528,12 +552,13 @@ router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
   bus.emit('changed', { kinds: ['updates'], host: h.id });
   return { policy: updates.updatePolicy(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])) };
 });
-router.get('/api/update-runs/:id', auth, async (req) => {
+router.get('/api/update-runs/:id', role('operator'), async (req) => {
   const r = await db.get('SELECT ur.*, h.name AS host_name FROM update_runs ur JOIN hosts h ON h.id = ur.host_id WHERE ur.id = ?', [req.params.id]);
   if (!r) throw new HttpError(404, 'That update run wasn’t found.');
   return { run: r };
 });
 router.post('/api/update-runs/:id/cancel', role('admin'), async (req) => {
+  if (req.user?.isKey) throw new HttpError(403, 'API keys can’t change update runs. Sign in as an administrator.');
   const r = await updates.cancelRun(req.params.id);
   await audit({ req, action: 'updates.cancel', entity_type: 'host', entity_id: r.host_id, summary: 'Cancelled an update before it started' });
   return { ok: true };

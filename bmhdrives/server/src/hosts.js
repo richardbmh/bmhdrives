@@ -18,10 +18,20 @@ const log = logger('hosts');
 const MAX_DRIVES = 256; // per report: more is a broken or hostile agent, not a machine
 const SAFE_DEV = /^(?!-)[\w./:,+\-\\[\]]{1,200}$/; // no leading dash: it would be a smartctl option
 
+// Machine, VM or container (a Proxmox CT, LXC): from the agent (0.6.0 or newer), or its last update check.
+export function hostKind(h) {
+  const info = parseJson(h.agent_info, null) || {};
+  const v = info.virt || parseJson(h.updates, null)?.virt;
+  if (v?.kind === 'vm' || v?.kind === 'container') return { kind: v.kind, type: v.type || null };
+  if (h.local || v || info.caps?.includes('packages') || ['proxmox', 'truenas', 'unraid', 'windows', 'macos'].includes(h.platform)) return { kind: 'machine', type: null };
+  return { kind: null, type: null };
+}
+
 export function publicHost(h, extra = {}) {
   if (!h) return null;
   const { key_hash, updates, update_policy, ...rest } = h;
   return {
+    kind: hostKind(h).kind, virt: hostKind(h).type,
     ...rest, local: Boolean(h.local), offline: Boolean(h.offline), disabled: Boolean(h.disabled),
     system: parseJson(h.system, null), storage: parseJson(h.storage, null), options: hostOptions(h), layout: parseJson(h.layout, null),
     secure: h.secure == null ? null : Boolean(h.secure), agent: parseJson(h.agent_info, null), ...extra,
@@ -146,6 +156,8 @@ export async function receiveReport(host, report, ip = null, secure = null) {
     url: String(a.url || '').slice(0, 200), pinned: Boolean(a.pinned), trusted: typeof a.trusted === 'boolean' ? a.trusted : null, node: String(a.node || '').slice(0, 20), started_at: Number(a.started_at) || null,
     rss: Number(a.rss) || null, managed: a.managed ? String(a.managed).slice(0, 20) : null, report_ms: Number(report.took_ms) || null,
     updates_allowed: Boolean(a.updates_allowed), drives: a.drives !== false, checks: a.checks !== false,
+    allowed_modes: Array.isArray(a.allowed_modes) ? a.allowed_modes.filter((m) => ['security', 'all'].includes(m)) : null, reboots: a.reboots !== false,
+    virt: a.virt && typeof a.virt === 'object' && ['machine', 'vm', 'container'].includes(a.virt.kind) ? { kind: a.virt.kind, type: a.virt.type ? String(a.virt.type).slice(0, 30) : null } : null,
   }) : null;
   await db.run('UPDATE hosts SET secure = COALESCE(?, secure), agent_info = COALESCE(?, agent_info) WHERE id = ?', [secure == null ? null : secure ? 1 : 0, info, host.id]);
   const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);

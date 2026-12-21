@@ -12,7 +12,9 @@
 //   BMHDRIVES_NAME    the name to show (default: this machine's name)
 //   BMHDRIVES_STATE   folder where the agent keeps its key after setting itself up
 //   SMARTCTL          path to smartctl, if it isn't on the PATH
-//   BMHDRIVES_UPDATES allow: BmhDrives may install this machine's OS updates (off unless set here)
+//   BMHDRIVES_UPDATES allow: BmhDrives may install this machine's OS updates (off unless set here);
+//                     security: security updates only
+//   BMHDRIVES_REBOOT  never: BmhDrives never restarts this machine, even after updates that need it
 //   BMHDRIVES_DRIVES  off: no drives to read (a VM, container or VPS): updates only, no smartctl
 //   LOG_LEVEL         debug, info (default), warn or error
 // or from settings.json next to this file (Windows: url, pin, key, enroll, name, state, smartctl,
@@ -39,7 +41,7 @@ function settings() {
   const env = {
     url: process.env.BMHDRIVES_URL, pin: process.env.BMHDRIVES_PIN, key: process.env.BMHDRIVES_KEY, enroll: process.env.BMHDRIVES_ENROLL,
     name: process.env.BMHDRIVES_NAME, state: process.env.BMHDRIVES_STATE, level: process.env.LOG_LEVEL, logFile: null,
-    updates: process.env.BMHDRIVES_UPDATES, drives: process.env.BMHDRIVES_DRIVES,
+    updates: process.env.BMHDRIVES_UPDATES, drives: process.env.BMHDRIVES_DRIVES, reboot: process.env.BMHDRIVES_REBOOT,
   };
   const here = path.dirname(fileURLToPath(import.meta.url));
   const file = path.join(here, 'settings.json');
@@ -47,7 +49,7 @@ function settings() {
     try {
       const o = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
       env.url ||= o.url; env.pin ||= o.pin; env.key ||= o.key; env.enroll ||= o.enroll; env.name ||= o.name; env.state ||= o.state;
-      env.level ||= o.log_level; env.logFile = o.log_file || null; env.updates ||= o.updates; env.drives ||= o.drives;
+      env.level ||= o.log_level; env.logFile = o.log_file || null; env.updates ||= o.updates; env.drives ||= o.drives; env.reboot ||= o.reboot;
       if (o.smartctl && !process.env.SMARTCTL) process.env.SMARTCTL = o.smartctl;
     } catch (e) { console.error(`${file} couldn’t be read: ${e.message}`); }
   }
@@ -62,7 +64,7 @@ function settings() {
   return {
     url: String(env.url || '').trim().replace(/\/+$/, ''), pin: String(env.pin || '').trim(), key: String(env.key || '').trim(), enroll: String(env.enroll || '').trim(),
     name: String(env.name || '').trim(), state: env.state || here, level: env.level || 'info', logFile: env.logFile,
-    updates: String(env.updates || '').trim().toLowerCase(), drives: String(env.drives || '').trim().toLowerCase(),
+    updates: String(env.updates || '').trim().toLowerCase(), drives: String(env.drives || '').trim().toLowerCase(), reboot: String(env.reboot || '').trim().toLowerCase(),
   };
 }
 
@@ -329,7 +331,7 @@ function agentInfo() {
   return {
     version: VERSION, caps: CAPS, url: conn.url, pinned: Boolean(conn.pin), trusted: conn.trusted, node: process.versions.node,
     started_at: started, rss: process.memoryUsage().rss, managed: supervisor(), dir: HERE,
-    updates_allowed: UPDATES_ALLOWED, drives: !DRIVES_OFF, checks: !CHECKS_OFF,
+    updates_allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, drives: !DRIVES_OFF, checks: !CHECKS_OFF, virt: virtKnown,
   };
 }
 
@@ -418,7 +420,10 @@ async function update(a) {
 // the machine's owner allowed it here (BMHDRIVES_UPDATES=allow), installs them when BmhDrives asks.
 // BmhDrives sends only which updates (security or all) and whether to reboot: never a command, a
 // package name or a repository. The updates come from the repositories this machine already uses.
-const UPDATES_ALLOWED = cfg.updates === 'allow' || cfg.updates === 'on' || cfg.updates === 'yes';
+const UPDATES_ALLOWED = ['allow', 'on', 'yes', 'security'].includes(cfg.updates);
+// What this machine lets BmhDrives do, whatever the server asks: all updates or security ones only, and restarts or not.
+const ALLOWED_MODES = !UPDATES_ALLOWED ? [] : cfg.updates === 'security' ? ['security'] : ['security', 'all'];
+const REBOOTS_ALLOWED = cfg.reboot !== 'never' && cfg.reboot !== 'off';
 const DRIVES_OFF = ['off', 'no', 'none', 'false', '0'].includes(cfg.drives);
 const FAKE_PACKAGES = process.env.BMHDRIVES_FAKE_PACKAGES || ''; // tests and the demo: a JSON file stands in for the package manager
 const CHECKS_OFF = process.env.BMHDRIVES_UPDATES_CHECK === 'off';
@@ -630,13 +635,19 @@ async function virtualization() {
   const container = /container=([a-z-]+)/.exec(env.replace(/\0/g, '\n'))?.[1];
   const r = await sh('systemd-detect-virt', [], { timeout: 5000 });
   const t = r.code === 0 ? r.stdout.trim() : '';
-  const CONTAINERS = ['lxc', 'lxc-libvirt', 'openvz', 'systemd-nspawn', 'docker', 'podman', 'wsl'];
-  if (t && t !== 'none') return { kind: CONTAINERS.includes(t) ? 'container' : 'vm', type: t };
-  if (container) return { kind: 'container', type: container };
+  const CONTAINERS = ['lxc', 'lxc-libvirt', 'openvz', 'systemd-nspawn', 'wsl'];
+  // The Docker agent runs in a container of its own: what matters is the machine around it.
+  const own = ['docker', 'podman', 'oci'];
+  if (t && t !== 'none' && !own.includes(t)) return { kind: CONTAINERS.includes(t) ? 'container' : 'vm', type: t };
+  if (container && !own.includes(container)) return { kind: 'container', type: container };
   const product = read('/sys/class/dmi/id/product_name') + ' ' + read('/sys/class/dmi/id/sys_vendor');
   const vm = /KVM|QEMU|VirtualBox|VMware|Hyper-V|Virtual Machine|Xen|Bochs|DigitalOcean|Linode|Vultr|Hetzner|Amazon EC2|Google Compute/i.exec(product);
   return vm ? { kind: 'vm', type: vm[0].toLowerCase() } : null;
 }
+
+// What kind of machine this is, learned once at start: a VM, a container, or (null) a machine of its own.
+let virtKnown = null;
+const learnVirt = () => virtualization().then((v) => { virtKnown = v || { kind: 'machine', type: null }; }).catch(() => { virtKnown = { kind: 'machine', type: null }; });
 
 let fakeCache = null;
 function fakeData() {
@@ -719,13 +730,13 @@ async function checkUpdates({ refresh = true } = {}) {
   if (FAKE_PACKAGES) {
     const f = fakeData() || {};
     const c = f.after && f.updated ? f.after : f.check || {};
-    return { result: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [], security: 0, reboot: { required: false, reason: null }, ...c, virt, allowed: UPDATES_ALLOWED, checked_at: Date.now(), took_ms: Date.now() - t0 }, installed: f.installed || null };
+    return { result: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [], security: 0, reboot: { required: false, reason: null }, ...c, virt, allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, checked_at: Date.now(), took_ms: Date.now() - t0 }, installed: f.installed || null };
   }
   const sys = system();
   const rel = osRelease(read('/etc/host-os-release') || read('/etc/os-release'));
   const container = has('/.dockerenv') || has('/run/.containerenv');
   const det = detectManager({ platform: sys.platform, rel, container, haApp: supervisor() === 'homeassistant', hasCmd });
-  const res = { ...det, os: { id: rel.id || sys.platform, version: rel.version_id || null, codename: rel.codename || null, name: sys.os }, ecosystem: ecosystemFor(rel), virt, allowed: UPDATES_ALLOWED, pending: [], security: 0, reboot: { required: false, reason: null }, advisories: [], error: null };
+  const res = { ...det, os: { id: rel.id || sys.platform, version: rel.version_id || null, codename: rel.codename || null, name: sys.os }, ecosystem: ecosystemFor(rel), virt, allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, pending: [], security: 0, reboot: { required: false, reason: null }, advisories: [], error: null };
   let installed = null;
   const fail = (r, what) => { res.error = `${what} failed: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ').slice(0, 300) || `exit ${r.code}`}`; };
   try {
@@ -858,9 +869,10 @@ async function startRun(a) {
   // Like new agent code, this runs as root: only over a connection whose identity the install command set up.
   if (!conn.trusted || !conn.url.startsWith('https:')) throw new Error('Updates run only over HTTPS set up by the install command. Install the agent again with the HTTPS command from Agents in BmhDrives.');
   const mode = a.mode === 'security' ? 'security' : a.mode === 'all' ? 'all' : null;
-  const reboot = a.reboot === 'if-needed' ? 'if-needed' : 'never';
+  const reboot = a.reboot === 'if-needed' && REBOOTS_ALLOWED ? 'if-needed' : 'never';
   const id = String(a.run || '');
   if (!mode || !/^[A-Za-z0-9_-]{4,60}$/.test(id)) throw new Error('The update request isn’t valid.');
+  if (!ALLOWED_MODES.includes(mode)) throw new Error('This machine allows only security updates from BmhDrives (BMHDRIVES_UPDATES=security).');
   let cur = null; try { cur = JSON.parse(fs.readFileSync(runFile(), 'utf8')); } catch { /* none */ }
   if (cur && !cur.sent_done) throw new Error('An update is already running on this machine.');
   fs.mkdirSync(updatesDir(), { recursive: true, mode: 0o700 });
@@ -891,7 +903,14 @@ async function startRun(a) {
     spawn('cmd.exe', ['/d', '/s', '/c', `"${ps}"`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
   } else {
     const cmd = updateCommand(result, mode, pkgs);
-    if (!cmd) throw new Error(mode === 'security' ? 'No security updates are waiting.' : 'Nothing here can be installed from BmhDrives.');
+    if (!cmd && mode === 'security' && result.manager === 'apt') {
+      // Nothing to install: a run that finishes at once, so a schedule doesn't read as failed.
+      fs.appendFileSync(logFile, 'No security updates are waiting.\n'); fs.writeFileSync(exitFile, '0');
+      fs.writeFileSync(runFile(), JSON.stringify({ ...run, manager: result.manager }), { mode: 0o600 });
+      watchRun(run);
+      return 'Nothing to install';
+    }
+    if (!cmd) throw new Error('Nothing here can be installed from BmhDrives.');
     const env = ['DEBIAN_FRONTEND=noninteractive', 'NEEDRESTART_MODE=a', 'APT_LISTCHANGES_FRONTEND=none', 'LC_ALL=C'];
     if (has('/run/systemd/system') && hasCmd('systemd-run')) {
       // Its own transient unit: outside the agent's service (and its sandbox), so nothing it restarts can stop it.
@@ -1027,8 +1046,9 @@ async function main() {
   if (!conn.url.startsWith('https:')) log.warn('the connection isn’t encrypted: use the HTTPS command from Agents in BmhDrives, or Update on the Agents page');
   if (!v && !DRIVES_OFF) log.warn('smartctl wasn’t found. Install smartmontools 7 or newer, or set SMARTCTL to its path.');
   if (DRIVES_OFF) log.info('drives are off on this machine (BMHDRIVES_DRIVES=off): it reports its updates only');
-  log.info(UPDATES_ALLOWED ? 'updates from BmhDrives are allowed on this machine' : 'updates from BmhDrives aren’t allowed on this machine (BMHDRIVES_UPDATES=allow allows them): it only reports them');
+  log.info(UPDATES_ALLOWED ? `updates from BmhDrives are allowed on this machine (${ALLOWED_MODES.length === 1 ? 'security updates only' : 'security and all updates'}${REBOOTS_ALLOWED ? '' : ', never restarting'})` : 'updates from BmhDrives aren’t allowed on this machine (BMHDRIVES_UPDATES=allow allows them): it only reports them');
   resumeRun();
+  await learnVirt();
   await Promise.all([reportLoop(), pollLoop(), CHECKS_OFF ? null : checkLoop()]);
 }
 

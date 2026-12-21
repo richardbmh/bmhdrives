@@ -9,10 +9,11 @@
 // (security or all) and whether to reboot: the agent runs a fixed command for its package manager.
 import { db, newId, parseJson, prefs } from './db.js';
 import { HttpError } from './http.js';
-import { queueCommand } from './hosts.js';
+import { queueCommand, hostKind } from './hosts.js';
 import { nextRun } from './schedules.js';
 import { emit, bus } from './events.js';
 import { logger } from './log.js';
+import { audit } from './auth.js';
 
 const log = logger('updates');
 const OSV_URL = () => (process.env.OSV_URL || 'https://api.osv.dev').replace(/\/+$/, '');
@@ -154,6 +155,7 @@ export function cleanCheck(b) {
   return {
     manager: clip(b.manager, 20), supported: Boolean(b.supported), installs: Boolean(b.installs), reason: clip(b.reason, 40),
     modes: (Array.isArray(b.modes) ? b.modes : []).filter((m) => ['security', 'all'].includes(m)), allowed: Boolean(b.allowed),
+    allowed_modes: Array.isArray(b.allowed_modes) ? b.allowed_modes.filter((m) => ['security', 'all'].includes(m)) : null, reboots: b.reboots !== false,
     pending, security: pending.filter((p) => p.security).length,
     reboot: { required: Boolean(b.reboot?.required), reason: clip(b.reboot?.reason, 200) },
     os: b.os && typeof b.os === 'object' ? { id: clip(b.os.id, 40), version: clip(b.os.version, 40), codename: clip(b.os.codename, 40), name: clip(b.os.name, 120) } : null,
@@ -324,6 +326,8 @@ export function cannotUpdate(h, u, mode) {
   if (!String(info.url || '').startsWith('https:') || info.trusted === false) return 'Its agent connects over plain HTTP, and updates run only over HTTPS set up by the install command. Install it again with the HTTPS command.';
   if (h.offline || !h.last_seen) return 'It isn’t reporting.';
   if (mode && !u.modes.includes(mode)) return 'This system has no separate security updates: choose all updates.';
+  const there = info.allowed_modes || u.allowed_modes;
+  if (mode && there && !there.includes(mode)) return 'The machine allows only security updates from BmhDrives (BMHDRIVES_UPDATES=security).';
   return null;
 }
 
@@ -349,9 +353,10 @@ export async function hostSummary(h, runs = null) {
   return {
     id: h.id, name: h.name, platform: h.platform, os: h.os, hostname: h.hostname, local: Boolean(h.local), offline: Boolean(h.offline), disabled: Boolean(h.disabled), last_seen: h.last_seen,
     agent_version: h.agent_version, state, stale, checked_at: h.updates_at || null, manager: u?.manager || null, reason: u?.reason || null,
-    pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot || null, error: u?.error || null, virt: u?.virt || null, guests: u?.guests ?? null,
+    pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot || null, error: u?.error || null, guests: u?.guests ?? null,
+    virt: hostKind(h).kind ? { kind: hostKind(h).kind, type: hostKind(h).type } : null, kind: hostKind(h).kind,
     vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, modes: u?.modes || [], installs: Boolean(u?.installs),
-    allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
+    allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
     drives_off: info.drives === false, run: run || null, security_since: u?.security_since || null,
   };
 }
@@ -427,7 +432,7 @@ export async function plan(mode, ids = null) {
     const u = parseJson(h.updates, null);
     const why = cannotUpdate(h, u, mode) || (busy.has(h.id) ? 'An update is already waiting or running.' : null)
       || (u && !(mode === 'security' ? u.security : u.pending.length) ? (mode === 'security' ? 'No security updates waiting.' : 'Already up to date.') : null);
-    const entry = { id: h.id, name: h.name, platform: h.platform, pending: u?.pending.length ?? null, security: u?.security ?? null, guests: u?.guests ?? null };
+    const entry = { id: h.id, name: h.name, platform: h.platform, kind: hostKind(h).kind, pending: u?.pending.length ?? null, security: u?.security ?? null, guests: u?.guests ?? null };
     if (why) skipped.push({ ...entry, reason: why }); else ready.push(entry);
   }
   return { mode, ready, skipped };
@@ -569,7 +574,11 @@ export async function updatesTick() {
     const nothing = u && fresh && !(pol.auto.mode === 'security' ? u.security : u.pending.length) && !(pol.auto.reboot === 'if-needed' && u.reboot?.required);
     if (nothing) result = 'Nothing to install';
     else {
-      try { await requestRun(h.id, { mode: pol.auto.mode, reboot: pol.auto.reboot, by: 'schedule', source: 'auto' }); result = 'Started'; } catch (e) { result = `Skipped: ${e.message}`; }
+      try {
+        await requestRun(h.id, { mode: pol.auto.mode, reboot: pol.auto.reboot, by: 'schedule', source: 'auto' });
+        result = 'Started';
+        await audit({ req: null, user: null, username: 'schedule', action: 'host.os_update', entity_type: 'host', entity_id: h.id, summary: `Started scheduled ${pol.auto.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${pol.auto.reboot === 'if-needed' ? ', restarting if needed' : ''}` }).catch(() => {});
+      } catch (e) { result = `Skipped: ${e.message}`; }
     }
     const sched = { frequency: pol.auto.frequency, weekday: pol.auto.frequency === 'daily' ? null : pol.auto.weekday, monthday: pol.auto.frequency === 'monthly' ? pol.auto.monthday : null, time: pol.auto.time };
     const raw = parseJson(h.update_policy, {});

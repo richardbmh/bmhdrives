@@ -144,6 +144,7 @@ before(async () => {
 });
 after(() => { server?.kill(); osv?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
+const PW = 'fresh-secret-pw-2';
 const agentInfo = (extra = {}) => ({ version: '0.6.0', caps: ['update', 'tls', 'reading', 'power', 'packages'], url: `https://127.0.0.1:${httpsPort}`, pinned: true, trusted: true, managed: 'systemd', updates_allowed: true, drives: false, ...extra });
 async function newHost(name, info = agentInfo()) {
   const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name } });
@@ -189,10 +190,10 @@ test('an update check: pending and security updates, the installed list when it 
 });
 
 test('an update needs both sides to allow it, the HTTPS agent, the host’s name typed, and admin', async () => {
-  const run = (body, token = admin) => call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token, body });
+  const run = (body, token = admin) => call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token, body: { password: PW, ...body } });
   let r = await run({ mode: 'security', confirm: 'web-ct' });
   assert.equal(r.status, 409); assert.match(r.data.error, /off for this host/);
-  const pol = await call(`/api/hosts/${box.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
+  const pol = await call(`/api/hosts/${box.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
   assert.equal(pol.status, 200, JSON.stringify(pol.data));
   r = await run({ mode: 'security', confirm: 'web' });
   assert.equal(r.status, 400); assert.match(r.data.error, /Type the host’s name/);
@@ -206,20 +207,20 @@ test('an update needs both sides to allow it, the HTTPS agent, the host’s name
   // A machine that doesn't allow it itself, or an agent on plain HTTP, is refused even when allowed here.
   const plain = await newHost('plain-vm', agentInfo({ url: `http://127.0.0.1:${port}`, trusted: false }));
   await call('/api/agent/updates', { method: 'POST', token: plain.key, body: CHECK });
-  await call(`/api/hosts/${plain.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
-  assert.match((await call(`/api/hosts/${plain.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'plain-vm' } })).data.error, /plain HTTP/);
+  await call(`/api/hosts/${plain.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  assert.match((await call(`/api/hosts/${plain.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', confirm: 'plain-vm' } })).data.error, /plain HTTP/);
   const shy = await newHost('shy-vm', agentInfo({ updates_allowed: false }));
   await call('/api/agent/updates', { method: 'POST', token: shy.key, body: { ...CHECK, allowed: false } });
-  await call(`/api/hosts/${shy.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
-  assert.match((await call(`/api/hosts/${shy.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'shy-vm' } })).data.error, /machine itself doesn’t allow/);
+  await call(`/api/hosts/${shy.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  assert.match((await call(`/api/hosts/${shy.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', confirm: 'shy-vm' } })).data.error, /machine itself doesn’t allow/);
 });
 
 test('a run: the agent picks it up, sends its output (a resend isn’t doubled), and the result', async () => {
   const poll0 = await call('/api/agent/poll?wait=0', { token: box.key }); // the operator's check
   for (const c of poll0.data.commands) await call('/api/agent/result', { method: 'POST', token: box.key, body: { id: c.id, ok: true, message: 'Checking' } });
-  const r = await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', reboot: 'if-needed', confirm: 'web-ct' } });
+  const r = await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', reboot: 'if-needed', confirm: 'web-ct' } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal((await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'web-ct' } })).status, 409, 'one at a time');
+  assert.equal((await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', confirm: 'web-ct' } })).status, 409, 'one at a time');
   const got = await call('/api/agent/poll?wait=0', { token: box.key });
   const cmd = got.data.commands.find((c) => c.action === 'os_update');
   assert.deepEqual(cmd.args, { run: r.data.run.id, mode: 'security', reboot: 'if-needed' }, 'only which updates and whether to restart');
@@ -242,7 +243,7 @@ test('a run: the agent picks it up, sends its output (a resend isn’t doubled),
   assert.match(audit, /Started security updates on web-ct, restarting if needed/);
   assert.match(audit, /web-ct: allowed updates from BmhDrives/);
   // A refused start fails the run with the agent's reason.
-  const r2 = await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'web-ct' } });
+  const r2 = await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', confirm: 'web-ct' } });
   const c2 = (await call('/api/agent/poll?wait=0', { token: box.key })).data.commands.find((c) => c.action === 'os_update');
   await call('/api/agent/result', { method: 'POST', token: box.key, body: { id: c2.id, ok: false, message: 'An update is already running on this machine.' } });
   await until(async () => (await call(`/api/update-runs/${r2.data.run.id}`, { token: admin })).data.run.status === 'failed');
@@ -252,13 +253,13 @@ test('Update all: a plan, the count typed, one host at a time, stopping at a fai
   const a = await newHost('batch-a'); const b = await newHost('batch-b'); const c = await newHost('batch-c');
   for (const h of [a, b, c]) {
     await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
-    await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
+    await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
   }
   const ids = [a.id, b.id, c.id];
   const plan = (await call(`/api/updates/plan?mode=security&hosts=${ids.join(',')}`, { token: admin })).data;
   assert.deepEqual(plan.ready.map((x) => x.name), ['batch-a', 'batch-b', 'batch-c']);
-  assert.equal((await call('/api/updates/run', { method: 'POST', token: admin, body: { mode: 'security', hosts: ids, confirm: '2' } })).status, 400);
-  const out = await call('/api/updates/run', { method: 'POST', token: admin, body: { mode: 'security', hosts: ids, parallel: 1, stop_on_failure: true, confirm: '3' } });
+  assert.equal((await call('/api/updates/run', { method: 'POST', token: admin, body: { password: PW, mode: 'security', hosts: ids, confirm: '2' } })).status, 400);
+  const out = await call('/api/updates/run', { method: 'POST', token: admin, body: { password: PW, mode: 'security', hosts: ids, parallel: 1, stop_on_failure: true, confirm: '3' } });
   assert.equal(out.status, 200, JSON.stringify(out.data));
   assert.deepEqual([out.data.started, out.data.waiting], [1, 2]);
   const first = (await call('/api/agent/poll?wait=0', { token: a.key })).data.commands.find((x) => x.action === 'os_update');
@@ -277,14 +278,49 @@ test('Update all: a plan, the count typed, one host at a time, stopping at a fai
   assert.equal((await call('/api/agent/poll?wait=0', { token: c.key })).data.commands.length, 0);
 });
 
+test('installing updates asks for the password, refuses API keys, and keeps viewers out of the vulnerability list', async () => {
+  const h = await newHost('guarded-vm');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+  const put = (body, token = admin) => call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token, body });
+  assert.match((await put({ allow: true })).data.error, /Enter your password/);
+  assert.match((await put({ allow: true, password: 'not-it' })).data.error, /incorrect/);
+  assert.equal((await put({ allow: true, password: PW })).status, 200);
+  assert.equal((await put({ allow: false })).status, 200, 'turning it off needs no password');
+  await put({ allow: true, password: PW });
+  const go = (body, token = admin) => call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token, body: { mode: 'security', confirm: 'guarded-vm', ...body } });
+  assert.match((await go({})).data.error, /Enter your password/);
+  // A control API key is an operator at most, so it can't reach these at all.
+  const key = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'ha', scope: 'control' } })).data.key;
+  assert.equal((await go({ password: PW }, key)).status, 403);
+  assert.equal((await put({ allow: false }, key)).status, 403);
+  assert.equal((await call('/api/updates/run', { method: 'POST', token: key, body: { mode: 'security', hosts: [h.id], confirm: '1' } })).status, 403);
+  // A viewer sees drives and hosts but not which hosts are vulnerable.
+  await call('/api/users', { method: 'POST', token: admin, body: { username: 'vw', name: 'Vw', role: 'viewer', password: 'viewer-pass-1', must_change: false } });
+  const vw = (await call('/api/auth/login', { method: 'POST', body: { username: 'vw', password: 'viewer-pass-1' } })).data.token;
+  assert.equal((await call('/api/updates', { token: vw })).status, 403);
+  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: vw })).status, 403);
+  const audit = (await call('/api/audit?limit=50', { token: admin })).data;
+  assert.ok(JSON.stringify(audit).includes('Wrong password when confirming updates'));
+});
+
+test('a machine set to security updates only, or never to restart, holds to that whatever BmhDrives asks', async () => {
+  const h = await newHost('strict-vm', agentInfo({ allowed_modes: ['security'], reboots: false }));
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, allowed_modes: ['security'], reboots: false } });
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', confirm: 'strict-vm' } });
+  assert.match(r.data.error, /only security updates/);
+  const s = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary;
+  assert.deepEqual(s.allowed_modes, ['security']); assert.equal(s.reboots, false);
+});
+
 test('scheduled updates: they need updates allowed, start on time, and say when they skipped', async () => {
   const h = await newHost('auto-vps');
   await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
   const at = new Date(Date.now() + 60000);
   const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   const auto = { enabled: true, mode: 'all', reboot: 'never', frequency: 'daily', time };
-  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { auto } })).status, 400, 'allowed first');
-  const p = await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true, auto } });
+  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, auto } })).status, 400, 'allowed first');
+  const p = await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true, auto } });
   assert.equal(p.status, 200, JSON.stringify(p.data));
   assert.ok(p.data.policy.next_auto > Date.now() && p.data.policy.next_auto <= at.getTime() + 1000);
   const cmd = await until(async () => (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update'), 75000);
@@ -314,8 +350,8 @@ test('a real agent: checks with a stand-in package manager, installs over HTTPS 
     const s = await until(async () => { const x = (await call(`/api/hosts/${made.data.host.id}/updates`, { token: admin })).data.summary; return x.security === 1 && x; }, 20000).catch((e) => { throw new Error(`${e.message}\n${agentLog}`); });
     assert.deepEqual([s.allowed_there, s.drives_off, s.virt.kind], [true, true, 'vm']);
     assert.equal((await call(`/api/hosts/${made.data.host.id}`, { token: admin })).data.drives.length, 0, 'no drives, no smartctl');
-    await call(`/api/hosts/${made.data.host.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
-    const r = await call(`/api/hosts/${made.data.host.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', reboot: 'never', confirm: 'real-ct' } });
+    await call(`/api/hosts/${made.data.host.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+    const r = await call(`/api/hosts/${made.data.host.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', reboot: 'never', confirm: 'real-ct' } });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     const run = await until(async () => { const x = (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run; return x.status === 'done' && x; }, 30000).catch((e) => { throw new Error(`${e.message}\n${agentLog}`); });
     assert.match(run.log, /Setting up libssl3 \(2\)/);

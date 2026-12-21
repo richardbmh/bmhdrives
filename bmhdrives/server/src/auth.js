@@ -52,7 +52,7 @@ async function passwordMatches(user, pw) {
 export const publicUser = (u) => u && ({
   id: u.id, username: u.username, name: u.name, email: u.email, role: u.role,
   disabled: Boolean(u.disabled), must_change: Boolean(u.must_change), theme: u.theme || null,
-  ha_linked: Boolean(u.ha_user_id), photo: u.photo || null, created_at: u.created_at, last_login_at: u.last_login_at,
+  ha_linked: Boolean(u.ha_user_id), has_password: Boolean(u.pw_hash), photo: u.photo || null, created_at: u.created_at, last_login_at: u.last_login_at,
 });
 
 export async function userCount() {
