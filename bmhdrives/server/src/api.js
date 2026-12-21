@@ -21,6 +21,7 @@ import { integrationState } from './integration.js';
 import { newId } from './db.js';
 import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir } from './backup.js';
 import { readBody } from './http.js';
+import * as updates from './updates.js';
 import fs from 'node:fs';
 
 export const router = new Router();
@@ -467,6 +468,77 @@ router.post('/api/agent/result', async (req) => {
   await commandResult(host, String(b.id || ''), { ok: Boolean(b.ok), message: b.message });
 });
 
+// ---- host updates and vulnerabilities ------------------------------------------------------------------
+router.post('/api/agent/updates', async (req) => {
+  await agentTransport(req);
+  const host = await agentAuth(req);
+  if (overLimit(`updates|${host.id}`, 30, 60 * 60000)) throw new HttpError(429, 'This agent is checking updates too often. It tries again later.');
+  const buf = await readBody(req, 32 * 1024 * 1024);
+  let b;
+  try { b = JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, 'The update check couldn’t be read.'); }
+  return updates.receiveCheck(host, b);
+});
+router.post('/api/agent/os-update', async (req) => {
+  await agentTransport(req);
+  const host = await agentAuth(req);
+  const buf = await readBody(req, 2 * 1024 * 1024);
+  let b;
+  try { b = JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, 'The update progress couldn’t be read.'); }
+  return updates.runProgress(host, b);
+});
+router.get('/api/updates', auth, async () => updates.overview());
+router.post('/api/updates/check', role('operator'), async (req) => {
+  const ids = (await db.all("SELECT id FROM hosts WHERE local = 0 AND disabled = 0 AND offline = 0 AND json_extract(agent_info, '$.caps') LIKE '%packages%'")).map((r) => r.id);
+  for (const id of ids) await updates.requestCheck(id).catch(() => {});
+  await audit({ req, action: 'updates.check', summary: `Asked ${ids.length} host${ids.length === 1 ? '' : 's'} to check for updates` });
+  return { asked: ids.length };
+});
+router.get('/api/updates/plan', role('admin'), async (req) => updates.plan(req.query.get('mode') || 'security', req.query.get('hosts') ? req.query.get('hosts').split(',') : null));
+router.post('/api/updates/run', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const out = await updates.runMany({ ...b, by: req.user?.username });
+  await audit({ req, action: 'updates.run_many', summary: `Started ${b.mode === 'all' ? 'all updates' : 'security updates'} on ${out.hosts.length} host${out.hosts.length === 1 ? '' : 's'} (${out.started} at a time${b.reboot === 'if-needed' ? ', restarting where needed' : ''}): ${out.hosts.join(', ')}` });
+  return out;
+});
+router.get('/api/hosts/:id/updates', auth, async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  return updates.hostDetail(h);
+});
+router.post('/api/hosts/:id/updates/check', role('operator'), async (req) => {
+  await updates.requestCheck(req.params.id);
+  return { asked: true };
+});
+router.post('/api/hosts/:id/os-update', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username });
+  const h = await db.get('SELECT name FROM hosts WHERE id = ?', [req.params.id]);
+  await audit({ req, action: 'host.os_update', entity_type: 'host', entity_id: req.params.id, summary: `Started ${run.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${run.reboot === 'if-needed' ? ', restarting if needed' : ''}` });
+  return { run };
+});
+router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ? AND local = 0', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  const old = updates.updatePolicy(h);
+  const next = updates.cleanPolicy(await readJson(req), old);
+  await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify(next), h.id]);
+  const what = [old.allow !== next.allow && (next.allow ? 'allowed updates from BmhDrives' : 'turned off updates from BmhDrives'),
+    JSON.stringify(old.auto) !== JSON.stringify(next.auto) && (next.auto.enabled ? `scheduled ${next.auto.mode === 'all' ? 'all' : 'security'} updates ${next.auto.frequency} at ${next.auto.time}${next.auto.reboot === 'if-needed' ? ', restarting if needed' : ''}` : 'turned off scheduled updates')].filter(Boolean);
+  await audit({ req, action: 'host.update_policy', entity_type: 'host', entity_id: h.id, summary: `${h.name}: ${what.join('; ') || 'update settings saved'}`, changes: diff(old, next) });
+  bus.emit('changed', { kinds: ['updates'], host: h.id });
+  return { policy: updates.updatePolicy(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])) };
+});
+router.get('/api/update-runs/:id', auth, async (req) => {
+  const r = await db.get('SELECT ur.*, h.name AS host_name FROM update_runs ur JOIN hosts h ON h.id = ur.host_id WHERE ur.id = ?', [req.params.id]);
+  if (!r) throw new HttpError(404, 'That update run wasn’t found.');
+  return { run: r };
+});
+router.post('/api/update-runs/:id/cancel', role('admin'), async (req) => {
+  const r = await updates.cancelRun(req.params.id);
+  await audit({ req, action: 'updates.cancel', entity_type: 'host', entity_id: r.host_id, summary: 'Cancelled an update before it started' });
+  return { ok: true };
+});
+
 // ---- schedules ----------------------------------------------------------------------------------------
 router.get('/api/schedules', auth, async () => ({ schedules: (await db.all('SELECT * FROM schedules ORDER BY name')).map(publicSchedule) }));
 router.post('/api/schedules', role('operator'), async (req) => {
@@ -615,6 +687,7 @@ router.get('/api/settings', role('admin'), async () => {
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
   intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), webHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
+  osvLookups: (v) => Boolean(v), kevLookups: (v) => Boolean(v), updatesCheckHours: [1, 168], updatesStaleDays: [1, 30], securityWarnDays: [0, 90],
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

@@ -1,0 +1,327 @@
+// Host updates: the agent's readers for each package manager, CVSS scores, and end to end with a real
+// server: update checks, OSV and CISA lookups (against a stand-in), the two-sided opt-in, a run with its
+// output, Update all in turn, scheduled updates, and a real agent that installs updates (with a stand-in
+// package manager) over HTTPS.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-updates-'));
+const port = 20500 + Math.floor(Math.random() * 2000);
+const httpsPort = port + 2500;
+const base = `http://127.0.0.1:${port}`;
+let server; let admin; let serverLog = '';
+let osv; let osvPort; const osvAsked = [];
+
+process.env.BMHDRIVES_IMPORT_ONLY = '1';
+process.env.BMHDRIVES_URL = 'http://10.0.0.2:8097';
+process.env.BMHDRIVES_ENROLL = 'bde_test';
+process.env.BMHDRIVES_STATE = path.join(tmp, 'import-state');
+const agent = await import(path.join(root, 'bmhdrives/agent/agent.js'));
+const upd = await import(path.join(root, 'bmhdrives/server/src/updates.js'));
+
+async function call(p, { method = 'GET', body, token } = {}) {
+  const res = await fetch(base + p, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data = null; try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data };
+}
+const until = async (fn, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 250)); } };
+
+// ---- readers -------------------------------------------------------------------------------------------
+test('apt: pending updates, and which come from a security repository (Debian and Ubuntu)', () => {
+  const p = agent.parseAptSim(`NOTE: This is only a simulation!
+Inst libssl3 [3.0.11-1~deb12u1] (3.0.11-1~deb12u2 Debian-Security:12/stable-security [amd64])
+Inst libc6 [2.35-0ubuntu3.4] (2.35-0ubuntu3.5 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64]) []
+Inst linux-image-6.1.0-22-amd64 (6.1.94-1 Debian:12.6/stable [amd64])
+Conf libssl3 (3.0.11-1~deb12u2 Debian-Security:12/stable-security [amd64])`);
+  assert.equal(p.length, 3);
+  assert.deepEqual(p.map((x) => x.security), [true, true, false]);
+  assert.equal(p[0].from, '3.0.11-1~deb12u1');
+  assert.equal(p[2].from, null, 'a new package (a new kernel)');
+  const d = agent.parseDpkg('libssl3:amd64\t3.0.11-1~deb12u1\topenssl\t3.0.11-1~deb12u1\tii \nold\t1.0\told\t1.0\trc \nbash\t5.2.15-2+b2\tbash (5.2.15-2)\t5.2.15-2\tii ');
+  assert.deepEqual(d.map((x) => [x.name, x.source, x.source_version]), [['libssl3', 'openssl', '3.0.11-1~deb12u1'], ['bash', 'bash', '5.2.15-2']]);
+});
+
+test('dnf, apk, pacman, zypper, macOS, Windows and TrueNAS readers', () => {
+  assert.deepEqual(agent.parseDnfCheck('Last metadata expiration check: 0:01:02 ago.\nopenssl-libs.x86_64   1:3.0.7-27.el9   baseos\nkernel.x86_64  5.14.0-427.el9  baseos\nObsoleting Packages\nfoo.noarch 1-1 appstream').map((x) => x.name), ['openssl-libs', 'kernel']);
+  const adv = agent.parseDnfAdvisories('CVE-2024-0727 Moderate/Sec.  openssl-libs-1:3.0.7-27.el9.x86_64\nALSA-2024:2447 Important/Sec. kernel-5.14.0-427.13.1.el9_4.x86_64\nRHBA-2024:1 bugfix  tzdata-2024a-1.el9.noarch');
+  assert.deepEqual(adv.map((a) => [a.package, a.severity, a.security, a.cve]), [['openssl-libs', 'moderate', true, 'CVE-2024-0727'], ['kernel', 'important', true, null], ['tzdata', null, false, null]]);
+  assert.equal(agent.rpmName('python3-libs-3.9.18-3.el9.x86_64'), 'python3-libs');
+  assert.deepEqual(agent.parseApkUpgradable('Installed:  Available:\nbusybox-1.36.1-r2 < 1.36.1-r5\npy3-foo-bar-2.0-r0 < 2.1-r0').map((x) => [x.name, x.from, x.to]), [['busybox', '1.36.1-r2', '1.36.1-r5'], ['py3-foo-bar', '2.0-r0', '2.1-r0']]);
+  assert.deepEqual(agent.parseApkInstalled('C:Q1abc\nP:musl\nV:1.2.4-r2\no:musl\n\nP:libcrypto3\nV:3.1.4-r5\no:openssl\n').map((x) => [x.name, x.source]), [['musl', 'musl'], ['libcrypto3', 'openssl']]);
+  assert.deepEqual(agent.parseCheckupdates('linux 6.6.1.arch1-1 -> 6.6.2.arch1-1\n').map((x) => x.to), ['6.6.2.arch1-1']);
+  assert.equal(agent.parseZypperTable('S | Repository | Name | Current Version | Available Version | Arch\n--+---+---+---+---+---\nv | repo-oss | curl | 8.0-1 | 8.1-1 | x86_64')[0]['available version'], '8.1-1');
+  const mac = agent.parseSoftwareUpdate('Software Update found the following new or updated software:\n* Label: Command Line Tools for Xcode-15.3\n\tTitle: Command Line Tools for Xcode, Version: 15.3, Size: 707047K, Recommended: YES, \n* Label: macOS Sonoma 14.4.1-23E224\n\tTitle: macOS Sonoma 14.4.1, Version: 14.4.1, Size: 1234567K, Recommended: YES, Action: restart, ');
+  assert.deepEqual(mac.map((x) => [x.label, x.restart, x.security]), [['Command Line Tools for Xcode-15.3', false, false], ['macOS Sonoma 14.4.1-23E224', true, true]]);
+  const win = agent.parseWindows('\uFEFF{"updates":{"title":"2024-05 Cumulative Update (KB5037771)","kb":["5037771"],"severity":"Critical","categories":["Security Updates"],"cves":["CVE-2024-30051","x"],"reboot":true,"eula":true},"reboot_pending":false}');
+  assert.equal(win.updates.length, 1);
+  assert.deepEqual([win.updates[0].to, win.updates[0].security, win.updates[0].cves, win.updates[0].severity], ['KB5037771', true, ['CVE-2024-30051'], 'critical']);
+  assert.deepEqual(agent.parseTrueNAS('{"status":"AVAILABLE","version":"24.10.2"}'), { current: null, latest: '24.10.2' });
+  assert.deepEqual(agent.parseTrueNAS('{"status":"UNAVAILABLE"}'), { current: null, latest: null });
+  assert.deepEqual(agent.parseTrueNAS('{"status":{"current_version":{"version":"25.04.1"},"new_version":{"version":"25.04.2"}}}'), { current: '25.04.1', latest: '25.04.2' });
+  assert.ok(agent.versionCompare('6.8.12-5-pve', '6.8.12-4-pve') > 0);
+});
+
+test('which package manager, and whether BmhDrives may install with it', () => {
+  const rel = (t) => agent.osRelease(t);
+  const none = () => false;
+  assert.equal(agent.detectManager({ platform: 'proxmox', rel: rel('ID=debian\nVERSION_ID="12"'), hasCmd: none }).proxmox, true);
+  assert.deepEqual(agent.detectManager({ platform: 'linux', rel: rel('ID=alpine'), hasCmd: none }).modes, ['all'], 'Alpine has no separate security updates');
+  assert.equal(agent.detectManager({ platform: 'linux', rel: rel('ID="rocky"\nID_LIKE="rhel centos fedora"'), hasCmd: (c) => c === 'dnf' }).manager, 'dnf');
+  const nas = agent.detectManager({ platform: 'truenas', rel: rel('ID=debian'), hasCmd: none });
+  assert.deepEqual([nas.manager, nas.installs], ['truenas', false], 'TrueNAS: report only, never apt');
+  assert.equal(agent.detectManager({ platform: 'linux', rel: rel('ID=debian'), container: true, hasCmd: none }).supported, false, 'a Docker agent can’t see the host’s packages');
+  assert.equal(agent.detectManager({ platform: 'linux', rel: rel('ID=arch'), hasCmd: none }).installs, false);
+  assert.equal(agent.ecosystemFor(rel('ID=ubuntu\nVERSION_ID="24.04"\nVERSION="24.04.1 LTS (Noble Numbat)"')), 'Ubuntu:24.04:LTS');
+  assert.equal(agent.ecosystemFor(rel('ID=debian\nVERSION_ID="12"')), 'Debian:12');
+  assert.equal(agent.ecosystemFor(rel('ID=alpine\nVERSION_ID=3.20.3')), 'Alpine:v3.20');
+});
+
+test('update commands are fixed: package names from the check only, and nothing that reads as an option or shell', () => {
+  const sec = agent.updateCommand({ manager: 'apt' }, 'security', ['libssl3', 'bad;rm -rf /', '-o', 'openssl']);
+  assert.equal(sec[0], 'sh');
+  assert.match(sec[2], /install --only-upgrade "\$@"$/, 'the names are arguments, never shell text');
+  assert.deepEqual(sec.slice(4), ['libssl3', 'openssl']);
+  assert.match(agent.updateCommand({ manager: 'apt', proxmox: true }, 'all')[2], /dist-upgrade/, 'Proxmox needs dist-upgrade');
+  assert.match(agent.updateCommand({ manager: 'apt' }, 'all')[2], /upgrade --with-new-pkgs/);
+  assert.match(agent.updateCommand({ manager: 'apt' }, 'all')[2], /--force-confold/, 'existing config files are kept');
+  assert.deepEqual(agent.updateCommand({ manager: 'dnf' }, 'security'), ['dnf', '-y', 'upgrade', '--security']);
+  assert.equal(agent.updateCommand({ manager: 'apt' }, 'security', []), null);
+});
+
+test('CVSS 3 scores and severities from OSV records', () => {
+  assert.equal(upd.cvss3('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'), 9.8);
+  assert.equal(upd.cvss3('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H'), 10);
+  assert.equal(upd.cvss3('CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N'), 5.5);
+  assert.equal(upd.cvss3('CVSS:3.0/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N'), 3.1);
+  assert.equal(upd.cvss3('nonsense'), null);
+  const s = upd.summarizeVuln({ id: 'UBUNTU-CVE-2024-1', aliases: ['CVE-2024-1'], severity: [{ type: 'Ubuntu', score: 'medium' }], affected: [{ package: { name: 'curl', ecosystem: 'Ubuntu:22.04:LTS' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '7.81.0-1ubuntu1.16' }] }] }] });
+  assert.deepEqual([s.severity, s.aliases, s.affected[0].fixed], ['medium', ['CVE-2024-1'], '7.81.0-1ubuntu1.16']);
+});
+
+// ---- end to end ----------------------------------------------------------------------------------------
+const VULNS = {
+  'DEBIAN-CVE-2024-1111': { id: 'DEBIAN-CVE-2024-1111', modified: '2024-06-01T00:00:00Z', upstream: ['CVE-2024-1111'], summary: 'openssl: a remote crash', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' }], affected: [{ package: { name: 'openssl', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '3.0.11-1~deb12u2' }] }] }] },
+  'DEBIAN-CVE-2023-2222': { id: 'DEBIAN-CVE-2023-2222', modified: '2024-01-01T00:00:00Z', upstream: ['CVE-2023-2222'], summary: 'zlib: a minor issue', affected: [{ package: { name: 'zlib', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }] }] },
+};
+before(async () => {
+  osv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      if (req.url === '/kev.json') { res.end(JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2024-1111' }] })); return; }
+      if (req.url === '/v1/querybatch') {
+        const q = JSON.parse(body).queries;
+        osvAsked.push(...q);
+        res.end(JSON.stringify({ results: q.map((x) => ({ vulns: x.package.name === 'openssl' ? [{ id: 'DEBIAN-CVE-2024-1111', modified: VULNS['DEBIAN-CVE-2024-1111'].modified }] : x.package.name === 'zlib' ? [{ id: 'DEBIAN-CVE-2023-2222', modified: VULNS['DEBIAN-CVE-2023-2222'].modified }] : [] })) }));
+        return;
+      }
+      const m = /^\/v1\/vulns\/(.+)$/.exec(req.url);
+      if (m && VULNS[decodeURIComponent(m[1])]) { res.end(JSON.stringify(VULNS[decodeURIComponent(m[1])])); return; }
+      res.statusCode = 404; res.end('{}');
+    });
+  });
+  await new Promise((r) => osv.listen(0, '127.0.0.1', r));
+  osvPort = osv.address().port;
+  server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
+    cwd: path.join(root, 'bmhdrives/server'),
+    env: { ...process.env, BMHDRIVES_IMPORT_ONLY: '', HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'warn', ADMIN_PASSWORD: 'start-secret-pw', SUPERVISOR_TOKEN: '', UPDATES_TICK_MS: '500', OSV_URL: `http://127.0.0.1:${osvPort}`, KEV_URL: `http://127.0.0.1:${osvPort}/kev.json` },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', (b) => { serverLog += b; }); server.stderr.on('data', (b) => { serverLog += b; });
+  await until(async () => (await fetch(`${base}/health`).catch(() => null))?.ok).catch((e) => { throw new Error(`${e.message}: ${serverLog}`); });
+  const login = await call('/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'start-secret-pw' } });
+  assert.equal(login.status, 200, JSON.stringify(login.data) + serverLog);
+  admin = login.data.token;
+  const pw = await call('/api/me/password', { method: 'POST', token: admin, body: { current: 'start-secret-pw', next: 'fresh-secret-pw-2' } });
+  assert.equal(pw.status, 200, JSON.stringify(pw.data));
+});
+after(() => { server?.kill(); osv?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const agentInfo = (extra = {}) => ({ version: '0.6.0', caps: ['update', 'tls', 'reading', 'power', 'packages'], url: `https://127.0.0.1:${httpsPort}`, pinned: true, trusted: true, managed: 'systemd', updates_allowed: true, drives: false, ...extra });
+async function newHost(name, info = agentInfo()) {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name } });
+  const key = made.data.key;
+  const r = await call('/api/agent/report', { method: 'POST', token: key, body: { drives: [], system: { hostname: name, platform: 'linux', os: 'Debian GNU/Linux 12 (bookworm)' }, agent_version: '0.6.0', agent: info } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return { id: made.data.host.id, key };
+}
+const CHECK = {
+  manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], allowed: true, ecosystem: 'Debian:12', virt: { kind: 'container', type: 'lxc' },
+  os: { id: 'debian', version: '12', name: 'Debian GNU/Linux 12 (bookworm)' }, reboot: { required: false },
+  pending: [{ name: 'libssl3', from: '3.0.11-1~deb12u1', to: '3.0.11-1~deb12u2', repo: 'Debian-Security:12/stable-security', security: true }, { name: 'tzdata', from: '2024a-0+deb12u1', to: '2024b-0+deb12u1', repo: 'Debian:12/stable-updates', security: false }],
+  installed_hash: 'aaaabbbbccccdddd',
+};
+const INSTALLED = [{ name: 'libssl3', version: '3.0.11-1~deb12u1', source: 'openssl', source_version: '3.0.11-1~deb12u1' }, { name: 'zlib1g', version: '1:1.2.13.dfsg-1', source: 'zlib', source_version: '1:1.2.13.dfsg-1' }, { name: 'bash', version: '5.2.15-2+b2', source: 'bash', source_version: '5.2.15-2' }];
+
+let box;
+test('an update check: pending and security updates, the installed list when it changes, OSV and CISA', async () => {
+  box = await newHost('web-ct');
+  const first = await call('/api/agent/updates', { method: 'POST', token: box.key, body: CHECK });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.want_installed, true, 'the server asks for the list it doesn’t have');
+  assert.equal(first.data.check_hours, 6);
+  assert.equal((await call('/api/agent/updates', { method: 'POST', token: box.key, body: { ...CHECK, installed: INSTALLED } })).data.want_installed, false);
+  const d = await until(async () => { const x = (await call(`/api/hosts/${box.id}/updates`, { token: admin })).data; return x.vulns_total === 2 && x; });
+  assert.equal(d.summary.state, 'vulnerable', 'a high-severity CVE with a fix, on CISA’s list');
+  assert.equal(d.summary.pending, 2); assert.equal(d.summary.security, 1);
+  assert.equal(d.summary.virt.kind, 'container');
+  const [ssl, zlib] = d.vulns;
+  assert.deepEqual([ssl.vuln_id, ssl.package, ssl.severity, ssl.kev, ssl.fixed, ssl.fix_pending], ['DEBIAN-CVE-2024-1111', 'openssl', 'high', true, '3.0.11-1~deb12u2', true]);
+  assert.deepEqual([zlib.package, zlib.fixed, zlib.fix_pending], ['zlib', null, false], 'no fix yet');
+  assert.ok(osvAsked.every((q) => q.package.ecosystem === 'Debian:12' && !JSON.stringify(q).includes('web-ct')), 'only package names and versions leave the server');
+  assert.ok(osvAsked.some((q) => q.package.name === 'openssl' && q.version === '3.0.11-1~deb12u1'), 'source packages and their versions');
+  const n = osvAsked.length;
+  await call('/api/agent/updates', { method: 'POST', token: box.key, body: CHECK });
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(osvAsked.length, n, 'answers are cached');
+  const all = (await call('/api/updates', { token: admin })).data;
+  assert.equal(all.hosts.find((h) => h.id === box.id).state, 'vulnerable');
+  assert.ok(all.counts.vulnerable >= 1);
+  const ev = (await call('/api/events?limit=50', { token: admin })).data.events.map((e) => e.title);
+  assert.ok(ev.some((t) => /1 security update waiting on web-ct/.test(t)), ev.join('\n'));
+});
+
+test('an update needs both sides to allow it, the HTTPS agent, the host’s name typed, and admin', async () => {
+  const run = (body, token = admin) => call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token, body });
+  let r = await run({ mode: 'security', confirm: 'web-ct' });
+  assert.equal(r.status, 409); assert.match(r.data.error, /off for this host/);
+  const pol = await call(`/api/hosts/${box.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
+  assert.equal(pol.status, 200, JSON.stringify(pol.data));
+  r = await run({ mode: 'security', confirm: 'web' });
+  assert.equal(r.status, 400); assert.match(r.data.error, /Type the host’s name/);
+  r = await run({ mode: 'sideways', confirm: 'web-ct' });
+  assert.equal(r.status, 400);
+  // An operator can check but not run.
+  await call('/api/users', { method: 'POST', token: admin, body: { username: 'op', name: 'Op', role: 'operator', password: 'operator-pass-1', must_change: false } });
+  const op = (await call('/api/auth/login', { method: 'POST', body: { username: 'op', password: 'operator-pass-1' } })).data.token;
+  assert.equal((await run({ mode: 'security', confirm: 'web-ct' }, op)).status, 403);
+  assert.equal((await call(`/api/hosts/${box.id}/updates/check`, { method: 'POST', token: op })).status, 200);
+  // A machine that doesn't allow it itself, or an agent on plain HTTP, is refused even when allowed here.
+  const plain = await newHost('plain-vm', agentInfo({ url: `http://127.0.0.1:${port}`, trusted: false }));
+  await call('/api/agent/updates', { method: 'POST', token: plain.key, body: CHECK });
+  await call(`/api/hosts/${plain.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
+  assert.match((await call(`/api/hosts/${plain.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'plain-vm' } })).data.error, /plain HTTP/);
+  const shy = await newHost('shy-vm', agentInfo({ updates_allowed: false }));
+  await call('/api/agent/updates', { method: 'POST', token: shy.key, body: { ...CHECK, allowed: false } });
+  await call(`/api/hosts/${shy.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
+  assert.match((await call(`/api/hosts/${shy.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'shy-vm' } })).data.error, /machine itself doesn’t allow/);
+});
+
+test('a run: the agent picks it up, sends its output (a resend isn’t doubled), and the result', async () => {
+  const poll0 = await call('/api/agent/poll?wait=0', { token: box.key }); // the operator's check
+  for (const c of poll0.data.commands) await call('/api/agent/result', { method: 'POST', token: box.key, body: { id: c.id, ok: true, message: 'Checking' } });
+  const r = await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', reboot: 'if-needed', confirm: 'web-ct' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'web-ct' } })).status, 409, 'one at a time');
+  const got = await call('/api/agent/poll?wait=0', { token: box.key });
+  const cmd = got.data.commands.find((c) => c.action === 'os_update');
+  assert.deepEqual(cmd.args, { run: r.data.run.id, mode: 'security', reboot: 'if-needed' }, 'only which updates and whether to restart');
+  await call('/api/agent/result', { method: 'POST', token: box.key, body: { id: cmd.id, ok: true, message: 'Started security updates' } });
+  const run = () => call(`/api/update-runs/${r.data.run.id}`, { token: admin });
+  assert.equal((await run()).data.run.status, 'running');
+  const prog = (b) => call('/api/agent/os-update', { method: 'POST', token: box.key, body: { run: r.data.run.id, ...b } });
+  await prog({ offset: 0, log: 'Reading package lists...\n' });
+  await prog({ offset: 0, log: 'Reading package lists...\n' });
+  await prog({ offset: 25, log: 'Unpacking libssl3 ...\n' });
+  assert.equal((await run()).data.run.log, 'Reading package lists...\nUnpacking libssl3 ...\n');
+  const fin = await prog({ offset: 47, log: '', done: true, exit: 0, ok: true, pending: 1, security: 0, reboot_required: true, reboot: 'in a minute' });
+  assert.equal(fin.data.reboot, true);
+  const done = (await run()).data.run;
+  assert.deepEqual([done.status, done.after_pending, done.after_security, done.reboot_required, done.exit_code], ['done', 1, 0, 1, 0]);
+  assert.match(done.message, /Restarting/);
+  const ev = (await call('/api/events?limit=50', { token: admin })).data.events.map((e) => e.title);
+  assert.ok(ev.includes('Security updates installed on web-ct'));
+  const audit = (await call('/api/audit', { token: admin })).data.items.map((e) => e.summary).join('\n');
+  assert.match(audit, /Started security updates on web-ct, restarting if needed/);
+  assert.match(audit, /web-ct: allowed updates from BmhDrives/);
+  // A refused start fails the run with the agent's reason.
+  const r2 = await call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'web-ct' } });
+  const c2 = (await call('/api/agent/poll?wait=0', { token: box.key })).data.commands.find((c) => c.action === 'os_update');
+  await call('/api/agent/result', { method: 'POST', token: box.key, body: { id: c2.id, ok: false, message: 'An update is already running on this machine.' } });
+  await until(async () => (await call(`/api/update-runs/${r2.data.run.id}`, { token: admin })).data.run.status === 'failed');
+});
+
+test('Update all: a plan, the count typed, one host at a time, stopping at a failure', async () => {
+  const a = await newHost('batch-a'); const b = await newHost('batch-b'); const c = await newHost('batch-c');
+  for (const h of [a, b, c]) {
+    await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+    await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
+  }
+  const ids = [a.id, b.id, c.id];
+  const plan = (await call(`/api/updates/plan?mode=security&hosts=${ids.join(',')}`, { token: admin })).data;
+  assert.deepEqual(plan.ready.map((x) => x.name), ['batch-a', 'batch-b', 'batch-c']);
+  assert.equal((await call('/api/updates/run', { method: 'POST', token: admin, body: { mode: 'security', hosts: ids, confirm: '2' } })).status, 400);
+  const out = await call('/api/updates/run', { method: 'POST', token: admin, body: { mode: 'security', hosts: ids, parallel: 1, stop_on_failure: true, confirm: '3' } });
+  assert.equal(out.status, 200, JSON.stringify(out.data));
+  assert.deepEqual([out.data.started, out.data.waiting], [1, 2]);
+  const first = (await call('/api/agent/poll?wait=0', { token: a.key })).data.commands.find((x) => x.action === 'os_update');
+  assert.ok(first);
+  assert.equal((await call('/api/agent/poll?wait=0', { token: b.key })).data.commands.length, 0, 'the next waits its turn');
+  await call('/api/agent/result', { method: 'POST', token: a.key, body: { id: first.id, ok: true, message: 'Started' } });
+  await call('/api/agent/os-update', { method: 'POST', token: a.key, body: { run: first.args.run, offset: 0, log: 'ok\n', done: true, exit: 0, ok: true, pending: 1, security: 0 } });
+  const second = await until(async () => (await call('/api/agent/poll?wait=0', { token: b.key })).data.commands.find((x) => x.action === 'os_update'));
+  await call('/api/agent/result', { method: 'POST', token: b.key, body: { id: second.id, ok: true, message: 'Started' } });
+  await call('/api/agent/os-update', { method: 'POST', token: b.key, body: { run: second.args.run, offset: 0, log: 'E: broken\n', done: true, exit: 100, ok: false } });
+  const runs = await until(async () => {
+    const d = (await call(`/api/hosts/${c.id}/updates`, { token: admin })).data.runs;
+    return d[0]?.status === 'cancelled' && d;
+  });
+  assert.match(runs[0].message, /earlier host in this batch failed/);
+  assert.equal((await call('/api/agent/poll?wait=0', { token: c.key })).data.commands.length, 0);
+});
+
+test('scheduled updates: they need updates allowed, start on time, and say when they skipped', async () => {
+  const h = await newHost('auto-vps');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+  const at = new Date(Date.now() + 60000);
+  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const auto = { enabled: true, mode: 'all', reboot: 'never', frequency: 'daily', time };
+  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { auto } })).status, 400, 'allowed first');
+  const p = await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true, auto } });
+  assert.equal(p.status, 200, JSON.stringify(p.data));
+  assert.ok(p.data.policy.next_auto > Date.now() && p.data.policy.next_auto <= at.getTime() + 1000);
+  const cmd = await until(async () => (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update'), 75000);
+  assert.deepEqual([cmd.args.mode, cmd.args.reboot], ['all', 'never']);
+  const d = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data;
+  assert.equal(d.runs[0].source, 'auto');
+  assert.equal(d.policy.last_auto_result, 'Started');
+  assert.ok(d.policy.next_auto > Date.now() + 23 * 3600000, 'then the same time tomorrow');
+});
+
+test('a real agent: checks with a stand-in package manager, installs over HTTPS when allowed, sends its output', async () => {
+  const en = (await call('/api/enroll', { token: admin })).data;
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'real-ct' } });
+  const dir = path.join(tmp, 'real-ct'); fs.mkdirSync(dir);
+  const fake = path.join(dir, 'packages.json');
+  fs.writeFileSync(fake, JSON.stringify({
+    check: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [{ name: 'libssl3', from: '1', to: '2', security: true }], security: 1, reboot: { required: false } },
+    after: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [], security: 0, reboot: { required: true, reason: 'test' } },
+    log: ['Reading package lists...', 'Setting up libssl3 (2) ...'], exit: 0, virt: { kind: 'vm', type: 'kvm' },
+  }));
+  const a = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], {
+    env: { ...process.env, BMHDRIVES_IMPORT_ONLY: '', BMHDRIVES_URL: `https://127.0.0.1:${httpsPort}`, BMHDRIVES_PIN: en.tls.pin, BMHDRIVES_KEY: made.data.key, BMHDRIVES_STATE: dir, BMHDRIVES_DRIVES: 'off', BMHDRIVES_UPDATES: 'allow', BMHDRIVES_FAKE_PACKAGES: fake, LOG_LEVEL: 'info', INVOCATION_ID: '' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let agentLog = ''; a.stdout.on('data', (b) => { agentLog += b; }); a.stderr.on('data', (b) => { agentLog += b; });
+  try {
+    const s = await until(async () => { const x = (await call(`/api/hosts/${made.data.host.id}/updates`, { token: admin })).data.summary; return x.security === 1 && x; }, 20000).catch((e) => { throw new Error(`${e.message}\n${agentLog}`); });
+    assert.deepEqual([s.allowed_there, s.drives_off, s.virt.kind], [true, true, 'vm']);
+    assert.equal((await call(`/api/hosts/${made.data.host.id}`, { token: admin })).data.drives.length, 0, 'no drives, no smartctl');
+    await call(`/api/hosts/${made.data.host.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } });
+    const r = await call(`/api/hosts/${made.data.host.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', reboot: 'never', confirm: 'real-ct' } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    const run = await until(async () => { const x = (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run; return x.status === 'done' && x; }, 30000).catch((e) => { throw new Error(`${e.message}\n${agentLog}`); });
+    assert.match(run.log, /Setting up libssl3 \(2\)/);
+    assert.deepEqual([run.after_pending, run.reboot_required], [0, 1]);
+    assert.match(run.message, /restart is needed/);
+    const after2 = (await call(`/api/hosts/${made.data.host.id}/updates`, { token: admin })).data.summary;
+    assert.deepEqual([after2.pending, after2.state], [0, 'reboot']);
+  } finally { a.kill(); }
+});

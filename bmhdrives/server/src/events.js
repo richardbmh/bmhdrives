@@ -23,6 +23,10 @@ export const EVENT_KINDS = {
   warranty: { label: 'A warranty is about to end', default: true },
   trend: { label: 'A drive is heading toward Replace Soon or Unhealthy', default: true },
   backup_failed: { label: 'A daily backup fails', default: true },
+  updates_security: { label: 'Security updates are waiting on a host', default: true },
+  vuln_found: { label: 'A host has a new critical or known exploited vulnerability', default: true },
+  update_run: { label: 'Updates finish or fail on a host', default: true },
+  reboot_needed: { label: 'A host needs a restart to finish updates', default: false },
   test: { label: 'Test message', default: true, hidden: true },
 };
 

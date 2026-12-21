@@ -1,0 +1,597 @@
+// Host updates: which hosts are behind on OS and package updates, which known vulnerabilities affect
+// what they run, and updates run from BmhDrives (by hand, on a schedule, or many hosts in turn).
+//
+// Agents check with the system's own tools and send what they found (POST /api/agent/updates). CVEs come
+// from the package manager where it knows them (dnf, Windows Update), and from OSV (osv.dev) for the
+// packages installed on Debian, Ubuntu and Alpine. CISA's list of known exploited vulnerabilities marks
+// the ones attackers use. An update runs only on a host allowed twice: on the machine itself (the agent's
+// BMHDRIVES_UPDATES=allow) and here (the host's update settings). The server sends only which updates
+// (security or all) and whether to reboot: the agent runs a fixed command for its package manager.
+import { db, newId, parseJson, prefs } from './db.js';
+import { HttpError } from './http.js';
+import { queueCommand } from './hosts.js';
+import { nextRun } from './schedules.js';
+import { emit, bus } from './events.js';
+import { logger } from './log.js';
+
+const log = logger('updates');
+const OSV_URL = () => (process.env.OSV_URL || 'https://api.osv.dev').replace(/\/+$/, '');
+const KEV_URL = () => process.env.KEV_URL || 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
+const MAX_LOG = 512 * 1024; // kept per run: the end of the output
+const ACTIVE = ['waiting', 'queued', 'running'];
+const SEVERITIES = ['critical', 'high', 'medium', 'low'];
+const clip = (v, n) => (v == null ? null : String(v).slice(0, n));
+
+// ---- CVSS v3 base score, from the vector (OSV gives the vector, not the score) -----------------------
+const CVSS = {
+  AV: { N: 0.85, A: 0.62, L: 0.55, P: 0.2 }, AC: { L: 0.77, H: 0.44 }, UI: { N: 0.85, R: 0.62 },
+  C: { H: 0.56, L: 0.22, N: 0 }, I: { H: 0.56, L: 0.22, N: 0 }, A: { H: 0.56, L: 0.22, N: 0 },
+};
+const roundUp = (x) => { const i = Math.round(x * 100000); return i % 10000 === 0 ? i / 100000 : (Math.floor(i / 10000) + 1) / 10; };
+export function cvss3(vector) {
+  const m = Object.fromEntries(String(vector || '').split('/').slice(1).map((p) => p.split(':')));
+  if (!/^CVSS:3\.[01]\//.test(String(vector)) || !m.AV || !m.AC || !m.PR || !m.UI || !m.S || !m.C || !m.I || !m.A) return null;
+  const changed = m.S === 'C';
+  const pr = { N: 0.85, L: changed ? 0.68 : 0.62, H: changed ? 0.5 : 0.27 }[m.PR];
+  const iss = 1 - (1 - CVSS.C[m.C]) * (1 - CVSS.I[m.I]) * (1 - CVSS.A[m.A]);
+  const impact = changed ? 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15 : 6.42 * iss;
+  const expl = 8.22 * CVSS.AV[m.AV] * CVSS.AC[m.AC] * pr * CVSS.UI[m.UI];
+  if ([pr, CVSS.AV[m.AV], CVSS.AC[m.AC], CVSS.UI[m.UI]].some((x) => x == null)) return null;
+  if (impact <= 0) return 0;
+  return roundUp(Math.min(changed ? 1.08 * (impact + expl) : impact + expl, 10));
+}
+export const rating = (score) => (score == null ? null : score >= 9 ? 'critical' : score >= 7 ? 'high' : score >= 4 ? 'medium' : score > 0 ? 'low' : null);
+// Words distributions use for severity, as ours.
+const WORD = { critical: 'critical', important: 'high', high: 'high', moderate: 'medium', medium: 'medium', low: 'low', negligible: 'low', unimportant: 'low' };
+export const severityWord = (w) => WORD[String(w || '').toLowerCase()] || null;
+
+// OSV's record of one vulnerability, cut to what BmhDrives shows.
+export function summarizeVuln(v) {
+  let score = null; let severity = null;
+  for (const s of v.severity || []) {
+    if (/^CVSS_V3/.test(s.type)) { const x = cvss3(s.score); if (x != null && (score == null || x > score)) score = x; }
+  }
+  severity = rating(score);
+  if (!severity) {
+    const words = [...(v.severity || []).filter((s) => !/^CVSS/.test(s.type)).map((s) => s.score), v.database_specific?.severity,
+      ...(v.affected || []).flatMap((a) => [a.ecosystem_specific?.severity, a.ecosystem_specific?.urgency, a.database_specific?.severity, a.database_specific?.urgency])];
+    severity = words.map(severityWord).filter(Boolean).sort((a, b) => SEVERITIES.indexOf(a) - SEVERITIES.indexOf(b))[0] || null;
+  }
+  const affected = (v.affected || []).map((a) => {
+    const fixed = (a.ranges || []).flatMap((r) => (r.events || []).filter((e) => e.fixed).map((e) => e.fixed));
+    return { name: a.package?.name || null, ecosystem: a.package?.ecosystem || null, fixed: fixed.length ? fixed[fixed.length - 1] : null };
+  });
+  const aliases = [...new Set([v.id, ...(v.aliases || []), ...(v.upstream || [])])].filter((x) => /^CVE-\d{4}-\d+$/.test(x));
+  return { id: v.id, modified: v.modified || null, summary: clip(v.summary || v.details?.split('\n')[0] || '', 300), severity, score, aliases, affected, published: v.published || null };
+}
+
+// ---- known exploited vulnerabilities (CISA), fetched once a day -----------------------------------------
+let kev = { set: new Set(), at: 0 };
+async function loadKev() {
+  const saved = await db.get("SELECT value FROM settings WHERE key = 'kev'");
+  if (saved && !kev.at) { const s = parseJson(saved.value, null); if (s?.ids) kev = { set: new Set(s.ids), at: s.at || 0 }; }
+  const p = await prefs();
+  if (!p.kevLookups || Date.now() - kev.at < 24 * 3600000) return kev;
+  try {
+    const r = await fetch(KEV_URL(), { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error(`${r.status}`);
+    const d = await r.json();
+    const ids = (d.vulnerabilities || []).map((x) => x.cveID).filter((x) => /^CVE-\d{4}-\d+$/.test(x));
+    if (ids.length) {
+      kev = { set: new Set(ids), at: Date.now() };
+      await db.run("INSERT INTO settings(key, value) VALUES('kev', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [JSON.stringify({ ids, at: kev.at })]);
+    }
+  } catch (e) { log.warn(`CISA’s known exploited list couldn’t be fetched: ${e.message}`); kev.at = Date.now() - 23 * 3600000; /* again in an hour */ }
+  return kev;
+}
+
+// ---- OSV lookups ---------------------------------------------------------------------------------------
+// Which vulnerabilities OSV lists for each (ecosystem, package, version): cached a day, so a fleet of
+// similar hosts asks once. Only package names and versions are sent, never host names.
+async function osvIds(ecosystem, pkgs) {
+  const out = new Map();
+  const ask = [];
+  const now = Date.now();
+  for (const p of pkgs) {
+    const key = `${ecosystem}|${p.name}|${p.version}`;
+    const c = await db.get('SELECT ids, ts FROM vuln_cache WHERE key = ?', [key]);
+    if (c && now - c.ts < 24 * 3600000) out.set(key, parseJson(c.ids, []));
+    else ask.push({ key, p });
+  }
+  for (let i = 0; i < ask.length; i += 1000) {
+    const part = ask.slice(i, i + 1000);
+    const r = await fetch(`${OSV_URL()}/v1/querybatch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60000),
+      body: JSON.stringify({ queries: part.map(({ p }) => ({ package: { name: p.name, ecosystem }, version: p.version })) }),
+    });
+    if (!r.ok) throw new Error(`osv.dev answered ${r.status}`);
+    const d = await r.json();
+    await db.tx(async (t) => {
+      for (const [j, { key }] of part.entries()) {
+        const ids = (d.results?.[j]?.vulns || []).map((v) => ({ id: String(v.id).slice(0, 80), modified: v.modified || null })).slice(0, 500);
+        out.set(key, ids);
+        await t.run('INSERT INTO vuln_cache(key, ids, ts) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET ids = excluded.ids, ts = excluded.ts', [key, JSON.stringify(ids), now]);
+      }
+    });
+  }
+  return out;
+}
+
+// The details of each vulnerability, fetched once (again when OSV says it changed).
+async function osvDetails(list) {
+  const out = new Map();
+  const need = [];
+  for (const { id, modified } of list) {
+    const row = await db.get('SELECT data, modified FROM vulns WHERE id = ?', [id]);
+    if (row && (!modified || row.modified === modified)) out.set(id, parseJson(row.data, null));
+    else need.push(id);
+  }
+  // At most 2,000 a scan (the rest come next time), eight at a time.
+  const todo = need.slice(0, 2000);
+  for (let i = 0; i < todo.length; i += 8) {
+    await Promise.all(todo.slice(i, i + 8).map(async (id) => {
+      try {
+        const r = await fetch(`${OSV_URL()}/v1/vulns/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(30000) });
+        if (!r.ok) return;
+        const s = summarizeVuln(await r.json());
+        out.set(id, s);
+        await db.run('INSERT INTO vulns(id, modified, data, ts) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET modified = excluded.modified, data = excluded.data, ts = excluded.ts', [id, s.modified, JSON.stringify(s), Date.now()]);
+      } catch { /* next scan */ }
+    }));
+  }
+  return out;
+}
+
+// ---- what an agent sends ---------------------------------------------------------------------------------
+const cleanPending = (list) => (Array.isArray(list) ? list : []).slice(0, 2000).map((p) => ({
+  name: clip(p.name, 200) || '?', from: clip(p.from, 80), to: clip(p.to, 80), repo: clip(p.repo, 120), security: Boolean(p.security),
+  severity: severityWord(p.severity), kb: Array.isArray(p.kb) ? p.kb.slice(0, 5).map((k) => clip(k, 20)) : undefined,
+  cves: Array.isArray(p.cves) ? p.cves.filter((c) => /^CVE-\d{4}-\d+$/.test(c)).slice(0, 200) : undefined, restart: p.restart ? true : undefined,
+}));
+
+export function cleanCheck(b) {
+  const pending = cleanPending(b.pending);
+  return {
+    manager: clip(b.manager, 20), supported: Boolean(b.supported), installs: Boolean(b.installs), reason: clip(b.reason, 40),
+    modes: (Array.isArray(b.modes) ? b.modes : []).filter((m) => ['security', 'all'].includes(m)), allowed: Boolean(b.allowed),
+    pending, security: pending.filter((p) => p.security).length,
+    reboot: { required: Boolean(b.reboot?.required), reason: clip(b.reboot?.reason, 200) },
+    os: b.os && typeof b.os === 'object' ? { id: clip(b.os.id, 40), version: clip(b.os.version, 40), codename: clip(b.os.codename, 40), name: clip(b.os.name, 120) } : null,
+    ecosystem: /^(Debian:\d+|Ubuntu:\d+\.\d+(:LTS)?|Alpine:v\d+\.\d+)$/.test(String(b.ecosystem || '')) ? b.ecosystem : null,
+    virt: b.virt && typeof b.virt === 'object' ? { kind: ['vm', 'container'].includes(b.virt.kind) ? b.virt.kind : null, type: clip(b.virt.type, 30) } : null,
+    guests: Number.isFinite(Number(b.guests)) ? Number(b.guests) : null, proxmox: Boolean(b.proxmox) || undefined,
+    advisories: (Array.isArray(b.advisories) ? b.advisories : []).slice(0, 5000).map((a) => ({ id: clip(a.id, 80), severity: severityWord(a.severity), package: clip(a.package, 200), security: Boolean(a.security), cve: /^CVE-\d{4}-\d+$/.test(a.cve) ? a.cve : null })),
+    error: clip(b.error, 500), took_ms: Number(b.took_ms) || null,
+    installed_hash: /^[a-f0-9]{8,64}$/.test(String(b.installed_hash || '')) ? b.installed_hash : null, installed_count: Number(b.installed_count) || null,
+  };
+}
+
+export async function receiveCheck(host, b) {
+  if (!b || typeof b !== 'object') throw new HttpError(400, 'The update check couldn’t be read.');
+  const c = cleanCheck(b);
+  const old = parseJson(host.updates, null);
+  const now = Date.now();
+  // How long security updates have waited, for the reminder after a few days.
+  c.security_since = c.security ? (old?.security ? old.security_since || now : now) : null;
+  c.security_warned = c.security && old?.security ? old.security_warned || null : null;
+  await db.run('UPDATE hosts SET updates = ?, updates_at = ? WHERE id = ?', [JSON.stringify(c), now, host.id]);
+  let want = false;
+  if (Array.isArray(b.installed)) {
+    const list = b.installed.slice(0, 20000).map((p) => ({ name: clip(p.name, 200), version: clip(p.version, 120), source: clip(p.source || p.name, 200), source_version: clip(p.source_version || p.version, 120) })).filter((p) => p.name && p.version);
+    await db.run('INSERT INTO host_packages(host_id, hash, ecosystem, list, ts) VALUES(?,?,?,?,?) ON CONFLICT(host_id) DO UPDATE SET hash = excluded.hash, ecosystem = excluded.ecosystem, list = excluded.list, ts = excluded.ts',
+      [host.id, c.installed_hash, c.ecosystem, JSON.stringify(list), now]);
+  } else if (c.installed_hash) {
+    const have = await db.get('SELECT hash FROM host_packages WHERE host_id = ?', [host.id]);
+    want = have?.hash !== c.installed_hash;
+  }
+  const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);
+  if (c.security && !old?.security) await emit('updates_security', { level: 'warning', host: fresh, title: `${c.security} security update${c.security === 1 ? '' : 's'} waiting on ${host.name}`, message: securityNames(c) });
+  if (c.reboot.required && !old?.reboot?.required) await emit('reboot_needed', { level: 'info', host: fresh, title: `${host.name} needs a restart to finish updates`, message: c.reboot.reason || '' });
+  bus.emit('changed', { kinds: ['updates'], host: host.id });
+  if (!want) scanHost(host.id).catch((e) => log.warn(`vulnerability scan of ${host.name}: ${e.message}`));
+  return { check_hours: (await prefs()).updatesCheckHours, want_installed: want };
+}
+const securityNames = (c) => c.pending.filter((p) => p.security).slice(0, 8).map((p) => `${p.name}${p.to ? ` ${p.to}` : ''}`).join('\n') + (c.security > 8 ? `\n…and ${c.security - 8} more` : '');
+
+// ---- vulnerabilities of one host -------------------------------------------------------------------------
+const scanning = new Map();
+export function scanHost(hostId) {
+  if (scanning.has(hostId)) return scanning.get(hostId);
+  const p = doScan(hostId).finally(() => scanning.delete(hostId));
+  scanning.set(hostId, p);
+  return p;
+}
+async function doScan(hostId) {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
+  if (!h) return;
+  const u = parseJson(h.updates, null);
+  if (!u) return;
+  const p = await prefs();
+  const k = await loadKev();
+  const rows = [];
+  // Which source packages have an update waiting: their vulnerabilities are fixed by updating.
+  const pkgsRow = await db.get('SELECT * FROM host_packages WHERE host_id = ?', [hostId]);
+  const installed = parseJson(pkgsRow?.list, []) || [];
+  const srcOf = new Map(installed.map((x) => [x.name, x.source]));
+  const pendingNames = new Set(u.pending.map((x) => x.name));
+  const pendingSrc = new Set(u.pending.map((x) => srcOf.get(x.name) || x.name));
+  let osvError = null;
+  if (p.osvLookups && pkgsRow && u.ecosystem && installed.length) {
+    const unique = new Map();
+    for (const x of installed) unique.set(`${x.source}|${x.source_version}`, { name: x.source, version: x.source_version });
+    try {
+      const ids = await osvIds(u.ecosystem, [...unique.values()]);
+      const all = new Map();
+      for (const list of ids.values()) for (const v of list) all.set(v.id, v);
+      const details = await osvDetails([...all.values()]);
+      for (const x of unique.values()) {
+        for (const { id } of ids.get(`${u.ecosystem}|${x.name}|${x.version}`) || []) {
+          const d = details.get(id);
+          const aff = d?.affected?.find((a) => a.name === x.name && String(a.ecosystem || '').split(':')[0] === u.ecosystem.split(':')[0]) || d?.affected?.[0];
+          rows.push({ vuln_id: id, package: x.name, version: x.version, fixed: aff?.fixed || null, severity: d?.severity || null, score: d?.score ?? null, summary: d?.summary || null, aliases: d?.aliases || [], source: 'osv', fix_pending: pendingSrc.has(x.name) && Boolean(aff?.fixed) });
+        }
+      }
+    } catch (e) { osvError = e.message; log.warn(`OSV lookup for ${h.name}: ${e.message}`); }
+  }
+  // CVEs the package manager names itself: Windows Update and dnf.
+  for (const x of u.pending) {
+    for (const cve of x.cves || []) rows.push({ vuln_id: cve, package: x.kb?.[0] ? `${x.kb[0]}` : x.name, version: null, fixed: x.kb?.[0] || x.to, severity: x.severity, score: null, summary: x.name, aliases: [cve], source: 'manager', fix_pending: true });
+  }
+  for (const a of u.advisories || []) {
+    if (!a.cve) continue;
+    const pend = u.pending.find((x) => x.name === a.package);
+    rows.push({ vuln_id: a.cve, package: a.package || '?', version: pend?.from || null, fixed: pend?.to || null, severity: a.severity, score: null, summary: a.id !== a.cve ? a.id : null, aliases: [a.cve], source: 'manager', fix_pending: Boolean(pend) || pendingNames.has(a.package) });
+  }
+  const seen = new Map((await db.all('SELECT vuln_id, package, first_seen FROM host_vulns WHERE host_id = ?', [hostId])).map((r) => [`${r.vuln_id}|${r.package}`, r.first_seen]));
+  const now = Date.now();
+  const fresh = [];
+  const uniq = new Map();
+  for (const r of rows) {
+    const key = `${r.vuln_id}|${r.package}`;
+    if (uniq.has(key)) continue;
+    r.kev = r.aliases.some((a) => k.set.has(a)) || k.set.has(r.vuln_id);
+    r.first_seen = seen.get(key) || now;
+    if (!seen.has(key) && (r.kev || r.severity === 'critical')) fresh.push(r);
+    uniq.set(key, r);
+  }
+  await db.tx(async (t) => {
+    await t.run('DELETE FROM host_vulns WHERE host_id = ?', [hostId]);
+    for (const r of uniq.values()) {
+      await t.run('INSERT INTO host_vulns(host_id, vuln_id, package, version, fixed, severity, score, summary, aliases, kev, source, fix_pending, first_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [hostId, r.vuln_id, r.package, r.version, r.fixed, r.severity, r.score, r.summary, JSON.stringify(r.aliases), r.kev ? 1 : 0, r.source, r.fix_pending ? 1 : 0, r.first_seen]);
+    }
+  });
+  await db.run('UPDATE hosts SET vulns_at = ?, vulns_error = ? WHERE id = ?', [now, osvError, hostId]);
+  // The first scan of a host isn't news: only what turns up afterwards.
+  if (fresh.length && seen.size) {
+    const kevs = fresh.filter((r) => r.kev);
+    await emit('vuln_found', { level: 'negative', host: h, title: `${fresh.length} new ${kevs.length ? 'known exploited' : 'critical'} vulnerabilit${fresh.length === 1 ? 'y' : 'ies'} on ${h.name}`, message: fresh.slice(0, 8).map((r) => `${r.aliases[0] || r.vuln_id} in ${r.package}${r.fixed ? ` (fixed in ${r.fixed})` : ' (no fix yet)'}`).join('\n') });
+  }
+  bus.emit('changed', { kinds: ['updates'], host: hostId });
+}
+
+// ---- where each host stands --------------------------------------------------------------------------------
+export async function vulnCounts(hostId) {
+  const rows = await db.all('SELECT severity, kev, fixed, fix_pending FROM host_vulns WHERE host_id = ?', [hostId]);
+  const c = { total: rows.length, fixable: 0, kev: 0, critical: 0, high: 0, medium: 0, low: 0, unknown: 0, urgent: 0 };
+  for (const r of rows) {
+    c[SEVERITIES.includes(r.severity) ? r.severity : 'unknown']++;
+    if (r.fixed) c.fixable++;
+    if (r.kev) c.kev++;
+    // Worth acting on now: critical or high with a fix out, or attacked in the wild.
+    if (r.kev || (r.fixed && (r.severity === 'critical' || r.severity === 'high'))) c.urgent++;
+  }
+  return c;
+}
+
+export function updatePolicy(h) {
+  const p = parseJson(h.update_policy, {}) || {};
+  const a = p.auto || {};
+  return {
+    allow: Boolean(p.allow),
+    auto: { enabled: Boolean(a.enabled), mode: a.mode === 'all' ? 'all' : 'security', reboot: a.reboot === 'if-needed' ? 'if-needed' : 'never', frequency: ['daily', 'weekly', 'monthly'].includes(a.frequency) ? a.frequency : 'weekly', weekday: Number.isInteger(a.weekday) ? a.weekday : 0, monthday: Number.isInteger(a.monthday) ? a.monthday : null, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time || '') ? a.time : '03:00' },
+    next_auto: p.next_auto || null, last_auto: p.last_auto || null, last_auto_result: p.last_auto_result || null,
+  };
+}
+
+export function cleanPolicy(b, old) {
+  const auto = b.auto || {};
+  if (auto.mode && !['security', 'all'].includes(auto.mode)) throw new HttpError(400, 'Choose security updates or all updates.');
+  if (auto.reboot && !['never', 'if-needed'].includes(auto.reboot)) throw new HttpError(400, 'Choose whether to restart.');
+  if (auto.frequency && !['daily', 'weekly', 'monthly'].includes(auto.frequency)) throw new HttpError(400, 'Choose daily, weekly or monthly.');
+  if (auto.time != null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(auto.time)) throw new HttpError(400, 'Enter a time such as 03:00.');
+  if (auto.weekday != null && !(Number.isInteger(auto.weekday) && auto.weekday >= 0 && auto.weekday <= 6)) throw new HttpError(400, 'Choose a day of the week.');
+  if (auto.monthday != null && !(Number.isInteger(auto.monthday) && auto.monthday >= 1 && auto.monthday <= 28)) throw new HttpError(400, 'Choose a day of the month from 1 to 28.');
+  const next = { allow: 'allow' in b ? Boolean(b.allow) : old.allow, auto: { ...old.auto, ...Object.fromEntries(Object.entries(auto).filter(([k]) => ['enabled', 'mode', 'reboot', 'frequency', 'weekday', 'monthday', 'time'].includes(k))) } };
+  next.auto.enabled = Boolean(next.auto.enabled);
+  if (next.auto.enabled && !next.allow) throw new HttpError(400, 'Allow updates from BmhDrives on this host first.');
+  const sched = { frequency: next.auto.frequency, weekday: next.auto.frequency === 'daily' ? null : next.auto.weekday, monthday: next.auto.frequency === 'monthly' ? next.auto.monthday : null, time: next.auto.time };
+  return { ...next, next_auto: next.auto.enabled ? nextRun(sched) : null, last_auto: old.last_auto, last_auto_result: old.last_auto_result };
+}
+
+// Why a host can't run an update from here, or null when it can.
+export function cannotUpdate(h, u, mode) {
+  const info = parseJson(h.agent_info, null) || {};
+  const policy = updatePolicy(h);
+  if (h.local) return 'This is the server itself: it reads its own drives and doesn’t update its system.';
+  if (h.disabled) return 'This host is turned off in BmhDrives.';
+  if (!info.caps?.includes('packages')) return 'Its agent is too old to check updates: update the agent first.';
+  if (!u) return 'It hasn’t checked for updates yet.';
+  if (!u.supported) return u.reason === 'container' ? 'Its agent runs in a container, which can’t see the host’s packages.' : u.reason === 'homeassistant' ? 'Home Assistant updates itself: update it in Home Assistant.' : 'BmhDrives doesn’t know this system’s updates.';
+  if (!u.installs) return u.manager === 'truenas' ? 'TrueNAS updates itself: update it in TrueNAS (System → Update).' : u.manager === 'unraid' ? 'Unraid updates itself: update it in Unraid (Tools → Update OS).' : u.manager === 'softwareupdate' ? 'macOS updates need the Mac’s owner: install them in System Settings → Software Update.' : 'BmhDrives only reports this system’s updates.';
+  if (!policy.allow) return 'Updates from BmhDrives are off for this host: turn them on in its update settings.';
+  if (!info.updates_allowed && !u.allowed) return 'The machine itself doesn’t allow updates from BmhDrives: run the install command again with “Allow updates from BmhDrives” on, or set BMHDRIVES_UPDATES=allow in the agent’s settings.';
+  if (!String(info.url || '').startsWith('https:') || info.trusted === false) return 'Its agent connects over plain HTTP, and updates run only over HTTPS set up by the install command. Install it again with the HTTPS command.';
+  if (h.offline || !h.last_seen) return 'It isn’t reporting.';
+  if (mode && !u.modes.includes(mode)) return 'This system has no separate security updates: choose all updates.';
+  return null;
+}
+
+export async function hostSummary(h, runs = null) {
+  const u = parseJson(h.updates, null);
+  const info = parseJson(h.agent_info, null) || {};
+  const p = await prefs();
+  const v = await vulnCounts(h.id);
+  const policy = updatePolicy(h);
+  const stale = Boolean(h.updates_at && Date.now() - h.updates_at > p.updatesStaleDays * 86400000);
+  let state;
+  if (h.local) state = 'unsupported';
+  else if (!info.caps?.includes('packages')) state = 'agent_old';
+  else if (!u) state = 'waiting';
+  else if (!u.supported) state = 'unsupported';
+  else if (v.urgent) state = 'vulnerable';
+  else if (u.security) state = 'security';
+  else if (u.reboot?.required) state = 'reboot';
+  else if (u.pending.length) state = 'behind';
+  else state = 'current';
+  const run = runs ? runs.find((r) => r.host_id === h.id && ACTIVE.includes(r.status)) : await db.get(`SELECT id, status, mode, created_at, started_at, source FROM update_runs WHERE host_id = ? AND status IN ('waiting','queued','running') ORDER BY created_at DESC LIMIT 1`, [h.id]);
+  const why = u ? cannotUpdate(h, u, null) : cannotUpdate(h, null, null);
+  return {
+    id: h.id, name: h.name, platform: h.platform, os: h.os, hostname: h.hostname, local: Boolean(h.local), offline: Boolean(h.offline), disabled: Boolean(h.disabled), last_seen: h.last_seen,
+    agent_version: h.agent_version, state, stale, checked_at: h.updates_at || null, manager: u?.manager || null, reason: u?.reason || null,
+    pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot || null, error: u?.error || null, virt: u?.virt || null, guests: u?.guests ?? null,
+    vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, modes: u?.modes || [], installs: Boolean(u?.installs),
+    allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
+    drives_off: info.drives === false, run: run || null, security_since: u?.security_since || null,
+  };
+}
+
+export async function overview() {
+  const hosts = await db.all('SELECT * FROM hosts ORDER BY local DESC, name');
+  const runs = await db.all(`SELECT id, host_id, status, mode, created_at, started_at, source FROM update_runs WHERE status IN ('waiting','queued','running')`);
+  const list = [];
+  for (const h of hosts) if (!h.local) list.push(await hostSummary(h, runs));
+  const counts = { current: 0, behind: 0, security: 0, vulnerable: 0, reboot: 0, unchecked: 0, total: list.length };
+  for (const s of list) {
+    if (['agent_old', 'waiting', 'unsupported'].includes(s.state)) counts.unchecked++;
+    else counts[s.state]++;
+    if (s.reboot?.required && s.state !== 'reboot') counts.reboot++;
+  }
+  const p = await prefs();
+  return { hosts: list, counts, osv: p.osvLookups, kev: { on: p.kevLookups, updated_at: kev.at || null }, check_hours: p.updatesCheckHours };
+}
+
+export async function hostDetail(h) {
+  const u = parseJson(h.updates, null);
+  const vulns = (await db.all('SELECT * FROM host_vulns WHERE host_id = ?', [h.id])).map((r) => ({ ...r, kev: Boolean(r.kev), fix_pending: Boolean(r.fix_pending), aliases: parseJson(r.aliases, []) }));
+  const rank = (r) => (r.kev ? 0 : 1) * 10 + (r.fixed ? 0 : 5) + (SEVERITIES.includes(r.severity) ? SEVERITIES.indexOf(r.severity) : 4);
+  vulns.sort((a, b) => rank(a) - rank(b) || (b.score || 0) - (a.score || 0) || a.vuln_id.localeCompare(b.vuln_id));
+  const pk = await db.get('SELECT ts, hash, ecosystem, json_array_length(list) AS n FROM host_packages WHERE host_id = ?', [h.id]);
+  return {
+    summary: await hostSummary(h), pending: u?.pending || [], advisories: u?.advisories?.length || 0, os: u?.os || null, ecosystem: u?.ecosystem || null,
+    vulns: vulns.slice(0, 3000), vulns_total: vulns.length, packages: pk ? { count: pk.n, at: pk.ts, ecosystem: pk.ecosystem } : null, policy: updatePolicy(h),
+    runs: await db.all('SELECT id, batch_id, source, requested_by, mode, reboot, status, created_at, started_at, finished_at, message, exit_code, before_pending, before_security, after_pending, after_security, reboot_required FROM update_runs WHERE host_id = ? ORDER BY created_at DESC LIMIT 30', [h.id]),
+  };
+}
+
+// ---- running updates -----------------------------------------------------------------------------------------
+async function insertRun(h, { mode, reboot, by, source, batch = null, status = 'queued', parallel = null, stopOnFailure = null }) {
+  const u = parseJson(h.updates, null);
+  const run = { id: newId('ur_'), host_id: h.id, batch_id: batch, source, requested_by: by || null, mode, reboot, status, created_at: Date.now(), before_pending: u?.pending.length ?? null, before_security: u?.security ?? null };
+  await db.run('INSERT INTO update_runs(id, host_id, batch_id, source, requested_by, mode, reboot, status, created_at, before_pending, before_security, parallel, stop_on_failure) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [run.id, run.host_id, run.batch_id, run.source, run.requested_by, run.mode, run.reboot, run.status, run.created_at, run.before_pending, run.before_security, parallel, stopOnFailure == null ? null : stopOnFailure ? 1 : 0]);
+  return run;
+}
+
+async function sendRun(run) {
+  const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot } });
+  await db.run("UPDATE update_runs SET status = 'queued', command_id = ?, last_activity = ? WHERE id = ?", [c.id, Date.now(), run.id]);
+  bus.emit('changed', { kinds: ['updates'], host: run.host_id });
+}
+
+const cleanMode = (m) => { if (!['security', 'all'].includes(m)) throw new HttpError(400, 'Choose security updates or all updates.'); return m; };
+const cleanReboot = (r) => { if (r != null && !['never', 'if-needed'].includes(r)) throw new HttpError(400, 'Choose whether to restart.'); return r || 'never'; };
+
+export async function requestRun(hostId, { mode, reboot, by, confirm, source = 'manual' }) {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  mode = cleanMode(mode); reboot = cleanReboot(reboot);
+  if (source === 'manual' && String(confirm || '').trim() !== h.name) throw new HttpError(400, `Type the host’s name, ${h.name}, to confirm.`);
+  const u = parseJson(h.updates, null);
+  const why = cannotUpdate(h, u, mode);
+  if (why) throw new HttpError(409, why);
+  if (await db.get(`SELECT id FROM update_runs WHERE host_id = ? AND status IN ('waiting','queued','running')`, [h.id])) throw new HttpError(409, `An update is already waiting or running on ${h.name}.`);
+  const run = await insertRun(h, { mode, reboot, by, source });
+  await sendRun(run);
+  return run;
+}
+
+// Update all: the chosen hosts one after another (or a few at a time), stopping at the first failure if asked.
+export async function plan(mode, ids = null) {
+  mode = cleanMode(mode);
+  const hosts = await db.all('SELECT * FROM hosts WHERE local = 0 ORDER BY name');
+  const busy = new Set((await db.all(`SELECT host_id FROM update_runs WHERE status IN ('waiting','queued','running')`)).map((r) => r.host_id));
+  const ready = []; const skipped = [];
+  for (const h of hosts) {
+    if (ids && !ids.includes(h.id)) continue;
+    const u = parseJson(h.updates, null);
+    const why = cannotUpdate(h, u, mode) || (busy.has(h.id) ? 'An update is already waiting or running.' : null)
+      || (u && !(mode === 'security' ? u.security : u.pending.length) ? (mode === 'security' ? 'No security updates waiting.' : 'Already up to date.') : null);
+    const entry = { id: h.id, name: h.name, platform: h.platform, pending: u?.pending.length ?? null, security: u?.security ?? null, guests: u?.guests ?? null };
+    if (why) skipped.push({ ...entry, reason: why }); else ready.push(entry);
+  }
+  return { mode, ready, skipped };
+}
+
+export async function runMany({ mode, reboot, hosts: ids, parallel = 1, stop_on_failure = true, confirm, by }) {
+  mode = cleanMode(mode); reboot = cleanReboot(reboot);
+  const n = Math.round(Number(parallel) || 1);
+  if (!(n >= 1 && n <= 10)) throw new HttpError(400, 'Update 1 to 10 hosts at a time.');
+  const p = await plan(mode, Array.isArray(ids) ? ids.map(String) : null);
+  if (!p.ready.length) throw new HttpError(409, mode === 'security' ? 'No host can take security updates now.' : 'No host can be updated now.');
+  if (String(confirm || '').trim() !== String(p.ready.length)) throw new HttpError(400, `Type ${p.ready.length} to confirm updating ${p.ready.length} host${p.ready.length === 1 ? '' : 's'}.`);
+  const batch = newId('ub_');
+  const runs = [];
+  for (const e of p.ready) {
+    const h = await db.get('SELECT * FROM hosts WHERE id = ?', [e.id]);
+    runs.push(await insertRun(h, { mode, reboot, by, source: 'batch', batch, status: 'waiting', parallel: n, stopOnFailure: Boolean(stop_on_failure) }));
+  }
+  for (const r of runs.slice(0, n)) await sendRun(r);
+  return { batch, started: Math.min(n, runs.length), waiting: Math.max(0, runs.length - n), hosts: p.ready.map((x) => x.name), skipped: p.skipped };
+}
+
+async function continueBatch(batchId) {
+  if (!batchId) return;
+  const runs = await db.all('SELECT * FROM update_runs WHERE batch_id = ? ORDER BY created_at', [batchId]);
+  const failed = runs.some((r) => r.status === 'failed');
+  if (failed && runs[0]?.stop_on_failure) {
+    const stopped = await db.run("UPDATE update_runs SET status = 'cancelled', finished_at = ?, message = 'Not started: an earlier host in this batch failed.' WHERE batch_id = ? AND status = 'waiting'", [Date.now(), batchId]);
+    if (stopped.changes) log.info(`batch ${batchId}: stopped after a failure (${stopped.changes} not started)`);
+    return;
+  }
+  const active = runs.filter((r) => r.status === 'queued' || r.status === 'running').length;
+  const room = Math.max(0, (runs[0]?.parallel || 1) - active);
+  for (const r of runs.filter((x) => x.status === 'waiting').slice(0, room)) {
+    const h = await db.get('SELECT * FROM hosts WHERE id = ?', [r.host_id]);
+    const why = h ? cannotUpdate(h, parseJson(h.updates, null), r.mode) : 'The host was deleted.';
+    if (why) { await finishRun(r, { status: 'cancelled', message: `Not started: ${why}` }); continue; }
+    await sendRun(r);
+  }
+}
+
+async function finishRun(run, { status, message = null, exit = null, after = {}, rebootRequired = null }) {
+  await db.run('UPDATE update_runs SET status = ?, finished_at = ?, message = COALESCE(?, message), exit_code = COALESCE(?, exit_code), after_pending = COALESCE(?, after_pending), after_security = COALESCE(?, after_security), reboot_required = COALESCE(?, reboot_required) WHERE id = ?',
+    [status, Date.now(), message, exit, after.pending ?? null, after.security ?? null, rebootRequired == null ? null : rebootRequired ? 1 : 0, run.id]);
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [run.host_id]);
+  if (h && status !== 'cancelled') {
+    const what = run.mode === 'security' ? 'Security updates' : 'Updates';
+    await emit('update_run', {
+      level: status === 'done' ? 'positive' : 'warning', host: h,
+      title: status === 'done' ? `${what} installed on ${h.name}` : `${what} failed on ${h.name}`,
+      message: [message, status === 'done' && after.pending != null ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired ? 'A restart is needed to finish.' : null].filter(Boolean).join('\n'),
+    });
+  }
+  bus.emit('changed', { kinds: ['updates'], host: run.host_id });
+  await continueBatch(run.batch_id);
+}
+
+// The agent's answer to the os_update command: it started (the run goes on and reports itself), or it refused.
+bus.on('command_result', ({ command, ok, message }) => {
+  if (command.action !== 'os_update') return;
+  (async () => {
+    const run = await db.get('SELECT * FROM update_runs WHERE command_id = ?', [command.id]);
+    if (!run || !['queued', 'running'].includes(run.status)) return;
+    if (ok) await db.run("UPDATE update_runs SET status = 'running', started_at = ?, last_activity = ?, message = ? WHERE id = ? AND status = 'queued'", [Date.now(), Date.now(), clip(message, 300), run.id]);
+    else await finishRun(run, { status: 'failed', message: clip(message, 1000) });
+    bus.emit('changed', { kinds: ['updates'], host: run.host_id });
+  })().catch((e) => log.warn(`update run: ${e.message}`));
+});
+
+// Progress from the agent: more output, and at the end the result.
+export async function runProgress(host, b) {
+  const run = await db.get('SELECT * FROM update_runs WHERE id = ? AND host_id = ?', [String(b.run || ''), host.id]);
+  if (!run) throw new HttpError(404, 'That update run wasn’t found.');
+  const chunk = typeof b.log === 'string' ? b.log.slice(0, 512 * 1024) : '';
+  if (chunk) {
+    // Kept once per offset: a resend after a dropped answer doesn't double the output.
+    const have = run.log_offset || 0;
+    const offset = Number(b.offset) || 0;
+    if (offset + Buffer.byteLength(chunk) > have) {
+      const fresh = offset >= have ? chunk : Buffer.from(chunk).subarray(have - offset).toString('utf8');
+      let log2 = (run.log || '') + fresh;
+      if (log2.length > MAX_LOG) log2 = `…\n${log2.slice(-MAX_LOG)}`;
+      await db.run('UPDATE update_runs SET log = ?, log_offset = ?, last_activity = ?, status = CASE WHEN status = \'queued\' THEN \'running\' ELSE status END, started_at = COALESCE(started_at, ?) WHERE id = ?', [log2, offset + Buffer.byteLength(chunk), Date.now(), Date.now(), run.id]);
+    }
+  }
+  let reboot = false;
+  if (b.done && ['queued', 'running'].includes(run.status)) {
+    const exit = Number.isFinite(Number(b.exit)) ? Number(b.exit) : null;
+    const ok = Boolean(b.ok) && exit === 0;
+    const rebootNote = typeof b.reboot === 'string' ? b.reboot.slice(0, 120) : null;
+    reboot = rebootNote === 'in a minute' && run.reboot === 'if-needed';
+    if (reboot) await db.run('UPDATE hosts SET away_until = ? WHERE id = ?', [Date.now() + 20 * 60000, host.id]);
+    const msg = ok ? [`Finished.`, b.reboot_required ? (reboot ? 'Restarting to finish.' : rebootNote ? `Restart ${rebootNote}.` : 'A restart is needed to finish.') : null].filter(Boolean).join(' ')
+      : `Failed (exit code ${exit ?? 'unknown'}). The end of the output shows why.`;
+    await finishRun(run, { status: ok ? 'done' : 'failed', message: msg, exit, after: { pending: b.pending, security: b.security }, rebootRequired: Boolean(b.reboot_required) });
+  } else bus.emit('changed', { kinds: ['updates'], host: host.id });
+  return { reboot };
+}
+
+export async function cancelRun(id) {
+  const run = await db.get('SELECT * FROM update_runs WHERE id = ?', [id]);
+  if (!run) throw new HttpError(404, 'That update run wasn’t found.');
+  if (run.status === 'running') throw new HttpError(409, 'It’s already running on the host. Stopping a package manager midway can break the system, so it runs to the end.');
+  if (!['waiting', 'queued'].includes(run.status)) throw new HttpError(409, 'It already finished.');
+  if (run.status === 'queued') {
+    const c = await db.run("UPDATE commands SET status = 'error', result = 'Cancelled' WHERE id = ? AND status = 'pending'", [run.command_id]);
+    if (!c.changes) throw new HttpError(409, 'The host already picked it up, so it runs to the end.');
+  }
+  await finishRun(run, { status: 'cancelled', message: 'Cancelled before it started.' });
+  return run;
+}
+
+export async function requestCheck(hostId) {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  if (h.local) throw new HttpError(400, 'This server doesn’t check its own system’s updates. Run the agent on that machine to see them.');
+  const info = parseJson(h.agent_info, null);
+  if (!info?.caps?.includes('packages')) throw new HttpError(409, `The agent on ${h.name} is too old to check updates. Update the agent first.`);
+  await queueCommand(h.id, { action: 'updates_check' });
+}
+
+// ---- once a minute: scheduled updates, runs that went quiet, stale vulnerability data ----------------------------
+export async function updatesTick() {
+  const now = Date.now();
+  // A run that stopped reporting: the host may have gone down mid-update.
+  for (const r of await db.all("SELECT * FROM update_runs WHERE status = 'running' AND last_activity < ?", [now - 60 * 60000])) {
+    await finishRun(r, { status: 'failed', message: 'No word from the host for an hour. Check the host, then look at its package manager’s log.' });
+  }
+  for (const r of await db.all("SELECT ur.* FROM update_runs ur JOIN commands c ON c.id = ur.command_id WHERE ur.status = 'queued' AND c.status = 'pending' AND ur.created_at < ?", [now - 60 * 60000])) {
+    await db.run("UPDATE commands SET status = 'error', result = 'Not picked up in time' WHERE id = ? AND status = 'pending'", [r.command_id]);
+    await finishRun(r, { status: 'failed', message: 'The host didn’t pick up the update within an hour.' });
+  }
+  for (const h of await db.all("SELECT * FROM hosts WHERE local = 0 AND update_policy IS NOT NULL AND json_extract(update_policy, '$.auto.enabled') = 1")) {
+    const pol = updatePolicy(h);
+    if (!pol.next_auto || pol.next_auto > now) continue;
+    const u = parseJson(h.updates, null);
+    let result;
+    const fresh = h.updates_at && now - h.updates_at < 6 * 3600000;
+    const nothing = u && fresh && !(pol.auto.mode === 'security' ? u.security : u.pending.length) && !(pol.auto.reboot === 'if-needed' && u.reboot?.required);
+    if (nothing) result = 'Nothing to install';
+    else {
+      try { await requestRun(h.id, { mode: pol.auto.mode, reboot: pol.auto.reboot, by: 'schedule', source: 'auto' }); result = 'Started'; } catch (e) { result = `Skipped: ${e.message}`; }
+    }
+    const sched = { frequency: pol.auto.frequency, weekday: pol.auto.frequency === 'daily' ? null : pol.auto.weekday, monthday: pol.auto.frequency === 'monthly' ? pol.auto.monthday : null, time: pol.auto.time };
+    const raw = parseJson(h.update_policy, {});
+    await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify({ ...raw, next_auto: nextRun(sched, now + 60000), last_auto: now, last_auto_result: result }), h.id]);
+    if (result.startsWith('Skipped')) await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates skipped on ${h.name}`, message: result.replace(/^Skipped: /, '') });
+    bus.emit('changed', { kinds: ['updates'], host: h.id });
+  }
+  // Security updates left waiting for days: one reminder per stretch.
+  const p = await prefs();
+  if (p.securityWarnDays > 0) {
+    for (const h of await db.all("SELECT * FROM hosts WHERE local = 0 AND json_extract(updates, '$.security') > 0")) {
+      const u = parseJson(h.updates, null);
+      if (!u?.security_since || u.security_warned || now - u.security_since < p.securityWarnDays * 86400000) continue;
+      await db.run('UPDATE hosts SET updates = ? WHERE id = ?', [JSON.stringify({ ...u, security_warned: now }), h.id]);
+      await emit('updates_security', { level: 'warning', host: h, title: `Security updates have waited ${p.securityWarnDays} days on ${h.name}`, message: securityNames(u) });
+    }
+  }
+  // Vulnerability data a day old: look again (the cache keeps this cheap).
+  for (const h of await db.all("SELECT id FROM hosts WHERE local = 0 AND updates IS NOT NULL AND (vulns_at IS NULL OR vulns_at < ?) LIMIT 5", [now - 24 * 3600000])) {
+    await scanHost(h.id).catch((e) => log.warn(`vulnerability scan: ${e.message}`));
+  }
+  // Old runs and cache entries.
+  await db.run(`DELETE FROM update_runs WHERE status NOT IN ('waiting','queued','running') AND id NOT IN (SELECT id FROM update_runs u2 WHERE u2.host_id = update_runs.host_id ORDER BY created_at DESC LIMIT 100)`);
+  await db.run('DELETE FROM vuln_cache WHERE ts < ?', [now - 7 * 86400000]);
+}

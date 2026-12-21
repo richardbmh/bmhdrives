@@ -334,7 +334,7 @@ test('HTTPS: an agent with the pin connects encrypted; a wrong pin is refused; H
   assert.equal(en.tls.enabled, true);
   assert.match(en.tls.pin, /^sha256\/\/[A-Za-z0-9+/]{43}=$/);
   const agentEnv = (dir, pin) => ({ ...process.env, BMHDRIVES_URL: `https://127.0.0.1:${httpsPort}`, BMHDRIVES_PIN: pin, BMHDRIVES_ENROLL: en.token, BMHDRIVES_NAME: path.basename(dir),
-    BMHDRIVES_STATE: dir, SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(dir, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'info', INVOCATION_ID: '' });
+    BMHDRIVES_STATE: dir, SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(dir, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'info', INVOCATION_ID: '', BMHDRIVES_UPDATES_CHECK: 'off' });
   const good = path.join(tmp, 'secure-box'); const bad = path.join(tmp, 'impostor-box');
   fs.mkdirSync(good); fs.mkdirSync(bad);
   const a = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], { env: agentEnv(good, en.tls.pin), stdio: 'ignore' });

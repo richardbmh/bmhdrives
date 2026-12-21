@@ -102,4 +102,21 @@ export const MIGRATIONS = [
   ['0010-reread-test-logs', ["DELETE FROM tests WHERE source = 'drive'"]],
   // An admin replaced this host's key: it may only reconnect with that key, or with an admin's approval.
   ['0011-key-replaced', ['ALTER TABLE hosts ADD COLUMN key_replaced INTEGER DEFAULT 0']],
+  // Host updates: each host's last update check, its update settings (allowed here, scheduled updates),
+  // when it is expected away (restarting after updates), what is installed, which vulnerabilities affect
+  // it, OSV's answers (cached), and every update run with its output.
+  ['0012-updates', [
+    'ALTER TABLE hosts ADD COLUMN updates TEXT', 'ALTER TABLE hosts ADD COLUMN updates_at INTEGER', 'ALTER TABLE hosts ADD COLUMN update_policy TEXT',
+    'ALTER TABLE hosts ADD COLUMN away_until INTEGER', 'ALTER TABLE hosts ADD COLUMN vulns_at INTEGER', 'ALTER TABLE hosts ADD COLUMN vulns_error TEXT',
+    `CREATE TABLE host_packages (host_id TEXT PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE, hash TEXT, ecosystem TEXT, list TEXT, ts INTEGER)`,
+    `CREATE TABLE host_vulns (host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, vuln_id TEXT NOT NULL, package TEXT NOT NULL, version TEXT, fixed TEXT,
+      severity TEXT, score REAL, summary TEXT, aliases TEXT, kev INTEGER DEFAULT 0, source TEXT, fix_pending INTEGER DEFAULT 0, first_seen INTEGER, PRIMARY KEY(host_id, vuln_id, package))`,
+    'CREATE TABLE vuln_cache (key TEXT PRIMARY KEY, ids TEXT, ts INTEGER)',
+    'CREATE TABLE vulns (id TEXT PRIMARY KEY, modified TEXT, data TEXT, ts INTEGER)',
+    `CREATE TABLE update_runs (id TEXT PRIMARY KEY, host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, batch_id TEXT, command_id TEXT, source TEXT, requested_by TEXT,
+      mode TEXT, reboot TEXT, status TEXT, parallel INTEGER, stop_on_failure INTEGER, created_at INTEGER, started_at INTEGER, finished_at INTEGER, last_activity INTEGER, message TEXT,
+      exit_code INTEGER, before_pending INTEGER, before_security INTEGER, after_pending INTEGER, after_security INTEGER, reboot_required INTEGER, log TEXT, log_offset INTEGER DEFAULT 0)`,
+    'CREATE INDEX update_runs_host ON update_runs(host_id, created_at)',
+    'CREATE INDEX update_runs_batch ON update_runs(batch_id)',
+  ]],
 ];
