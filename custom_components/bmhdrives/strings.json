@@ -50,12 +50,15 @@
       "last_test_time": { "name": "Last self-test finished" },
       "test_progress": { "name": "Self-test progress" },
       "host_drives": { "name": "Drives on host" },
+      "host_updates": { "name": "Updates waiting" },
+      "host_vulnerabilities": { "name": "Urgent vulnerabilities" },
       "drives_total": { "name": "Total drives" },
       "drives_attention": { "name": "Drives needing attention" }
     },
     "binary_sensor": {
       "problem": { "name": "Needs attention" },
-      "reporting": { "name": "Agent connection" }
+      "reporting": { "name": "Agent connection" },
+      "host_restart": { "name": "Restart needed" }
     },
     "button": {
       "short_test": { "name": "Run short self-test" },

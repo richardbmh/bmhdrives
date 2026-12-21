@@ -34,6 +34,7 @@ The server runs in Docker (recommended), with Node.js, or as a Home Assistant ap
 - [Self-tests and schedules](#self-tests-and-schedules)
 - [Drive care and recommended settings](#drive-care-and-recommended-settings)
 - [Bays](#bays) and [Warranty and drive details](#warranty-and-drive-details)
+- [Host updates and vulnerabilities](#host-updates-and-vulnerabilities): OS updates, CVEs, Update All and Automatic Updates, and VMs, containers and VPSes
 - [Notification channels](#notification-channels)
 - [Home Assistant](#home-assistant)
 - [Backup and restore](#backup-and-restore)
@@ -68,6 +69,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 - **Agents that need no open port.** Agents connect out to BmhDrives and long-poll for commands, so nothing listens on the hosts with the drives.
 - **Encrypted agents with one-click updates.** Agent connections are encrypted and pinned to the server's key by default. Updates are one click and are checked against checksums.
 - **Backup and restore.** Download one file, encrypted if you like, and keep daily backups. Restoring needs no restart.
+- **Host updates and vulnerabilities, in one place.** Every host's OS and package updates, which are security updates, which known vulnerabilities (CVEs) affect what it runs, and whether it needs a restart. Update one host, Update All in turn, or set Automatic Updates, on hosts you allow. VMs, Proxmox containers and VPSes join too, for their updates alone.
 
 ## Get started
 
@@ -361,6 +363,10 @@ A host's page has these sections, from top to bottom:
 
 Pick what the host runs, then copy the one command shown and paste it on that host. The host then asks to join, and you approve it at the top of the page. See [Add your hosts](#3-add-your-hosts).
 
+### Updates
+
+**Updates** shows every host's operating system and package updates: Up To Date, Updates Available, Security Updates, Vulnerable (a known exploited vulnerability, or a critical or high one with a fix out) or Needs Restart, with how many updates wait, the vulnerabilities by severity, when it last checked and whether Automatic Updates are on. Press a count in the strip to show those hosts. **Check All Now** asks every agent to check again, and **Update All** (administrators) updates the hosts you pick in turn. Select a host to see its updates, its vulnerabilities, its update history with each run's output, and its update settings. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
+
 ### Schedules
 
 <p align="center"><img src="docs/screenshot-schedules.png" alt="Three self-test schedules: weekly short, quarterly long, and a daily one turned off" width="900"></p>
@@ -612,6 +618,44 @@ Each drive's **Details & Warranty** tab holds:
 
 The host's drive table shows when each warranty ends. A drive gets an amber badge with the days left when its warranty ends within the **Warranty Reminder** (30 days by default). A **Warranty** notification is sent once at that point.
 
+## Host updates and vulnerabilities
+
+Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's own tools, and **Check Now** on a host checks at once:
+
+| System | Updates | Security updates | Vulnerabilities | Install from BmhDrives |
+|---|---|---|---|---|
+| Debian, Ubuntu, Raspberry Pi OS | APT | From the security repository | osv.dev | Yes |
+| Proxmox VE | APT (`dist-upgrade`, as Proxmox needs) | From the security repository | osv.dev, for the Debian packages | Yes. It isn't restarted while VMs or containers run |
+| Fedora, RHEL, Rocky, Alma | DNF | DNF's security advisories | DNF's advisories | Yes |
+| Alpine | APK | | osv.dev | Yes (all updates) |
+| Arch, openSUSE | `checkupdates` (pacman-contrib), zypper | openSUSE's security patches | | No, report only |
+| Windows 10, 11, Server | Windows Update (no drivers, no feature upgrades) | Windows' security updates | Windows Update's CVEs | Yes |
+| macOS | Software Update | Apple's security responses and macOS updates | | Only the ones that need no restart; macOS itself installs from System Settings |
+| TrueNAS SCALE, Unraid | Their own system updates | | | No: they update themselves |
+| Home Assistant, the Docker agent | Not checked: Home Assistant updates itself, and a container can't see its host's packages | | | No |
+
+**Vulnerabilities** come from [osv.dev](https://osv.dev) for Debian, Ubuntu and Alpine: BmhDrives sends the names and versions of the installed packages, never a host name, and keeps the answers a day so a fleet of similar hosts asks once. Turn it off with **Look Up Vulnerabilities On osv.dev** in Settings. CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) list, fetched once a day, marks the ones attackers use. Each vulnerability shows whether a fix is out, and whether that fix is among the updates waiting: most arrive with the system's own updates.
+
+### Updating from BmhDrives
+
+Updates install only on a host allowed twice:
+
+1. **On the machine itself.** Turn on **Allow Updates From BmhDrives** on Add Agent before copying the command, or set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart the agent. Without it, the machine reports its updates and never installs any for BmhDrives.
+2. **In BmhDrives**, with **Allow Updates From BmhDrives** in the host's Update Settings (administrators).
+
+The agent must connect over HTTPS set up by the install command, like agent updates. BmhDrives sends only which updates (security or all) and whether to restart if needed, never a command or a package name. The agent runs a fixed command for its package manager, from the repositories the machine already uses and keeping its configuration files, in a systemd unit of its own so that restarting services can't stop it halfway. Its output streams to the host's **Update History**. Updates can't be stopped once they start; one that is still waiting can be cancelled.
+
+- **Update Now** on a host: you type the host's name to confirm.
+- **Update All**: pick the hosts, one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts to confirm.
+- **Automatic Updates** in a host's Update Settings: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
+- **Restart If Needed** restarts the host a minute after its updates, only when they need it. The host shows as restarting rather than not reporting. Proxmox hosts with running VMs or containers aren't restarted.
+
+Every update, and every change to these settings, is in the Activity log with who did it.
+
+### VMs, containers and VPSes
+
+A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Agent. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
+
 ## Notification channels
 
 Administrators add channels under **Notifications → Add Channel**:
@@ -671,7 +715,7 @@ With the Home Assistant app, Home Assistant then finds the integration on its ow
 - **Last self-test**, when it finished, and **Self-test progress**
 - buttons: **Run short self-test**, **Run long self-test** and **Stop self-test**
 
-**For each host**: **Agent connection** (Connected or Disconnected) and **Drives on host**.
+**For each host**: **Agent connection** (Connected or Disconnected), **Drives on host**, **Updates waiting** (with how many are security updates), **Urgent vulnerabilities** and **Restart needed**.
 
 **For BmhDrives itself**: **Total drives** and **Drives needing attention**.
 
@@ -855,6 +899,7 @@ All of them are stored as hashes and can be revoked.
 | `ADMIN_USERNAME` | `admin` | The username of the administrator `ADMIN_PASSWORD` creates. |
 | `HA_URL`, `HA_TOKEN` | | Home Assistant's address and a long-lived token, for Home Assistant notifications outside the app. Also settable under Settings. |
 | `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
+| `OSV_URL`, `KEV_URL` | osv.dev, CISA | Where vulnerability data comes from, for a mirror. |
 | `SMARTCTL` | `smartctl` | The path to smartctl. |
 | `TRUST_PROXY` | off | Reads the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
@@ -878,6 +923,11 @@ All of them are stored as hashes and can be revoked.
 | Wake A Sleeping Drive Every | Never | Shown when Read Hard Drives Only While Spinning is off. |
 | Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |
 | Keep Daily Backups | 7 | 0 turns daily backups off. |
+| Look Up Vulnerabilities On osv.dev | On | Sends installed package names and versions, never host names. |
+| Mark Known Exploited Vulnerabilities | On | CISA's list, once a day. |
+| Check For Updates Every | 6 hours | How often agents check for OS updates. |
+| Check Out Of Date After | 2 days | |
+| Security Updates Reminder | 7 days | 0 turns it off. |
 
 ## Troubleshooting
 

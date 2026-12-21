@@ -19,9 +19,38 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-demo-'));
 const DAY = 86400000; const HOUR = 3600000;
 const now = Date.now();
 
+// A stand-in for osv.dev and CISA's list, so the demo's vulnerabilities come through the real code.
+// Every vulnerability id in it is made up.
+const DEMO_VULNS = {
+  'DEBIAN-CVE-2026-31337': { summary: 'openssl: a crafted certificate crashes TLS servers', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H', pkg: 'openssl', fixed: '3.0.15-1~deb12u2', cve: 'CVE-2026-31337' },
+  'DEBIAN-CVE-2026-22101': { summary: 'openssh: a race in the server lets a remote attacker run code', score: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H', pkg: 'openssh', fixed: '1:9.2p1-2+deb12u5', cve: 'CVE-2026-22101' },
+  'DEBIAN-CVE-2025-40912': { summary: 'zlib: an integer overflow in inflate', pkg: 'zlib', fixed: null, cve: 'CVE-2025-40912' },
+  'DEBIAN-CVE-2026-10077': { summary: 'curl: a cookie can leak to another host', score: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N', pkg: 'curl', fixed: '7.88.1-10+deb12u9', cve: 'CVE-2026-10077' },
+  'UBUNTU-CVE-2026-31337': { summary: 'openssl: a crafted certificate crashes TLS servers', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H', pkg: 'openssl', fixed: '3.0.13-0ubuntu3.5', cve: 'CVE-2026-31337' },
+  'UBUNTU-CVE-2026-22101': { summary: 'openssh: a race in the server lets a remote attacker run code', score: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H', pkg: 'openssh', fixed: '1:9.6p1-3ubuntu13.9', cve: 'CVE-2026-22101' },
+  'UBUNTU-CVE-2026-18840': { summary: 'sudo: a local user can read files they shouldn’t', score: 'CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N', pkg: 'sudo', fixed: '1.9.15p5-3ubuntu5.3', cve: 'CVE-2026-18840' },
+  'UBUNTU-CVE-2025-40912': { summary: 'zlib: an integer overflow in inflate', pkg: 'zlib', fixed: null, cve: 'CVE-2025-40912' },
+};
+const osvFake = (await import('node:http')).createServer((req, res) => {
+  let body = ''; req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    if (req.url === '/kev.json') return res.end(JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2026-22101' }] }));
+    if (req.url === '/v1/querybatch') {
+      const q = JSON.parse(body).queries;
+      return res.end(JSON.stringify({ results: q.map((x) => ({ vulns: Object.entries(DEMO_VULNS).filter(([id, v]) => v.pkg === x.package.name && id.startsWith(x.package.ecosystem.startsWith('Ubuntu') ? 'UBUNTU' : 'DEBIAN')).map(([id]) => ({ id, modified: '2026-12-01T00:00:00Z' })) })) }));
+    }
+    const id = decodeURIComponent((/^\/v1\/vulns\/(.+)$/.exec(req.url) || [])[1] || '');
+    const v = DEMO_VULNS[id];
+    if (!v) { res.statusCode = 404; return res.end('{}'); }
+    res.end(JSON.stringify({ id, modified: '2026-12-01T00:00:00Z', upstream: [v.cve], summary: v.summary, severity: v.score ? [{ type: 'CVSS_V3', score: v.score }] : [], affected: [{ package: { name: v.pkg, ecosystem: id.startsWith('UBUNTU') ? 'Ubuntu:24.04:LTS' : 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, ...(v.fixed ? [{ fixed: v.fixed }] : [])] }] }] }));
+  });
+});
+await new Promise((r) => osvFake.listen(0, '127.0.0.1', r));
+const OSV = `http://127.0.0.1:${osvFake.address().port}`;
+
 const server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
   cwd: path.join(root, 'bmhdrives/server'),
-  env: { ...process.env, HTTP_PORT: String(HTTP), HTTPS_PORT: String(HTTPS), DATA_DIR: data, LOCAL_DRIVES: 'off', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', TLS_NAMES: 'bmhdrives.home.lan' },
+  env: { ...process.env, HTTP_PORT: String(HTTP), HTTPS_PORT: String(HTTPS), DATA_DIR: data, LOCAL_DRIVES: 'off', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', TLS_NAMES: 'bmhdrives.home.lan', OSV_URL: OSV, KEV_URL: `${OSV}/kev.json` },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 // The server's log goes on to ours; the setup code in it is read to create the admin, as a person would.
@@ -30,7 +59,7 @@ for (const out of [server.stdout, server.stderr]) out.on('data', (b) => {
   (out === server.stdout ? process.stdout : process.stderr).write(b);
   setupCode ||= /setup code: (\d{8})/.exec(String(b))?.[1] || null;
 });
-const stop = () => { server.kill(); fs.rmSync(data, { recursive: true, force: true }); };
+const stop = () => { server.kill(); osvFake.close(); fs.rmSync(data, { recursive: true, force: true }); };
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(0); });
 // A failed setup mustn't leave the server running on the demo's ports.
 process.on('uncaughtException', (e) => { console.error(e); stop(); process.exit(1); });
@@ -93,7 +122,7 @@ function drive(file, dev, o) {
 const TB = 1e12;
 // Agents run the current version, except media-server, which waits for an update.
 const AGENT_VERSION = JSON.parse(fs.readFileSync(path.join(root, 'bmhdrives/agent/package.json'), 'utf8')).version;
-const agentInfo = (managed, version = AGENT_VERSION) => ({ version, caps: ['update', 'tls', 'reading'], url: `https://10.0.0.20:${HTTPS}`, pinned: true, node: '22.12.0', started_at: now - 9 * DAY, rss: 46e6, managed });
+const agentInfo = (managed, version = AGENT_VERSION, extra = {}) => ({ version, caps: ['update', 'tls', 'reading', 'power', ...(version === AGENT_VERSION ? ['packages'] : [])], url: `https://10.0.0.20:${HTTPS}`, pinned: true, trusted: true, node: '22.12.0', started_at: now - 9 * DAY, rss: 46e6, managed, updates_allowed: true, drives: true, ...extra });
 
 const HOSTS = [
   {
@@ -138,6 +167,10 @@ const HOSTS = [
       drive('smart-ata.json', '/dev/sdb', { model: 'ST2000DM008-2FR102', family: 'Seagate BarraCuda 3.5', bytes: 2 * TB, temp: 35, hours: 27400 }),
     ],
   },
+  // Machines with no drives to watch (a Proxmox CT, a VPS and a VM): their agents report updates only.
+  { name: 'web-ct', system: { hostname: 'web-ct', platform: 'linux', os: 'Debian GNU/Linux 12 (bookworm)', arch: 'x64', cpu: 'AMD Ryzen 7 5700G', memory_bytes: 4e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false }), drives: [] },
+  { name: 'vps-edge', system: { hostname: 'vps-edge', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'AMD EPYC-Rome Processor', memory_bytes: 2e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false }), drives: [] },
+  { name: 'docs-vm', system: { hostname: 'docs-vm', platform: 'linux', os: 'Rocky Linux 9.5 (Blue Onyx)', arch: 'x64', cpu: 'QEMU Virtual CPU', memory_bytes: 8e9 }, agent: agentInfo('systemd', AGENT_VERSION, { drives: false, updates_allowed: false }), drives: [] },
 ];
 
 const made = [];
@@ -248,6 +281,57 @@ for (const h of made) {
   const body = { ...h.report, collected_at: Date.now() };
   if (h.plain) await call('/api/agent/report', { method: 'POST', key: h.key, body }); else await secureReport(h.key, body);
 }
+
+// ---- updates: what each agent's check found -------------------------------------------------------------
+const deb = (name, from, to, security, repo) => ({ name, from, to, security, repo: repo || (security ? 'Debian-Security:12/stable-security' : 'Debian:12.8/stable') });
+const ubu = (name, from, to, security) => ({ name, from, to, security, repo: security ? 'Ubuntu:24.04/noble-security' : 'Ubuntu:24.04/noble-updates' });
+const pkgs = (list) => list.map(([name, version, source, sv]) => ({ name, version, source: source || name, source_version: sv || version }));
+const debInstalled = pkgs([['libssl3', '3.0.15-1~deb12u1', 'openssl'], ['openssl', '3.0.15-1~deb12u1'], ['openssh-server', '1:9.2p1-2+deb12u4', 'openssh'], ['zlib1g', '1:1.2.13.dfsg-1', 'zlib'], ['curl', '7.88.1-10+deb12u8'], ['bash', '5.2.15-2+b7', 'bash', '5.2.15-2']]);
+const ubuInstalled = pkgs([['libssl3t64', '3.0.13-0ubuntu3.4', 'openssl'], ['openssh-server', '1:9.6p1-3ubuntu13.8', 'openssh'], ['sudo', '1.9.15p5-3ubuntu5.2'], ['zlib1g', '1:1.3.dfsg-3.1ubuntu2.1', 'zlib']]);
+const CHECKS = {
+  'garage-nas': { manager: 'truenas', supported: true, installs: false, modes: [], reason: 'appliance', pending: [{ name: 'TrueNAS', from: '24.10.1', to: '24.10.2', repo: 'TrueNAS', security: false }], reboot: { required: false } },
+  'pve-01': { manager: 'apt', proxmox: true, supported: true, installs: true, modes: ['security', 'all'], ecosystem: 'Debian:12', guests: 6, reboot: { required: true, reason: 'Kernel 6.8.12-5-pve is installed; 6.8.12-4-pve is running' },
+    pending: [deb('libssl3', '3.0.15-1~deb12u1', '3.0.15-1~deb12u2', true), deb('openssl', '3.0.15-1~deb12u1', '3.0.15-1~deb12u2', true), deb('openssh-server', '1:9.2p1-2+deb12u4', '1:9.2p1-2+deb12u5', true), deb('proxmox-ve', '8.3.0', '8.3.1', false, 'Proxmox:bookworm/pve-no-subscription'), deb('pve-manager', '8.3.0', '8.3.2', false, 'Proxmox:bookworm/pve-no-subscription'), deb('pve-qemu-kvm', '9.0.2-4', '9.0.2-5', false, 'Proxmox:bookworm/pve-no-subscription'), deb('curl', '7.88.1-10+deb12u8', '7.88.1-10+deb12u9', false), deb('tzdata', '2024a-0+deb12u1', '2024b-0+deb12u1', false)],
+    installed: debInstalled, os: { id: 'debian', version: '12', name: 'Debian GNU/Linux 12 (bookworm)' } },
+  'studio-mac': { manager: 'softwareupdate', supported: true, installs: true, modes: ['all'], reboot: { required: false },
+    pending: [{ name: 'macOS Sequoia 15.2.1', label: 'macOS Sequoia 15.2.1-24C2101', to: '15.2.1', repo: 'Apple', security: true, restart: true }, { name: 'Safari', label: 'Safari18.2.1SequoiaAuto-18.2.1', to: '18.2.1', repo: 'Apple', security: false }] },
+  'office-pc': { manager: 'windows', supported: true, installs: true, modes: ['security', 'all'], reboot: { required: false },
+    pending: [{ name: '2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5098812)', kb: ['KB5098812'], to: 'KB5098812', repo: 'Windows Update', security: true, severity: 'critical', cves: ['CVE-2026-49101', 'CVE-2026-49233', 'CVE-2026-49870'], restart: true },
+      { name: 'Security Intelligence Update for Microsoft Defender Antivirus (KB2267602)', kb: ['KB2267602'], to: 'KB2267602', repo: 'Windows Update', security: false }] },
+  'web-ct': { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], ecosystem: 'Debian:12', virt: { kind: 'container', type: 'lxc' }, pending: [], reboot: { required: false }, installed: pkgs([['bash', '5.2.15-2+b7', 'bash', '5.2.15-2'], ['nginx', '1.22.1-9+deb12u1']]), os: { id: 'debian', version: '12', name: 'Debian GNU/Linux 12 (bookworm)' } },
+  'vps-edge': { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], ecosystem: 'Ubuntu:24.04:LTS', virt: { kind: 'vm', type: 'kvm' }, reboot: { required: false },
+    pending: [ubu('libssl3t64', '3.0.13-0ubuntu3.4', '3.0.13-0ubuntu3.5', true), ubu('openssh-server', '1:9.6p1-3ubuntu13.8', '1:9.6p1-3ubuntu13.9', true), ubu('sudo', '1.9.15p5-3ubuntu5.2', '1.9.15p5-3ubuntu5.3', true), ubu('snapd', '2.66.1', '2.67', false), ubu('cloud-init', '24.4-0ubuntu1~24.04.1', '24.4-0ubuntu1~24.04.2', false)],
+    installed: ubuInstalled, os: { id: 'ubuntu', version: '24.04', name: 'Ubuntu 24.04.1 LTS' } },
+  'docs-vm': { manager: 'dnf', supported: true, installs: true, modes: ['security', 'all'], allowed: false, virt: { kind: 'vm', type: 'kvm' }, reboot: { required: false },
+    pending: [{ name: 'glibc', from: '2.34-125.el9_5.1', to: '2.34-125.el9_5.3', repo: 'baseos', security: true }, { name: 'kernel', from: null, to: '5.14.0-503.19.1.el9_5', repo: 'baseos', security: true }, { name: 'firefox', from: '128.5.0-1.el9_5', to: '128.5.1-1.el9_5', repo: 'appstream', security: false }],
+    advisories: [{ id: 'CVE-2026-30115', severity: 'moderate', package: 'glibc', security: true, cve: 'CVE-2026-30115' }, { id: 'CVE-2026-41007', severity: 'important', package: 'kernel', security: true, cve: 'CVE-2026-41007' }], os: { id: 'rocky', version: '9.5', name: 'Rocky Linux 9.5 (Blue Onyx)' } },
+};
+for (const h of made) {
+  const c = CHECKS[h.name];
+  if (!c) continue;
+  const { installed, ...check } = c;
+  await call('/api/agent/updates', { method: 'POST', key: h.key, body: { allowed: h.agent.updates_allowed, installed_hash: installed ? `demo${h.name.replace(/\W/g, '')}` : null, installed, ...check } });
+}
+const id = (n) => made.find((h) => h.name === n).id;
+await call(`/api/hosts/${id('pve-01')}/update-policy`, { method: 'PUT', body: { allow: true, auto: { enabled: true, mode: 'security', frequency: 'weekly', weekday: 0, time: '03:00', reboot: 'never' } } });
+await call(`/api/hosts/${id('web-ct')}/update-policy`, { method: 'PUT', body: { allow: true, auto: { enabled: true, mode: 'all', frequency: 'daily', time: '04:00', reboot: 'if-needed' } } });
+for (const n of ['vps-edge', 'office-pc', 'studio-mac', 'docs-vm']) await call(`/api/hosts/${id(n)}/update-policy`, { method: 'PUT', body: { allow: true } });
+for (let i = 0; i < 40; i++) { const u = await call('/api/updates'); if (u.hosts.find((h) => h.name === 'vps-edge')?.vulns.total && u.hosts.find((h) => h.name === 'pve-01')?.vulns.total) break; await sleep(200); }
+// A week of update runs, with their output.
+const db3 = new DatabaseSync(path.join(data, 'bmhdrives.db'));
+db3.exec('PRAGMA busy_timeout = 5000');
+const insU = db3.prepare('INSERT INTO update_runs(id, host_id, source, requested_by, mode, reboot, status, created_at, started_at, finished_at, last_activity, message, exit_code, before_pending, before_security, after_pending, after_security, reboot_required, log) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+const aptLog = (pkgsList) => ['== apt-get update', 'Hit:1 http://deb.debian.org/debian bookworm InRelease', 'Get:2 http://security.debian.org/debian-security bookworm-security InRelease [48.0 kB]', 'Reading package lists...', 'Reading package lists...', 'Building dependency tree...', 'Reading state information...', 'Calculating upgrade...', `The following packages will be upgraded:\n  ${pkgsList.join(' ')}`, `${pkgsList.length} upgraded, 0 newly installed, 0 to remove and 0 not upgraded.`, ...pkgsList.flatMap((p) => [`Preparing to unpack .../${p}.deb ...`, `Unpacking ${p} ...`, `Setting up ${p} ...`]), 'Processing triggers for libc-bin (2.36-9+deb12u9) ...'].join('\n') + '\n';
+for (let d = 6; d >= 0; d--) {
+  const at = new Date(now - d * DAY); at.setHours(4, 0, 0, 0);
+  if (at.getTime() > now) continue;
+  insU.run(`ur_demo_ct${d}`, id('web-ct'), 'auto', 'schedule', 'all', 'if-needed', 'done', at.getTime(), at.getTime() + 2000, at.getTime() + 74000, at.getTime() + 74000, 'Finished.', 0, d % 3 === 0 ? 3 : 1, d % 3 === 0 ? 1 : 0, 0, 0, 0, aptLog(d % 3 === 0 ? ['libc-bin', 'libc6', 'nginx'] : ['tzdata']));
+}
+const sun = new Date(now - ((new Date(now).getDay() || 7) * DAY)); sun.setHours(3, 0, 0, 0);
+insU.run('ur_demo_pve', id('pve-01'), 'auto', 'schedule', 'security', 'never', 'done', sun.getTime(), sun.getTime() + 3000, sun.getTime() + 96000, sun.getTime() + 96000, 'Finished. A restart is needed to finish.', 0, 5, 2, 3, 0, 1, aptLog(['libexpat1', 'libgnutls30']));
+insU.run('ur_demo_win', id('office-pc'), 'manual', 'admin', 'security', 'if-needed', 'failed', now - 3 * DAY, now - 3 * DAY + 4000, now - 3 * DAY + 610000, now - 3 * DAY + 610000, 'Failed (exit code 1). The end of the output shows why.', 1, 2, 1, 2, 1, 0,
+  'Searching Windows Update\nWill install: 2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5098812)\nDownloading 1 update(s)\nInstalling\n2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5098812): Failed\n');
+db3.close();
 
 // Channels last, so nothing above is sent anywhere.
 await call('/api/channels', { method: 'POST', body: { kind: 'homeassistant', name: 'Phone', enabled: true, config: { service: 'notify.mobile_app_pixel_9' }, events: ['grade_worse', 'test_failed', 'host_offline', 'drive_missing', 'warranty', 'backup_failed'] } });

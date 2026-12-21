@@ -53,6 +53,15 @@ function Prefs({ s, onSaved }) {
           </div>
         </>}
       </Section>
+      <Section title="Updates" desc="How hosts check for OS and package updates, and where vulnerabilities come from.">
+        <SwitchRow title="Look Up Vulnerabilities On osv.dev" desc="Sends the names and versions of installed packages (Debian, Ubuntu, Alpine) to osv.dev, Google’s open vulnerability database. Never host names. Off: only CVEs the package manager names (Windows Update, DNF) show." checked={f.osvLookups} onChange={set('osvLookups')} />
+        <SwitchRow title="Mark Known Exploited Vulnerabilities" desc="Fetches CISA’s list of vulnerabilities attackers use, once a day, and marks them. Those hosts show as Vulnerable." checked={f.kevLookups} onChange={set('kevLookups')} />
+        <div class="form-grid">
+          <Field label="Check For Updates Every" help="Each agent checks with the system’s own tools">{(id) => <Num id={id} value={f.updatesCheckHours} onInput={set('updatesCheckHours')} unit="hours" />}</Field>
+          <Field label="Check Out Of Date After" help="A host that hasn’t checked this long is flagged">{(id) => <Num id={id} value={f.updatesStaleDays} onInput={set('updatesStaleDays')} unit="days" />}</Field>
+          <Field label="Security Updates Reminder" help="Notify when security updates have waited this long. 0 turns it off">{(id) => <Num id={id} value={f.securityWarnDays} onInput={set('securityWarnDays')} unit="days" />}</Field>
+        </div>
+      </Section>
       <Section title="Keep History" desc="Older history is deleted each night. 0 keeps it forever.">
         <div class="form-grid">
           <Field label="Attribute History">{(id) => <Num id={id} value={f.readingsDays} onInput={set('readingsDays')} unit="days" />}</Field>

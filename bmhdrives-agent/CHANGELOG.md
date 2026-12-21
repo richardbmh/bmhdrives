@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 (2026-12-21)
+
+Agent 0.6.0. On the Updates page this machine shows as updating in Home Assistant: Home Assistant OS and its apps update there, so BmhDrives doesn't check or install them. Released with BmhDrives 0.7.0.
+
 ## 0.6.3 (2026-12-16)
 
 Agent 0.5.3, no change. Released with BmhDrives 0.6.3.

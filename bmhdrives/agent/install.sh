@@ -6,6 +6,9 @@
 # traffic is encrypted and accepted only from the server holding that key. BMHDRIVES_KEY=bda_… works instead of the setup token.
 # It installs smartmontools if missing, uses Node.js 22+ if present or puts a private copy in
 # /opt/bmhdrives-agent/node, and runs the agent as the bmhdrives-agent service.
+# BMHDRIVES_UPDATES=allow lets BmhDrives install this machine's OS updates (off: it only reports them).
+# BMHDRIVES_DRIVES=off: a VM, container or VPS with no drives to read (no smartmontools, updates only).
+# Both are kept on a later run of this command unless set again (BMHDRIVES_UPDATES=off turns updates off).
 set -eu
 
 DIR=/opt/bmhdrives-agent
@@ -15,6 +18,8 @@ KEY="${BMHDRIVES_KEY:-}"
 ENROLL="${BMHDRIVES_ENROLL:-}"
 NAME="${BMHDRIVES_NAME:-}"
 PIN="${BMHDRIVES_PIN:-}"
+UPDATES="${BMHDRIVES_UPDATES:-}"
+DRIVES="${BMHDRIVES_DRIVES:-}"
 STATE=/var/lib/bmhdrives-agent
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
@@ -30,7 +35,11 @@ if [ -f "$ENV_FILE" ]; then
   fi
   [ -n "$NAME" ] || NAME=$(sed -n "s/^BMHDRIVES_NAME=//p" "$ENV_FILE" | sed "s/^'\(.*\)'\$/\1/")
   [ -n "$PIN" ] || [ -n "${BMHDRIVES_URL:-}" ] || PIN=$(sed -n 's/^BMHDRIVES_PIN=//p' "$ENV_FILE")
+  [ -n "$UPDATES" ] || UPDATES=$(sed -n 's/^BMHDRIVES_UPDATES=//p' "$ENV_FILE")
+  [ -n "$DRIVES" ] || DRIVES=$(sed -n 's/^BMHDRIVES_DRIVES=//p' "$ENV_FILE")
 fi
+case "$UPDATES" in ''|allow|off) ;; *) die "BMHDRIVES_UPDATES is allow or off." ;; esac
+case "$DRIVES" in ''|on|off) ;; *) die "BMHDRIVES_DRIVES is on or off." ;; esac
 URL=${URL%/}
 case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac
 case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." ;; esac
@@ -54,8 +63,8 @@ if ! $CURL -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
   die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that its port isn't blocked."
 fi
 
-# ---- smartmontools ----
-if ! command -v smartctl >/dev/null 2>&1; then
+# ---- smartmontools (not on a machine without drives to read) ----
+if [ "$DRIVES" != off ] && ! command -v smartctl >/dev/null 2>&1; then
   say "Installing smartmontools"
   if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq smartmontools
   elif command -v dnf >/dev/null 2>&1; then dnf install -y -q smartmontools
@@ -111,6 +120,8 @@ mkdir -p "$STATE" && chmod 700 "$STATE"
   # Quoted: a name may hold spaces, and OpenRC reads this file as shell (systemd removes the quotes).
   [ -n "$NAME" ] && printf "BMHDRIVES_NAME='%s'\n" "$NAME"
   [ -n "$PIN" ] && printf 'BMHDRIVES_PIN=%s\n' "$PIN"
+  [ -n "$UPDATES" ] && printf 'BMHDRIVES_UPDATES=%s\n' "$UPDATES"
+  [ -n "$DRIVES" ] && printf 'BMHDRIVES_DRIVES=%s\n' "$DRIVES"
   true
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
@@ -127,7 +138,8 @@ EnvironmentFile=$ENV_FILE
 ExecStart=$NODE $DIR/agent.js
 Restart=always
 RestartSec=15
-# Reads drives and runs self-tests, so it needs root; nothing else is changed.
+# Reads drives and runs self-tests, so it needs root. With BMHDRIVES_UPDATES=allow, OS updates that
+# BmhDrives asks for run in a unit of their own (systemd-run), outside this sandbox.
 ProtectHome=true
 PrivateTmp=true
 StateDirectory=bmhdrives-agent

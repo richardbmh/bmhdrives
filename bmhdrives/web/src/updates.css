@@ -1,0 +1,25 @@
+/* Updates: the hosts table, a host's updates, the run log, and the update dialogs. */
+.strip > .on { background: var(--raised); }
+.vuln-cell { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.updates-table td .sub, table.rows td .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.warn-ink { color: var(--pill-warning-ink) !important; }
+table.rows td.mono, .mono { font-family: var(--mono); font-size: 13px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.run-notice { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; text-align: left; cursor: pointer; margin-bottom: var(--gap); font: inherit; font-size: 13px; }
+.run-notice u { margin-left: auto; text-underline-offset: 3px; }
+.run-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.run-log { font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--ground); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0; max-height: min(55vh, 520px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.form-stack { display: grid; gap: 14px; }
+.pkg-preview { margin: 0; padding: 10px 14px; list-style: none; background: var(--ground); border-radius: 12px; display: grid; gap: 3px; font-size: 13px; max-height: 190px; overflow: auto; }
+.pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; max-height: 260px; overflow: auto; }
+.pick-list li + li { border-top: 1px solid var(--rule); }
+.pick-list label { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
+.pick-list .grow { flex: 1; font-weight: 500; }
+.skipped summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.skipped ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.host-updates { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; color: inherit; text-decoration: none; margin-bottom: var(--gap); }
+.host-updates > .pill { grid-row: span 3; }
+.host-updates:hover { background: var(--raised); }
+.small-note { font-size: 12px; margin: 12px 0 0; }
+.more { margin: 10px auto 0; display: block; }
+@media (max-width: 720px) { .host-updates { grid-template-columns: 1fr; } .host-updates > .pill { grid-row: auto; justify-self: start; } }

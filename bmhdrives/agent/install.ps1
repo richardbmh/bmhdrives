@@ -52,6 +52,8 @@ if (-not $trusted) {
 Lock-Folder
 
 $Url = $env:BMHDRIVES_URL; $Key = $env:BMHDRIVES_KEY; $Enroll = $env:BMHDRIVES_ENROLL; $Name = $env:BMHDRIVES_NAME; $Pin = $env:BMHDRIVES_PIN; $Cert = $env:BMHDRIVES_CERT
+# allow: BmhDrives may install Windows' security and quality updates (off: it only reports them).
+$Updates = $env:BMHDRIVES_UPDATES
 # Keep the existing settings on an update: from settings.json, or run.cmd before 0.5.
 $old = @{}
 if (Test-Path $Settings) {
@@ -62,6 +64,8 @@ if (Test-Path $Settings) {
 if (-not $Url) { $Url = $old['url'] }
 if (-not $Key -and -not $Enroll) { $Key = $old['key']; $Enroll = $old['enroll'] }
 if (-not $Name) { $Name = $old['name'] }
+if (-not $Updates) { $Updates = $old['updates'] }
+if ($Updates -and $Updates -notin @('allow', 'off')) { Fail 'BMHDRIVES_UPDATES is allow or off.' }
 if (-not $Pin -and -not $env:BMHDRIVES_URL) { $Pin = $old['pin'] }
 if ($Pin) {
   if ($Pin -notmatch '^sha256//[A-Za-z0-9+/]{43}=$') { Fail 'BMHDRIVES_PIN isn''t a valid pin. Copy the whole line again from Agents in BmhDrives.' }
@@ -139,6 +143,7 @@ if ($Key) { $conf.key = $Key }
 if ($Enroll) { $conf.enroll = $Enroll }
 if ($Pin) { $conf.pin = $Pin }
 if ($Name) { $conf.name = $Name }
+if ($Updates) { $conf.updates = $Updates }
 Remove-Item -LiteralPath $Settings -Force -ErrorAction SilentlyContinue
 [IO.File]::WriteAllText($Settings, ($conf | ConvertTo-Json))   # UTF-8 without a byte order mark
 Remove-Item -LiteralPath $Cmd -Force -ErrorAction SilentlyContinue

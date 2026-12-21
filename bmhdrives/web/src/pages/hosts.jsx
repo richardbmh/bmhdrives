@@ -8,6 +8,7 @@ import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toa
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel } from './agents.jsx';
+import { HostUpdatesPanel } from './updates.jsx';
 
 
 function HostStatus({ h }) {
@@ -40,7 +41,7 @@ export function Hosts() {
                     <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> (This Server)</span> : ''}</span><span class="sub">{[osLine(h), h.hostname !== h.name && h.hostname].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
                     <td><HostStatus h={h} /></td>
                     <td class="right num">{h.drive_count}</td>
-                    <td>{h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : h.drive_count ? <Pill tone="positive" icon="check">All Healthy</Pill> : <span class="faint">—</span>}</td>
+                    <td>{h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : h.drive_count ? <Pill tone="positive" icon="check">All Healthy</Pill> : h.agent?.drives === false ? <span class="faint">Updates only</span> : <span class="faint">—</span>}</td>
                     <td class="hide-sm muted">{h.last_report ? ago(h.last_report) : 'Never'}</td>
                     <td class="hide-sm muted">{h.local ? 'Built In' : h.agent_version ? `v${h.agent_version}` : '—'}</td>
                   </tr>
@@ -84,9 +85,10 @@ export function Host({ id }) {
         <div><span>Up For</span><strong style={{ fontSize: 18 }}>{sys.uptime_s ? age(sys.uptime_s / 3600) : '—'}</strong></div>
       </div>
       <div class="section-row"><h2>Drives</h2></div>
-      <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see any drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : 'Nothing reported yet.'}</Empty>}</div>
+      <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see any drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : h.agent?.drives === false ? 'Drives are off on this host (a VM, container or VPS): it reports its updates only.' : 'Nothing reported yet.'}</Empty>}</div>
       <Storage st={st} />
-      <HostBays host={h} drives={drives} onChange={q.reload} />
+      {!(h.agent?.drives === false && !drives.length) && <HostBays host={h} drives={drives} onChange={q.reload} />}
+      {!h.local && <HostUpdatesPanel id={h.id} />}
       {!h.local && <AgentPanel h={h} onChange={q.reload} />}
       {can('admin') && <HostSettings h={h} onChange={q.reload} />}
     </>
