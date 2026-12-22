@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { HostLogo } from '../brands.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Count, Skeleton, BusyButton, KindSeg, kindLabel, useSort } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Count, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useConfirmPassword } from '../ui.jsx';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -71,14 +71,7 @@ function RemoteCell({ h }) {
   return two('Off', 'Not allowed', null, true);
 }
 
-// The password check before an install or a wider setting. Someone signed in through Home Assistant has none.
-function usePassword() {
-  const { user } = useApp();
-  const [password, setPassword] = useState('');
-  const need = Boolean(user?.has_password);
-  const field = need ? <Field label="Your Password" help="Installing updates runs as root on the host, so BmhDrives asks again">{(id) => <Text id={id} type="password" value={password} onInput={setPassword} autoComplete="current-password" />}</Field> : null;
-  return { password, ok: !need || password.length > 0, field, clear: () => setPassword('') };
-}
+const usePassword = () => useConfirmPassword('Installing updates runs as root on the host, so BmhDrives asks again');
 
 const FILTERS = { all: () => true, attention: (s) => ['vulnerable', 'security', 'reboot'].includes(s.state), behind: (s) => ['vulnerable', 'security', 'reboot', 'behind'].includes(s.state), current: (s) => s.state === 'current', unchecked: (s) => ['waiting', 'agent_old', 'unsupported'].includes(s.state), vulnerable: (s) => s.state === 'vulnerable', security: (s) => s.security > 0, reboot: (s) => s.reboot?.required, auto: (s) => s.auto?.enabled };
 

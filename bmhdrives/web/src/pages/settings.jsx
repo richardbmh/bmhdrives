@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api, download } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton } from '../ui.jsx';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword } from '../ui.jsx';
 
 export function Settings() {
   const { reloadMeta } = useApp();
@@ -103,9 +103,10 @@ function ApiKeys() {
   const [make, setMake] = useState(false);
   const [shown, setShown] = useState(null);
   const [f, setF] = useState({ name: '', scope: 'control' });
+  const pw = useConfirmPassword('A key works without signing in, so making one asks for your password again');
   const keys = q.data?.keys || [];
   const create = async () => {
-    try { const out = await api('api/keys', { method: 'POST', body: f }); setShown(out.key); setMake(false); setF({ name: '', scope: 'control' }); q.reload(); } catch (e) { toast(e.message, 'negative'); }
+    try { const out = await api('api/keys', { method: 'POST', body: { ...f, confirm_password: pw.password || undefined } }); pw.clear(); setShown(out.key); setMake(false); setF({ name: '', scope: 'control' }); q.reload(); } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const revoke = async (k) => {
     if (!confirmAsk(`Revoke “${k.name}”?\n\nAnything using this key stops working.`)) return;
@@ -128,11 +129,12 @@ function ApiKeys() {
       )}
       <button class="btn small" style={{ justifySelf: 'start' }} onClick={() => setMake(true)}><Icon name="key" size={16} />Create API Key</button>
       {make && (
-        <Modal title="Create API Key" onClose={() => setMake(false)} foot={<><button class="btn" onClick={() => setMake(false)}>Cancel</button><button class="btn primary" disabled={!f.name} onClick={create}>Create API Key</button></>}>
+        <Modal title="Create API Key" onClose={() => setMake(false)} foot={<><button class="btn" onClick={() => setMake(false)}>Cancel</button><button class="btn primary" disabled={!f.name || !pw.ok} onClick={create}>Create API Key</button></>}>
           <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={(x) => setF({ ...f, name: x })} placeholder="Home Assistant" />}</Field>
           <Field label="Access" help={f.scope === 'control' ? 'Views everything, runs and stops self-tests, turns schedules on and off. Needed for Home Assistant buttons and switches.' : 'Views drives, hosts and notifications only.'}>
             {(id) => <Select id={id} value={f.scope} onChange={(x) => setF({ ...f, scope: x })} options={[{ value: 'control', label: 'View And Run Self-Tests' }, { value: 'read', label: 'View Only' }]} />}
           </Field>
+          {pw.field}
         </Modal>
       )}
       {shown && (
@@ -228,7 +230,7 @@ function DownloadBackup({ onClose }) {
   const [err, setErr] = useState('');
   const go = async () => {
     setBusy(true); setErr('');
-    try { await download('api/backups/download', 'bmhdrives.bmhbak', { method: 'POST', body: { password: pw } }); toast('Backup downloaded', 'positive'); onClose(); }
+    try { await download('api/backups/download', 'bmhdrives.bmhbak', { method: 'POST', body: { password: pw, confirm_password: me.password || undefined } }); toast('Backup downloaded', 'positive'); onClose(); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
@@ -250,26 +252,28 @@ function RestoreBackup({ from, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const saved = from !== 'file';
+  const me = useConfirmPassword('Restoring replaces every account and setting, so BmhDrives asks for your password again');
   const go = async () => {
     if (!confirmAsk('Replace everything in BmhDrives with this backup? The current data is saved first as a Before Restore backup.')) return;
     setBusy(true); setErr('');
     try {
       const r = saved
         ? await api(`api/backups/${encodeURIComponent(from.name)}/restore`, { method: 'POST', body: { password: pw } })
-        : await api('api/restore', { method: 'POST', raw: file, headers: { 'Content-Type': 'application/octet-stream', ...(pw ? { 'X-Backup-Password': encodeURIComponent(pw) } : {}) } });
+        : await api('api/restore', { method: 'POST', raw: file, headers: { 'Content-Type': 'application/octet-stream', ...(pw ? { 'X-Backup-Password': encodeURIComponent(pw) } : {}), ...(me.password ? { 'X-Confirm-Password': encodeURIComponent(me.password) } : {}) } });
       onDone(r);
-    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e) { me.clear(); setErr(e.message); } finally { setBusy(false); }
   };
   return (
     <Modal title="Restore Backup" onClose={busy ? () => {} : onClose} foot={<>
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
       <button class="btn" disabled={busy} onClick={onClose}>Cancel</button>
-      <button class="btn danger" disabled={busy || (!saved && !file)} onClick={go}>{busy ? 'Restoring…' : 'Restore Backup'}</button>
+      <button class="btn danger" disabled={busy || (!saved && !file) || !me.ok} onClick={go}>{busy ? 'Restoring…' : 'Restore Backup'}</button>
     </>}>
       <div class="notice warning">Restoring replaces every setting, host, drive, user and its history with the backup’s. The current data is saved first.</div>
       {saved ? <p style={{ margin: 0 }}>Backup from <strong>{dateTime(from.created_at)}</strong>{from.counts ? `: ${from.counts.hosts} hosts, ${from.counts.drives} drives` : ''}.</p>
         : <Field label="Backup File" help="A .bmhbak file downloaded from BmhDrives">{(id) => <input id={id} class="input" type="file" accept=".bmhbak" onChange={(e) => setFile(e.currentTarget.files[0] || null)} />}</Field>}
-      {(!saved || from.encrypted) && <Field label={saved ? 'Password' : 'Password (If It Has One)'}>{(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="off" />}</Field>}
+      {(!saved || from.encrypted) && <Field label={saved ? 'Backup Password' : 'Backup Password (If It Has One)'}>{(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="off" />}</Field>}
+      {me.field}
     </Modal>
   );
 }

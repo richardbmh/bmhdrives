@@ -4,7 +4,7 @@ import { db, settings, prefs, DEFAULT_PREFS, sha256, parseJson } from './db.js';
 import { config } from './config.js';
 import {
   authenticate, requireRole, login, ingressLogin, endSession, startSession, createUser, userCount,
-  publicUser, passwordFields, verifyPassword, audit, diff, ROLES, createApiKey, clientIp, throttled, fail, overLimit, isEmail, isSecure,
+  publicUser, passwordFields, verifyPassword, audit, diff, ROLES, rank, createApiKey, clientIp, throttled, fail, overLimit, isEmail, isSecure,
   setupCodeRequired, setupAllowed, haCanSetUp, clearSetupCode,
 } from './auth.js';
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
@@ -119,10 +119,31 @@ router.post('/api/me/password', auth, async (req) => {
 });
 
 // ---- users (admin) ------------------------------------------------------------------------------
+// The signed-in person's password again, for steps a stolen session shouldn't take on its own: installing
+// updates, adding or raising an administrator, resetting a password, making an API key, restoring a backup.
+// Throttled like a sign-in; wrong tries go in the Activity log. People signed in through Home Assistant have
+// no BmhDrives password: for them the step's own confirmation stands alone.
+const STEP_WHAT = { updates: 'confirming updates', users: 'changing a user', keys: 'making an API key', restore: 'restoring a backup' };
+async function stepUp(req, password, what) {
+  if (req.user?.isKey) throw new HttpError(403, 'API keys can’t do this. Sign in as an administrator.');
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  if (!u) throw new HttpError(401, 'Your session ended. Sign in again.');
+  if (!u.pw_hash) return;
+  const tkey = `stepup|${u.id}`;
+  if (throttled(tkey, 5, Date.now())) throw new HttpError(429, 'Too many wrong passwords. Try again in a few minutes.');
+  if (!password) throw new HttpError(400, 'Enter your password to confirm.');
+  if (!(await verifyPassword(u, password))) {
+    fail(tkey, 5, Date.now());
+    await audit({ req, action: `${what}.password_failed`, summary: `Wrong password when ${STEP_WHAT[what] || 'confirming'}` });
+    throw new HttpError(400, 'That password is incorrect.');
+  }
+}
+
 router.get('/api/users', role('admin'), async () => ({ users: (await db.all('SELECT * FROM users ORDER BY username')).map(publicUser), roles: ROLES }));
 
 router.post('/api/users', role('admin'), async (req) => {
   const b = await readJson(req);
+  if (b.role === 'admin') await stepUp(req, b.confirm_password, 'users');
   const user = await createUser({ username: b.username, name: b.name, email: b.email, role: b.role, password: b.password, must_change: b.must_change !== false });
   await audit({ req, action: 'user.create', entity_type: 'user', entity_id: user.id, summary: `Created user ${user.username} (${user.role})` });
   return { user: publicUser(user) };
@@ -148,6 +169,10 @@ router.put('/api/users/:id', role('admin'), async (req) => {
   if (next.disabled && u.id === req.user.id) throw new HttpError(400, 'You can’t turn off your own account.');
   if (b.password) Object.assign(next, await passwordFields(b.password, u.username), { must_change: 1 });
   if (!Object.keys(next).length) return { user: publicUser(u) };
+  // More access for an account, or a password someone else now knows, takes the password again.
+  const raised = next.role && rank(next.role) > rank(u.role);
+  const unblocked = u.disabled && next.disabled === 0 && (next.role || u.role) === 'admin';
+  if (raised || unblocked || b.password) await stepUp(req, b.confirm_password, 'users');
   await db.run(`UPDATE users SET ${Object.keys(next).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...Object.values(next), u.id]);
   if (next.disabled || b.password || next.role) await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
   await audit({ req, action: b.password ? 'user.password_reset' : 'user.update', entity_type: 'user', entity_id: u.id, summary: `Updated user ${u.username}`, changes: diff(u, { ...u, ...next }) });
@@ -471,20 +496,10 @@ router.post('/api/agent/result', async (req) => {
 // ---- host updates and vulnerabilities ------------------------------------------------------------------
 // Installing updates runs as root on another machine, so these steps take a person, not an API key, and
 // that person's password again (when they have one), throttled like a sign-in.
-async function updatesStepUp(req, password) {
+const updatesStepUp = (req, password) => {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t install updates or change who may. Sign in as an administrator.');
-  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
-  if (!u) throw new HttpError(401, 'Your session ended. Sign in again.');
-  if (!u.pw_hash) return; // signed in through Home Assistant: the typed confirmation stands alone
-  const tkey = `stepup|${u.id}`;
-  if (throttled(tkey, 5, Date.now())) throw new HttpError(429, 'Too many wrong passwords. Try again in a few minutes.');
-  if (!password) throw new HttpError(400, 'Enter your password to confirm.');
-  if (!(await verifyPassword(u, password))) {
-    fail(tkey, 5, Date.now());
-    await audit({ req, action: 'updates.password_failed', summary: 'Wrong password when confirming updates' });
-    throw new HttpError(400, 'That password is incorrect.');
-  }
-}
+  return stepUp(req, password, 'updates');
+};
 router.post('/api/agent/updates', async (req) => {
   await agentTransport(req);
   const host = await agentAuth(req);
@@ -694,11 +709,15 @@ const afterRestore = async (req, out, from) => {
 };
 router.post('/api/backups/:name/restore', role('admin'), async (req) => {
   const b = await readJson(req);
+  await stepUp(req, b.confirm_password, 'restore');
   const out = await restoreBackup(fs.readFileSync(backupPath(req.params.name)), b.password, req.user);
   return afterRestore(req, out, req.params.name);
 });
 // Restore from an uploaded file: the raw bytes, with the password (if any) in a header.
 router.post('/api/restore', role('admin'), async (req) => {
+  let confirm = '';
+  try { confirm = req.headers['x-confirm-password'] ? decodeURIComponent(String(req.headers['x-confirm-password'])) : ''; } catch { throw new HttpError(400, 'That password couldn’t be read.'); }
+  await stepUp(req, confirm, 'restore');
   const buf = await readBody(req, 1024 ** 3);
   if (!buf.length) throw new HttpError(400, 'Choose a backup file.');
   const out = await restoreBackup(buf, req.headers['x-backup-password'] ? decodeURIComponent(String(req.headers['x-backup-password'])) : '', req.user);
@@ -748,7 +767,9 @@ router.put('/api/settings/ha', role('admin'), async (req) => {
 
 router.get('/api/keys', role('admin'), async () => ({ keys: await db.all('SELECT id, name, prefix, scope, created_at, last_used_at, revoked FROM api_keys ORDER BY created_at DESC') }));
 router.post('/api/keys', role('admin'), async (req) => {
-  const k = await createApiKey(await readJson(req), req);
+  const b = await readJson(req);
+  await stepUp(req, b.confirm_password, 'keys');
+  const k = await createApiKey(b, req);
   await audit({ req, action: 'apikey.create', entity_type: 'api_key', entity_id: k.id, summary: `Created ${k.scope} API key “${k.name}” (${k.prefix}…)` });
   return { key: k.key, id: k.id };
 });

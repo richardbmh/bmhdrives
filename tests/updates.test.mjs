@@ -290,7 +290,7 @@ test('installing updates asks for the password, refuses API keys, and keeps view
   const go = (body, token = admin) => call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token, body: { mode: 'security', confirm: 'guarded-vm', ...body } });
   assert.match((await go({})).data.error, /Enter your password/);
   // A control API key is an operator at most, so it can't reach these at all.
-  const key = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'ha', scope: 'control' } })).data.key;
+  const key = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'ha', scope: 'control', confirm_password: PW } })).data.key;
   assert.equal((await go({ password: PW }, key)).status, 403);
   assert.equal((await put({ allow: false }, key)).status, 403);
   assert.equal((await call('/api/updates/run', { method: 'POST', token: key, body: { mode: 'security', hosts: [h.id], confirm: '1' } })).status, 403);
@@ -370,10 +370,32 @@ test('a restore cancels updates that were only waiting when the backup was made'
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'backup-pass-1' }) });
   const buf = Buffer.from(await res.arrayBuffer());
-  const back = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream', 'X-Backup-Password': 'backup-pass-1' }, body: buf });
+  const back = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream', 'X-Backup-Password': 'backup-pass-1', 'X-Confirm-Password': PW }, body: buf });
   assert.equal(back.status, 200, await back.text());
   const run = (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run;
   assert.equal(run.status, 'cancelled');
   const cmds = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands;
   assert.ok(!cmds.some((c) => c.action === 'os_update'), 'the waiting update isn’t sent');
+});
+
+test('adding or raising an administrator, a new password, an API key and a restore ask for your password', async () => {
+  const mk = (body) => call('/api/users', { method: 'POST', token: admin, body: { name: 'X', password: 'some-temp-pass-1', ...body } });
+  assert.equal((await mk({ username: 'plainop', role: 'operator' })).status, 200, 'an operator needs no password');
+  assert.match((await mk({ username: 'newadmin', role: 'admin' })).data.error, /Enter your password/);
+  assert.match((await mk({ username: 'newadmin', role: 'admin', confirm_password: 'nope-nope' })).data.error, /incorrect/);
+  const made = await mk({ username: 'newadmin', role: 'admin', confirm_password: PW });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const op = (await call('/api/users', { token: admin })).data.users.find((u) => u.username === 'plainop');
+  const put = (body) => call(`/api/users/${op.id}`, { method: 'PUT', token: admin, body });
+  assert.equal((await put({ name: 'Renamed' })).status, 200, 'a rename needs none');
+  assert.equal((await put({ role: 'viewer' })).status, 200, 'less access needs none');
+  assert.match((await put({ role: 'admin' })).data.error, /Enter your password/);
+  assert.match((await put({ password: 'reset-pass-12' })).data.error, /Enter your password/);
+  assert.equal((await put({ role: 'admin', confirm_password: PW })).status, 200);
+  assert.match((await call('/api/keys', { method: 'POST', token: admin, body: { name: 'k', scope: 'read' } })).data.error, /Enter your password/);
+  assert.match((await call('/api/backups/whatever.bmhbak/restore', { method: 'POST', token: admin, body: {} })).data.error, /Enter your password/);
+  const up = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream' }, body: Buffer.from('x') });
+  assert.match((await up.json()).error, /Enter your password/);
+  const audit = JSON.stringify((await call('/api/audit?limit=100', { token: admin })).data);
+  assert.ok(audit.includes('Wrong password when changing a user'));
 });

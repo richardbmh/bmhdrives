@@ -560,3 +560,13 @@ export function useSort(storeKey, cols) {
   };
   return { sort, apply, Head };
 }
+
+// Your own password again, for steps a stolen session shouldn't take alone. Someone signed in through Home
+// Assistant has no BmhDrives password, so they get no field. `on` false hides it when the step doesn't need it.
+export function useConfirmPassword(help, on = true) {
+  const { user } = useApp();
+  const [password, setPassword] = useState('');
+  const need = Boolean(user?.has_password) && on;
+  const field = need ? <Field label="Your Password" help={help}>{(id) => <Text id={id} type="password" value={password} onInput={setPassword} autoComplete="current-password" />}</Field> : null;
+  return { password: need ? password : '', ok: !need || password.length > 0, field, clear: () => setPassword('') };
+}

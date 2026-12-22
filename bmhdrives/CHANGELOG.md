@@ -8,6 +8,7 @@
 - **Update All**: the hosts you pick (all, or only machines, VMs or containers), one at a time (or a few), stopping at the first failure if you like. You type the number of hosts to confirm.
 - **Every dialog says what will happen** before it runs: how many updates on which hosts, in what order, and whether any host restarts.
 - **Security**: installing updates, Update All, and turning on remote updates or a wider schedule ask for your password again (five wrong tries pause it); API keys can't do any of it; viewers don't see the Updates page; scheduled runs and wrong passwords are in the Activity log; agent progress is rate limited. On the machine, `BMHDRIVES_UPDATES=security` allows security updates only and `BMHDRIVES_REBOOT=never` blocks restarts, whatever BmhDrives asks.
+- **Your password again** also for adding an administrator, giving someone more access, resetting a password, making an API key and restoring a backup, so a stolen sign-in can't make itself a way around the update password.
 - **Saved secrets stay with their address**: changing Home Assistant's address needs its token typed again, and changing an email channel's server, port, security or username needs its password again, so a changed address can't be used to collect a saved secret.
 - **Restoring a backup** no longer starts updates that were only waiting when the backup was made.
 - A host's vulnerability scan asks osv.dev about at most 5,000 new packages at a time.
