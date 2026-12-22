@@ -244,7 +244,7 @@ In Home Assistant, every notification is also an event you can automate on, even
 
 ### 6. Add users
 
-Administrators add people under **Users**, in the profile menu at the top right. Each person gets one of three roles:
+Administrators add people under **Users**, in the sidebar. Each person gets one of three roles:
 
 | Role | Can |
 |---|---|
@@ -281,11 +281,11 @@ Open **Settings → Backup And Restore** and select **Download Backup**. Give it
 
 - **Draw your bays.** On each host's page, **Edit Bays** draws the machine as it looks, and notifications then say which tray to pull. See [Bays](#bays).
 - **Fill in warranties** on each drive's **Details & Warranty** tab, to get a reminder before one ends.
-- **Check your settings.** **About**, in the footer and the profile menu, compares your settings with the recommended ones.
+- **Check your settings.** **About**, in the sidebar, compares your settings with the recommended ones.
 
 ## Using BmhDrives
 
-The menu along the top has **Drives**, **Updates** (operators and administrators), **Hosts**, **Schedules** and **Notifications**. Your picture at the top right opens the profile menu: **Account**, and for administrators **Settings**, **Users** and **Activity**, then **About**, **Dark Mode** and **Sign Out**. Every page updates by itself as reports come in, so there's nothing to refresh.
+The sidebar on the left has **Drives**, **Updates** (operators and administrators), **Hosts**, **Schedules** and **Notifications**. Under them are **Settings**, **Users** and **Activity** for administrators, and **About** for everyone. At the bottom, **Light**, **Dark** and **Auto** switch the theme, and your name opens **Account** and **Sign Out**. Every page updates by itself as reports come in, so there's nothing to refresh.
 
 ### The Drives page
 
@@ -382,13 +382,13 @@ Administrators manage people here. See [Add users](#6-add-users).
 
 ### Your account and theme
 
-**Account**, at the top of the profile menu, is where anyone changes their own:
+**Account**, under your name at the bottom of the sidebar, is where anyone changes their own:
 
 - **Profile**: name, email and photo
 - **Appearance**: dark, light, or the same as the system
 - **Password**: current password, then the new one twice
 
-**Dark Mode** in the profile menu changes the theme too. The choice follows your account to every browser.
+The **Light**, **Dark** and **Auto** switch at the bottom of the sidebar changes it in one click. **Auto** follows your device. The choice follows your account to every browser.
 
 ### About and drive care
 
@@ -415,16 +415,16 @@ A change to the first four sections shows a **Save Settings** bar at the bottom,
 
 Every setting is listed under [In the app (Settings)](#in-the-app-settings).
 
-### On a phone, and in the light theme
+### Light and dark, and on a phone
 
 <table>
 <tr>
-<td width="70%"><img src="docs/screenshot-light.png" alt="The Drives page in the light theme"></td>
+<td width="70%"><img src="docs/screenshot-dark.png" alt="The Drives page in the dark theme"><br><img src="docs/screenshot-dark-updates.png" alt="The Updates page in the dark theme"></td>
 <td width="30%"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone"></td>
 </tr>
 </table>
 
-On a phone, tables become cards and the menu folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
+Every page comes in light and dark, with the same layout. On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
 
 ## Grades
 
@@ -1027,7 +1027,7 @@ Each host's page in BmhDrives has the command that removes its agent, under **Re
 
 ## Support
 
-BmhDrives is free. If it saved a drive, or your data, you can [buy me a coffee](https://buymeacoffee.com/richardbmh). The link is also in the app's footer.
+BmhDrives is free. If it saved a drive, or your data, you can [buy me a coffee](https://buymeacoffee.com/richardbmh). The link is also at the bottom of the app's sidebar.
 
 ## Credits
 

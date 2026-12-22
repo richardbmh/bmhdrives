@@ -47,32 +47,33 @@ const host = (name) => hosts.find((h) => h.name === name)?.id || (() => { throw 
 // 3. Each picture: its file in docs/, the route (with |Button to press first, and @width), the theme
 // the height to keep (0 keeps the whole page), and any settings for tools/screenshots.mjs.
 const shots = [
-  ['drives', '/', 'dark', 1440],
-  ['test-results', '/', 'dark', 1000, { NOTICES: '1' }],
-  ['drive', `/d/${drive('Old Archive')}`, 'dark', 1420],
-  ['attributes', `/d/${drive('Old Archive')}/attributes`, 'dark', 1260],
-  ['trends', `/d/${drive('Backup Disk')}`, 'dark', 700],
-  ['hosts', '/hosts', 'dark', 900],
-  ['host', `/h/${host('garage-nas')}`, 'dark', 1560],
-  ['host-settings', `/h/${host('media-server')}/settings`, 'dark', 1300],
-  ['add-host', '/hosts/add', 'dark', 1100],
-  ['add-host-vm', '/hosts/add?system=vm', 'dark', 1100],
-  ['updates', '/updates', 'dark', 1000],
-  ['update-all', '/updates|Update All…', 'dark', 1000],
-  ['updates-host', `/h/${host('pve-01')}/updates`, 'dark', 0],
-  ['remote-updates', `/h/${host('docs-vm')}/updates`, 'dark', 0],
-  ['update-now', `/h/${host('vps-edge')}/updates|Install Updates…`, 'dark', 1000],
-  ['update-run', `/h/${host('web-ct')}/updates|Automatic`, 'dark', 1000],
-  ['telegram', '/alerts/telegram-updates', 'dark', 1000],
-  ['schedules', '/schedules', 'dark', 520],
-  ['add-schedule', '/schedules|Add Schedule', 'dark', 880],
-  ['notifications', '/alerts', 'dark', 1260],
-  ['users', '/users', 'dark', 760],
-  ['activity', '/activity', 'dark', 900],
-  ['about', '/about', 'dark', 0],
-  ['settings', '/settings', 'dark', 0],
-  ['light', '/', 'light', 1000],
-  ['phone', '/@390', 'dark', 1700],
+  ['drives', '/', 'light', 1440],
+  ['test-results', '/', 'light', 1000, { NOTICES: '1' }],
+  ['drive', `/d/${drive('Old Archive')}`, 'light', 1420],
+  ['attributes', `/d/${drive('Old Archive')}/attributes`, 'light', 1260],
+  ['trends', `/d/${drive('Backup Disk')}`, 'light', 700],
+  ['hosts', '/hosts', 'light', 900],
+  ['host', `/h/${host('garage-nas')}`, 'light', 1560],
+  ['host-settings', `/h/${host('media-server')}/settings`, 'light', 1300],
+  ['add-host', '/hosts/add', 'light', 1100],
+  ['add-host-vm', '/hosts/add?system=vm', 'light', 1100],
+  ['updates', '/updates', 'light', 1000],
+  ['update-all', '/updates|Update All…', 'light', 1000],
+  ['updates-host', `/h/${host('pve-01')}/updates`, 'light', 0],
+  ['remote-updates', `/h/${host('docs-vm')}/updates`, 'light', 0],
+  ['update-now', `/h/${host('vps-edge')}/updates|Install Updates…`, 'light', 1000],
+  ['update-run', `/h/${host('web-ct')}/updates|Automatic`, 'light', 1000],
+  ['telegram', '/alerts/telegram-updates', 'light', 1000],
+  ['schedules', '/schedules', 'light', 520],
+  ['add-schedule', '/schedules|Add Schedule', 'light', 880],
+  ['notifications', '/alerts', 'light', 1260],
+  ['users', '/users', 'light', 760],
+  ['activity', '/activity', 'light', 900],
+  ['about', '/about', 'light', 0],
+  ['settings', '/settings', 'light', 0],
+  ['dark', '/', 'dark', 1000],
+  ['dark-updates', '/updates', 'dark', 1000],
+  ['phone', '/@390', 'light', 1700],
 ];
 
 // tools/screenshots.mjs names each file after its route, the same way as here.
@@ -84,7 +85,7 @@ const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 for (const [file, route, theme, maxh, extra] of shots) {
   if (only && !only.includes(file)) continue;
   const r = spawnSync(process.execPath, [path.join(root, 'tools/screenshots.mjs'), base, token, tmp, route], {
-    env: { ...process.env, HOST_MAP: HOST, THEME: theme, ...(maxh ? { MAXH: String(maxh) } : {}), ...extra },
+    env: { ...process.env, HOST_MAP: HOST, THEME: process.env.THEME_ALL || theme, ...(maxh ? { MAXH: String(maxh) } : {}), ...extra },
     stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',
   });
   const src = path.join(tmp, nameOf(route));

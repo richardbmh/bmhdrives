@@ -449,6 +449,8 @@ function AllowOnHost({ s, host }) {
   );
 }
 
+const Block = ({ title, children }) => <><div class="section-row"><h2>{title}</h2></div><div class="panel policy">{children}</div></>;
+
 function Policy({ s, host, policy, onChange }) {
   const [allow, setAllow] = useState(policy.allow);
   const [a, setA] = useState(policy.auto);
@@ -463,9 +465,9 @@ function Policy({ s, host, policy, onChange }) {
     try { await api(`api/hosts/${s.id}/update-policy`, { method: 'PUT', body: { allow, auto: { ...a, enabled: on }, password: wider ? pw.password : undefined } }); pw.clear(); toast('Saved', 'positive'); onChange(); } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const monthly = a.frequency === 'monthly';
-  if (s.manager && !s.installs) return <Section title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Section>;
+  if (s.manager && !s.installs) return <Block title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Block>;
   return (
-    <Section title="Remote Updates">
+    <Block title="Remote Updates">
       <SwitchRow title="Install From BmhDrives" desc={s.allowed_modes?.length === 1 ? 'Security updates only, as the machine allows.' : null} checked={allow} onChange={setAllow} />
       {!s.allowed_there && s.state !== 'agent_old' && <AllowOnHost s={s} host={host} />}
       {allow && <SwitchRow title="Automatic Updates" desc={a.enabled ? `${autoLine(a)}.` : null} checked={a.enabled} onChange={set('enabled')} />}
@@ -484,6 +486,6 @@ function Policy({ s, host, policy, onChange }) {
       )}
       {dirty && wider && pw.field}
       {dirty && <BusyButton class="btn primary" style={{ justifySelf: 'start' }} disabled={wider && !pw.ok} onClick={save}>Save</BusyButton>}
-    </Section>
+    </Block>
   );
 }

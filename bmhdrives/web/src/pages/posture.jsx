@@ -26,16 +26,18 @@ export function ScoreRing({ score, grade, size = 112, label = 'Security Score' }
 
 export const GradeBadge = ({ p }) => (p?.scored ? <span class="score-cell"><span class={`grade tone-${gradeTone(p.grade)}`}>{p.grade}</span><span class="num">{p.score}</span></span> : <span class="faint">—</span>);
 
-function Trend({ days }) {
+function Trend({ days, now }) {
   if (!days || days.length < 2) return <div class="trend empty-trend">The trend shows after a second day.</div>;
-  const w = 220; const h = 54;
+  const w = 400; const h = 64;
   const xs = days.map((_, i) => (i / (days.length - 1)) * w);
   const ys = days.map((d) => h - 4 - ((d.score / 100) * (h - 8)));
   return (
-    <svg class="trend" viewBox={`0 0 ${w} ${h}`} width="100%" height={h} role="img" aria-label={`Score over the last ${days.length} days, from ${days[0].score} to ${days[days.length - 1].score}`}>
-      <polyline points={xs.map((x, i) => `${x},${ys[i]}`).join(' ')} />
-      <circle cx={xs[xs.length - 1]} cy={ys[ys.length - 1]} r="3.5" />
-    </svg>
+    <figure class="trend-wrap">
+      <svg class="trend" viewBox={`0 0 ${w} ${h}`} width="100%" height={h} preserveAspectRatio="none" role="img" aria-label={`Score over the last ${days.length} days, from ${days[0].score} to ${days[days.length - 1].score}`}>
+        <polyline points={xs.map((x, i) => `${x},${ys[i]}`).join(' ')} />
+      </svg>
+      <figcaption><span>{days.length - 1} days ago · {days[0].score}</span><span>Now · {now ?? days[days.length - 1].score}</span></figcaption>
+    </figure>
   );
 }
 
@@ -53,15 +55,14 @@ export function PostureHero({ posture: p, onInstall, alerts }) {
   const first = p.days?.[0]?.score; const change = first != null ? p.score - first : 0;
   return (
     <div class="panel posture">
-      <ScoreRing score={p.score} grade={p.grade} />
       <div class="posture-text">
         <h2 title="From updates, vulnerabilities and each host’s security checks. The lowest host counts twice.">Security Score</h2>
-        <Trend days={p.days} />
-        <p class="posture-line">
-          {p.days?.length > 1 && <span>{change > 0 ? `Up ${change} points` : change < 0 ? `Down ${-change} points` : 'No change'} in {p.days.length} days. </span>}
-          {p.streak > 0 ? <strong class="good-ink">Every host fully patched {p.streak} day{p.streak === 1 ? '' : 's'} running.</strong>
-            : <span>{p.fully_patched} of {p.hosts} host{p.hosts === 1 ? '' : 's'} fully patched.</span>}
+        <div class="score-figure"><strong class={`grade-ink tone-${gradeTone(p.grade)}`}>{p.score}</strong><span>Grade {p.grade}</span></div>
+        <p class="posture-line muted">
+          {p.days?.length > 1 && <>{change > 0 ? `Up ${change}` : change < 0 ? `Down ${-change}` : 'No change'} in {p.days.length - 1} days · </>}
+          {p.streak > 0 ? <span class="good-ink">every host fully patched {p.streak} day{p.streak === 1 ? '' : 's'} running</span> : `${p.fully_patched} of ${p.hosts} hosts fully patched`}
         </p>
+        <Trend days={p.days} now={p.score} />
       </div>
       <div class="wins">
         <h3>Biggest Wins</h3>
@@ -102,7 +103,6 @@ export function HostPosture({ posture: p }) {
       <div class="section-row"><h2>Security Checks</h2>{bad.length > 0 && <button class="btn small quiet" onClick={() => setAll(!all)}>{all ? 'Show Only Problems' : `Show All ${list.length}`}</button>}</div>
       <div class="panel host-posture">
         <div class="host-score">
-          <ScoreRing score={p.score} grade={p.grade} size={96} />
           <div>
             <strong>{passed} of {list.length} checks passed</strong>
             <p class="muted">{p.gain > 0 ? <>The waiting updates add <strong class="good-ink">+{p.gain}</strong>, to {p.after}.</> : bad.length ? 'Open a check to see how to fix it.' : 'Nothing to fix.'}</p>

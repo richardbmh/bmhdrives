@@ -204,7 +204,7 @@ export function LineChart({ series: input, height = 200, fmtVal = (v) => short(v
         <svg width={width} height={height} onPointerMove={onMove} onPointerLeave={() => setHx(null)} role="img" aria-label={series.map((s) => (s.points.length ? `${s.name}, latest ${fmtVal(s.points[s.points.length - 1][1])}` : s.name)).join('; ')}>
           <defs>{series.map((s, i) => (
             <linearGradient key={i} id={`${uid}g${i}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color={s.color} stop-opacity=".22" /><stop offset="1" stop-color={s.color} stop-opacity="0" />
+              <stop offset="0" stop-color={s.color} stop-opacity=".08" /><stop offset="1" stop-color={s.color} stop-opacity=".08" />
             </linearGradient>))}
           </defs>
           <g class="grid">{ticks.filter((t) => t >= t0 && t <= t1).map((t) => <line key={t} x1={pad.l} x2={width - pad.r} y1={sy(t)} y2={sy(t)} />)}</g>
