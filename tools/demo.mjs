@@ -34,6 +34,8 @@ const DEMO_VULNS = {
 const osvFake = (await import('node:http')).createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; });
   req.on('end', () => {
+    // GitHub's latest release: this version, or DEMO_LATEST to show the new-version notice.
+    if (req.url === '/releases/latest') return res.end(JSON.stringify({ tag_name: `v${process.env.DEMO_LATEST || JSON.parse(fs.readFileSync(path.join(root, 'bmhdrives/server/package.json'), 'utf8')).version}`, published_at: new Date(now - 2 * DAY).toISOString(), draft: false, prerelease: false }));
     if (req.url === '/kev.json') return res.end(JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2026-22101' }] }));
     if (req.url === '/v1/querybatch') {
       const q = JSON.parse(body).queries;
@@ -50,7 +52,7 @@ const OSV = `http://127.0.0.1:${osvFake.address().port}`;
 
 const server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
   cwd: path.join(root, 'bmhdrives/server'),
-  env: { ...process.env, HTTP_PORT: String(HTTP), HTTPS_PORT: String(HTTPS), DATA_DIR: data, LOCAL_DRIVES: 'off', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', TLS_NAMES: 'bmhdrives.home.lan', OSV_URL: OSV, KEV_URL: `${OSV}/kev.json` },
+  env: { ...process.env, HTTP_PORT: String(HTTP), HTTPS_PORT: String(HTTPS), DATA_DIR: data, LOCAL_DRIVES: 'off', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', TLS_NAMES: 'bmhdrives.home.lan', OSV_URL: OSV, KEV_URL: `${OSV}/kev.json`, RELEASES_URL: `${OSV}/releases/latest` },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 // The server's log goes on to ours; the setup code in it is read to create the admin, as a person would.
@@ -371,6 +373,7 @@ const db2 = new DatabaseSync(path.join(data, 'bmhdrives.db'));
 db2.exec('PRAGMA busy_timeout = 5000');
 db2.prepare('UPDATE channels SET last_sent = ?, last_error = NULL').run(now - 3 * HOUR);
 db2.close();
+await call('/api/release/check', { method: 'POST' });
 // The admin's email, and the API key Home Assistant reads with.
 await call('/api/me', { method: 'PUT', body: { email: 'alex@example.com' } });
 const haKey = await call('/api/keys', { method: 'POST', body: { name: 'Home Assistant', scope: 'read', confirm_password: 'demo-password-1' } });

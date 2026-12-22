@@ -119,6 +119,8 @@ every(Number(process.env.SCHEDULE_TICK_MS) || 60000, () => scheduleTick().catch(
 every(60000, () => hosts.offlineCheck().catch((e) => log.warn(`offline check: ${e.message}`)), 120000);
 const { updatesTick } = await import('./updates.js');
 every(Number(process.env.UPDATES_TICK_MS) || 60000, () => updatesTick().catch((e) => log.warn(`updates: ${e.message}`)), 30000);
+const { checkRelease } = await import('./release.js');
+every(12 * 3600000, () => checkRelease().catch((e) => log.warn(`release check: ${e.message}`)), 2 * 60000);
 every(6 * 3600000, () => warrantyCheck().catch((e) => log.warn(`warranty check: ${e.message}`)), 5 * 60000);
 const { dailyBackup } = await import('./backup.js');
 const { emit } = await import('./events.js');

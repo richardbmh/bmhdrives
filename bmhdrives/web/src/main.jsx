@@ -237,7 +237,7 @@ function App() {
 
   return (
     <AppCtx.Provider value={ctx}>
-      <Shell user={user} setUser={setUser} route={route} onSignOut={signOut} attention={attention} updatesAttention={updatesAttention}>{meta ? page : null}</Shell>
+      <Shell user={user} setUser={setUser} route={route} onSignOut={signOut} attention={attention} updatesAttention={updatesAttention}>{meta ? <><ReleaseNotice r={meta.release} />{page}</> : null}</Shell>
       <TestNotices />
       <Toasts />
       <Asks />
@@ -261,3 +261,21 @@ function labelCells() {
 new MutationObserver(() => { if (!labelFrame) labelFrame = requestAnimationFrame(labelCells); })
   .observe(document.getElementById('app'), { childList: true, subtree: true, characterData: true });
 export { toast };
+
+// For administrators, once a newer BmhDrives is out: one line at the top of every page until they
+// dismiss it for that version. The address is always this project's own releases page.
+const SEEN_KEY = 'bmhdrives.release-seen';
+function ReleaseNotice({ r }) {
+  const [seen, setSeen] = useState(() => { try { return localStorage.getItem(SEEN_KEY); } catch { return null; } });
+  if (!r?.available || seen === r.latest) return null;
+  const dismiss = () => { try { localStorage.setItem(SEEN_KEY, r.latest); } catch { /* private mode */ } setSeen(r.latest); };
+  return (
+    <div class="release-notice" role="status">
+      <Icon name="download" size={18} />
+      <span><strong>BmhDrives {r.latest} is available.</strong> This server runs {r.current}.</span>
+      <a class="btn small" href={r.url} target="_blank" rel="noopener noreferrer">What’s New</a>
+      <a class="btn small quiet" href="#/about">Details</a>
+      <button class="btn small quiet icon-only" onClick={dismiss} aria-label="Dismiss"><Icon name="close" size={16} /></button>
+    </div>
+  );
+}

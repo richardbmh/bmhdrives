@@ -18,6 +18,7 @@ import { enroll, enrollToken, newEnrollToken, setEnrollEnabled, joinRequests, de
 import { saveSchedule, setEnabled, publicSchedule, runSchedule, targetDrives } from './schedules.js';
 import { publicChannel, cleanChannel, sendTest, KINDS as CHANNEL_KINDS } from './notify.js';
 import { EVENT_KINDS, bus } from './events.js';
+import { releaseState, checkRelease } from './release.js';
 import { integrationState } from './integration.js';
 import { newId } from './db.js';
 import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir } from './backup.js';
@@ -26,7 +27,7 @@ import * as updates from './updates.js';
 import fs from 'node:fs';
 
 // The web app's themes (web/src/themes.js). 'light' and 'dark' are from before there were themes.
-const USER_THEMES = ['petrol', 'plum', 'moss', 'harbor', 'ember', 'graphite', 'daylight', 'blossom', 'system', 'light', 'dark'];
+const USER_THEMES = ['petrol', 'plum', 'moss', 'harbor', 'ember', 'graphite', 'forest', 'midnight', 'daylight', 'blossom', 'linen', 'system', 'light', 'dark'];
 export const router = new Router();
 const auth = async (req) => { await authenticate(req); };
 const role = requireRole;
@@ -276,7 +277,11 @@ router.delete('/api/users/:id', role('admin'), async (req) => {
 });
 
 // ---- overview -----------------------------------------------------------------------------------
-router.get('/api/meta', auth, async () => ({ prefs: await prefs(), version: config.version, addon: config.isAddon, event_kinds: EVENT_KINDS, channel_kinds: CHANNEL_KINDS }));
+router.get('/api/meta', auth, async (req) => ({ prefs: await prefs(), version: config.version, addon: config.isAddon, event_kinds: EVENT_KINDS, channel_kinds: CHANNEL_KINDS,
+  // Administrators also learn whether a newer BmhDrives is out (the notice after signing in).
+  release: req.user?.role === 'admin' && !req.user.isKey ? await releaseState() : undefined }));
+router.get('/api/release', role('admin'), async () => releaseState());
+router.post('/api/release/check', role('admin'), async () => checkRelease({ manual: true }));
 
 // Viewers don't see which hosts are vulnerable or behind on updates, so their notification lists leave
 // those kinds out (the Updates pages are for operators and administrators).
@@ -313,7 +318,9 @@ router.get('/api/drives', auth, async (req) => ({ drives: await listDrives({ inc
 router.get('/api/drives/:id', auth, async (req) => {
   const d = await mustDrive(req.params.id);
   const host = await db.get('SELECT * FROM hosts WHERE id = ?', [d.host_id]);
-  return { drive: d, host: publicHost(host), detail: await driveDetail(d.id) };
+  // A self-test asked for but not yet seen running on the drive: the page shows it as starting.
+  const pending = d.test_running ? null : await db.get("SELECT kind, requested_at FROM tests WHERE drive_id = ? AND status IN ('queued','running') ORDER BY requested_at DESC LIMIT 1", [d.id]);
+  return { drive: { ...d, test_pending: pending || null }, host: publicHost(host), detail: await driveDetail(d.id) };
 });
 
 router.get('/api/drives/:id/history', auth, async (req) => {
@@ -864,7 +871,7 @@ router.get('/api/settings', role('admin'), async () => {
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
   intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), webHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
-  osvLookups: (v) => Boolean(v), kevLookups: (v) => Boolean(v), updatesCheckHours: [1, 168], updatesStaleDays: [1, 30], securityWarnDays: [0, 90],
+  osvLookups: (v) => Boolean(v), kevLookups: (v) => Boolean(v), updatesCheckHours: [1, 168], updatesStaleDays: [1, 30], securityWarnDays: [0, 90], releaseCheck: (v) => Boolean(v),
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

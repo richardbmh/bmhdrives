@@ -1,5 +1,5 @@
 name: BmhDrives
-version: "1.0.0"
+version: "1.0.1"
 slug: bmhdrives
 description: Drive health for every machine. SMART readings, self-tests and schedules, warranty, alerts, and Home Assistant sensors.
 url: https://github.com/richardbmh/bmhdrives

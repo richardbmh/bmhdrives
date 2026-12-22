@@ -273,3 +273,26 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
 .two-factor-scan .qr { border-radius: 8px; }
 @media (max-width: 560px) { .two-factor-scan { grid-template-columns: 1fr; justify-items: center; } }
 .code-input { font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+
+/* Scrollbars in the theme's colours: a slim rounded thumb on no track, without arrow buttons. Browsers
+   that style scrollbars only through the standard properties (Firefox) get the same colours. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; } }
+
+/* A long model name is cut with an ellipsis (the full name is its tooltip), so the Drives table fits
+   its panel instead of scrolling sideways. */
+@media (min-width: 641px) {
+  .drive-cell > span:last-child { min-width: 0; max-width: 240px; }
+  .drive-cell .main, .drive-cell .sub { display: block; white-space: nowrap; }
+}
+
+/* A newer BmhDrives is out: one line at the top of the page, and its row under Settings → About. */
+.release-notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px 10px 16px; margin-bottom: var(--gap); }
+.release-notice > .icon { color: var(--accent); flex: none; }
+.release-notice > span { flex: 1; min-width: 200px; color: var(--muted); } .release-notice strong { color: var(--text); font-weight: 600; }
+.release-row { display: flex; justify-content: space-between; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
+.release-row > div:first-child { display: grid; gap: 6px; } .release-row > div:first-child span { color: var(--muted); }

@@ -1,7 +1,7 @@
 // Screenshots of a running BmhDrives (start one with tools/demo.mjs), with headless Chrome over the
 // DevTools protocol. Set CHROME to the browser's path when it isn't in the usual macOS place.
 // Each route may end in |Button Text (click it first; more steps with more |, and |=text to type) and @width; THEME=plum (any theme id; it is saved to the demo account), MAXH=pixels,
-// NOTICES=1 to show the self-test results of the last day (otherwise only ones that finish later),
+// MOTION=1 to keep animations on (as people see them), NOTICES=1 to show the self-test results of the last day (otherwise only ones that finish later),
 // HOST_MAP=name to open the app under a made-up host name that points at this computer.
 // node tools/screenshots.mjs <base> <session token> <outdir> <route>...
 import { spawn } from 'node:child_process';
@@ -24,7 +24,7 @@ ws.addEventListener('message', (e) => {
 const send = (method, params = {}) => new Promise((r) => { const id = ++seq; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
 await send('Runtime.enable'); await send('Page.enable');
 // Reduced motion, so a sliding indicator or a fade is never caught halfway.
-await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+if (!process.env.MOTION) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: base + '/' }); await sleep(800);
 // The account's theme wins once signed in, so set it there too.

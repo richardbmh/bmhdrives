@@ -21,12 +21,13 @@ if (!fs.existsSync(path.join(root, 'bmhdrives/web/dist/index.html'))) {
   process.exit(1);
 }
 
-// 1. Start the demo and wait for its session token.
-const demo = spawn(process.execPath, [path.join(root, 'tools/demo.mjs')], { stdio: ['ignore', 'pipe', 'inherit'] });
-const stop = () => { if (demo.exitCode === null) demo.kill('SIGTERM'); };
+// 1. Start the demo and wait for its session token. extraEnv: DEMO_LATEST for the new-version notice.
+let demo = null;
+const stop = () => { if (demo && demo.exitCode === null) demo.kill('SIGTERM'); };
 process.on('exit', stop);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(1));
-const token = await new Promise((resolve, reject) => {
+const startDemo = (extraEnv = {}) => new Promise((resolve, reject) => {
+  demo = spawn(process.execPath, [path.join(root, 'tools/demo.mjs')], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ...extraEnv } });
   let out = '';
   const t = setTimeout(() => reject(new Error('The demo didn’t start within 90 seconds')), 90000);
   demo.stdout.on('data', (b) => {
@@ -36,6 +37,8 @@ const token = await new Promise((resolve, reject) => {
   });
   demo.on('exit', (code) => reject(new Error(`The demo stopped (exit ${code})`)));
 });
+const stopDemo = () => new Promise((r) => { if (!demo || demo.exitCode !== null) return r(); demo.removeAllListeners('exit'); demo.on('exit', r); demo.kill('SIGTERM'); });
+let token = await startDemo();
 
 // 2. Find the demo's drives and hosts by name, since their ids change on every run.
 const get = async (p) => (await fetch(`http://127.0.0.1:${PORT}${p}`, { headers: { Authorization: `Bearer ${token}` } })).json();
@@ -81,6 +84,8 @@ const shots = [
   ['updates-drawer', '/updates|pve-01', 'petrol', 1000],
   ['phone', '/@390', 'petrol', 1700],
   ['updates-phone', '/updates@390', 'petrol', 1700],
+  // Taken from a second demo that hears of a newer release.
+  ['new-version', '/', 'petrol', 260, {}, { DEMO_LATEST: '1.1.0' }],
 ];
 
 // tools/screenshots.mjs names each file after its route, the same way as here.
@@ -89,8 +94,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-shots-'));
 let failed = 0;
 // ONLY=host,settings retakes just those.
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
-for (const [file, route, theme, maxh, extra] of shots) {
+let demoEnv = '{}';
+for (const [file, route, theme, maxh, extra, env = {}] of shots) {
   if (only && !only.includes(file)) continue;
+  if (JSON.stringify(env) !== demoEnv) { await stopDemo(); token = await startDemo(env); demoEnv = JSON.stringify(env); }
   const r = spawnSync(process.execPath, [path.join(root, 'tools/screenshots.mjs'), base, token, tmp, route], {
     env: { ...process.env, HOST_MAP: HOST, THEME: process.env.THEME_ALL || theme, ...(maxh ? { MAXH: String(maxh) } : {}), ...extra },
     stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',

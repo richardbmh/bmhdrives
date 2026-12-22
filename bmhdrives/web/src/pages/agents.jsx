@@ -249,7 +249,7 @@ export function UpdateCell({ h, s, latest, last, onChange, admin, quiet: hush })
   return <BusyButton class="btn small" onClick={(e) => { e.stopPropagation(); return sendUpdate(h, onChange); }}><Icon name="download" size={15} />{s.outdated ? `Update To ${latest}` : 'Switch To HTTPS'}</BusyButton>;
 }
 
-// Settings → HTTPS: how agents and browsers connect.
+// Settings → Connections → HTTPS: how agents and browsers connect.
 export function HttpsSection() {
   const t = useLoad(() => api('api/enroll'), []);
   const hq = useLoad(() => api('api/hosts'), []);

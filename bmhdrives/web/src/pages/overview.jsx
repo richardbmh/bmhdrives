@@ -11,7 +11,7 @@ import { reducedMotion } from '../theme.js';
 export function DriveCell({ d, brief }) {
   const tone = d.missing ? 'missing' : d.grade || '';
   return (
-    <span class="drive-cell" title={d.device || undefined}>
+    <span class="drive-cell" title={[d.label || d.model, d.label ? d.model : null, d.device].filter(Boolean).join(' · ') || undefined}>
       <span class={`drive-ico ${tone}`}><Icon name={driveIcon(d.type)} size={18} /></span>
       <span><span class="main">{d.label || d.model || 'Unknown Drive'}</span><span class="sub">{(brief && d.label ? [d.model] : [d.label ? d.model : null, d.device]).filter(Boolean).join(' · ')}</span></span>
     </span>

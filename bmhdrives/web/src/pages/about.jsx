@@ -2,7 +2,8 @@
 // server's own settings), and where to support the project.
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Section, Pill } from '../ui.jsx';
+import { useState } from 'preact/hooks';
+import { useApp, useLoad, Section, Pill, SwitchRow, BusyButton, toast, ago, dateStr } from '../ui.jsx';
 
 // The Buy Me a Coffee page. Empty hides the link.
 export const SUPPORT_URL = 'https://buymeacoffee.com/richardbmh';
@@ -81,9 +82,42 @@ export function About() {
       </Section>
 
       <Section title="BmhDrives" desc={`Version ${meta?.version || __VERSION__}`}>
+        {can('admin') && <Release />}
         <p class="muted" style={{ margin: 0 }}>Attribute meanings and failure rates build on Scrutiny and Backblaze’s public drive data. System logos are from Simple Icons.</p>
         {SUPPORT_URL && <a class="btn primary" style={{ justifySelf: 'start' }} href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={16} />Buy Me A Coffee</a>}
       </Section>
+    </>
+  );
+}
+
+// Is a newer BmhDrives out? The server asks GitHub twice a day; Check For Updates asks now.
+function Release() {
+  const { meta, reloadMeta } = useApp();
+  const [r, setR] = useState(meta?.release || null);
+  const check = async () => {
+    try {
+      const out = await api('api/release/check', { method: 'POST' });
+      setR(out); reloadMeta();
+      toast(out.error ? out.error : out.available ? `BmhDrives ${out.latest} is available` : 'You have the latest version', out.error ? 'negative' : 'positive');
+    } catch (e) { toast(e.message, 'negative'); }
+  };
+  const turn = async (on) => {
+    try { await api('api/settings/prefs', { method: 'PUT', body: { releaseCheck: on } }); setR({ ...r, enabled: on, available: on && r?.available }); reloadMeta(); } catch (e) { toast(e.message, 'negative'); }
+  };
+  if (!r) return null;
+  const line = r.available ? `BmhDrives ${r.latest} is available${r.published_at ? `, released ${dateStr(r.published_at)}` : ''}.`
+    : r.latest ? 'This is the latest version.' : r.error || 'Not checked yet.';
+  return (
+    <>
+      <div class={`release-row${r.available ? ' new' : ''}`}>
+        <div><strong>{r.available ? <Pill tone="info" icon="download">Update Available</Pill> : r.latest ? <Pill tone="positive" icon="check">Up To Date</Pill> : <Pill>Not Checked</Pill>}</strong>
+          <span>{line}{r.checked_at ? ` Checked ${ago(r.checked_at)}.` : ''}</span></div>
+        <div class="toolbar">
+          {r.available && <a class="btn small" href={r.url} target="_blank" rel="noopener noreferrer">What’s New</a>}
+          <BusyButton class="btn small" onClick={check}><Icon name="refresh" size={15} />Check For Updates</BusyButton>
+        </div>
+      </div>
+      <SwitchRow title="Check For New Versions" desc="Asks GitHub twice a day, and tells administrators when one is out. Nothing installs by itself." checked={r.enabled} onChange={turn} />
     </>
   );
 }

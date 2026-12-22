@@ -28,6 +28,7 @@ export const EVENT_KINDS = {
   update_run: { label: 'Updates finish or fail on a host', default: true },
   updates_available: { label: 'New updates are available on a host', default: true },
   reboot_needed: { label: 'A host needs a restart to finish updates', default: false },
+  app_update: { label: 'A new version of BmhDrives is out', default: true },
   test: { label: 'Test message', default: true, hidden: true },
 };
 
