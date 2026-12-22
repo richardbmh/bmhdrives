@@ -30,12 +30,14 @@ test('install.ps1 starts the agent again if it stops: Task Scheduler does not re
   assert.match(text, /-MultipleInstances IgnoreNew/);
 });
 
-test('installers ask on the machine before allowing remote updates, and no is the default', () => {
+test('installers ask on the machine before allowing remote updates, and yes is the default', () => {
   for (const f of ['install.sh', 'install-macos.sh']) {
     const s = fs.readFileSync(new URL(`../bmhdrives/agent/${f}`, import.meta.url), 'utf8');
     assert.match(s, /\[ -z "\$UPDATES" \][^\n]*\( : <\/dev\/tty \) 2>\/dev\/null/, `${f} asks only when nothing is set and a terminal is there`);
-    assert.match(s, /case "\$answer" in \[yY\]\*\) UPDATES=allow ;; \*\) UPDATES=off ;; esac/, `${f}: anything but yes is no`);
+    assert.match(s, /\[Y\/n\]/, `${f}: the question shows yes as the default`);
+    assert.match(s, /case "\$answer" in \[nN\]\*\) UPDATES=off ;; \*\) UPDATES=allow ;; esac/, `${f}: anything but no is yes`);
+    assert.match(s, /\[ -n "\$UPDATES" \] \|\| UPDATES=allow/, `${f}: with no terminal, updates are allowed`);
   }
   const ps = fs.readFileSync(new URL('../bmhdrives/agent/install.ps1', import.meta.url), 'utf8');
-  assert.match(ps, /if \(-not \$Updates\) \{[\s\S]*?Read-Host[\s\S]*?\$Updates = if \(\$answer -match '\^\[yY\]'\) \{ 'allow' \} else \{ 'off' \}/);
+  assert.match(ps, /if \(-not \$Updates\) \{[\s\S]*?Read-Host[\s\S]*?\$Updates = if \(\$answer -match '\^\[nN\]'\) \{ 'off' \} else \{ 'allow' \}/);
 });

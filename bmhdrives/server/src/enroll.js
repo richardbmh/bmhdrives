@@ -2,7 +2,7 @@
 // agent trades it (with its machine's id) for its own agent key. The same machine always gets
 // the same host back, so running the command again or recreating a container doesn't duplicate it.
 import crypto from 'node:crypto';
-import { db, newId, sha256, settings } from './db.js';
+import { db, newId, sha256, settings, NEW_HOST_POLICY } from './db.js';
 import { HttpError } from './http.js';
 import { emit } from './events.js';
 import { overLimit } from './auth.js';
@@ -96,8 +96,8 @@ export async function enroll(body, ip = null) {
   if (r.status === 'approved' && mine) {
     const id = newId('h_');
     const key = newKey();
-    await db.run('INSERT INTO hosts(id, name, local, key_hash, key_prefix, machine_id, platform, created_at) VALUES(?,?,0,?,?,?,?,?)',
-      [id, facts.name, sha256(key), key.slice(0, 10), machine, facts.platform, now]);
+    await db.run('INSERT INTO hosts(id, name, local, key_hash, key_prefix, machine_id, platform, created_at, update_policy) VALUES(?,?,0,?,?,?,?,?,?)',
+      [id, facts.name, sha256(key), key.slice(0, 10), machine, facts.platform, now, NEW_HOST_POLICY]);
     await db.run('DELETE FROM join_requests WHERE id = ?', [r.id]);
     h = await db.get('SELECT * FROM hosts WHERE id = ?', [id]);
     await emit('host_new', { level: 'info', host: h, title: `New host: ${h.name}`, message: `Joined BmhDrives, approved by ${r.decided_by || 'an admin'}.` });

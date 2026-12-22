@@ -2,7 +2,7 @@
 // Work for a host (start or stop a self-test, report now) waits in `commands`: the server runs its
 // own at once; an agent picks them up through a long poll, so no port needs opening on the agent.
 import crypto from 'node:crypto';
-import { db, newId, sha256, parseJson, prefs } from './db.js';
+import { db, newId, sha256, parseJson, prefs, NEW_HOST_POLICY } from './db.js';
 import { config } from './config.js';
 import { HttpError } from './http.js';
 import { ingestReport } from './drives.js';
@@ -117,7 +117,7 @@ export async function listHosts() {
 export async function createHost(name) {
   const key = 'bda_' + crypto.randomBytes(30).toString('base64url');
   const h = { id: newId('h_'), name: String(name || 'New host').trim().slice(0, 80) || 'New host', key_hash: sha256(key), key_prefix: key.slice(0, 10), created_at: Date.now() };
-  await db.run('INSERT INTO hosts(id, name, local, key_hash, key_prefix, created_at) VALUES(?,?,0,?,?,?)', [h.id, h.name, h.key_hash, h.key_prefix, h.created_at]);
+  await db.run('INSERT INTO hosts(id, name, local, key_hash, key_prefix, created_at, update_policy) VALUES(?,?,0,?,?,?,?)', [h.id, h.name, h.key_hash, h.key_prefix, h.created_at, NEW_HOST_POLICY]);
   return { host: publicHost(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])), key };
 }
 
@@ -378,7 +378,7 @@ export async function localHost() {
   if (!h) {
     const sys = collector.system();
     const id = newId('h_');
-    await db.run('INSERT INTO hosts(id, name, local, created_at) VALUES(?,?,1,?)', [id, config.isAddon ? 'Home Assistant' : sys.hostname || 'This Server', Date.now()]);
+    await db.run('INSERT INTO hosts(id, name, local, created_at, update_policy) VALUES(?,?,1,?,?)', [id, config.isAddon ? 'Home Assistant' : sys.hostname || 'This Server', Date.now(), NEW_HOST_POLICY]);
     h = await db.get('SELECT * FROM hosts WHERE id = ?', [id]);
   }
   return h;

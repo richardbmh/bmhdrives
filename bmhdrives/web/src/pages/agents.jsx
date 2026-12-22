@@ -324,7 +324,7 @@ export function AddAgent() {
   const [url, setUrlState] = useState(() => localStorage.getItem('bmhdrives.agentUrl') || serverGuess(meta));
   const setUrl = (v) => { setUrlState(v); localStorage.setItem('bmhdrives.agentUrl', v); };
   const [encrypt, setEncrypt] = useState(true);
-  const [updates, setUpdates] = useState('ask');
+  const [updates, setUpdates] = useState('allow');
   // Machines that appear (or come back) while this page is open.
   const since = useRef(Date.now());
   const hosts = useLoad(() => api('api/hosts'), [], { every: 4000, live: ['drives'] });
@@ -373,8 +373,8 @@ export function AddAgent() {
             {!conn.secure && t.tls?.only && <div class="notice warning">This server accepts agents over HTTPS only. Turn on Encrypt With HTTPS.</div>}
             {UPDATABLE_SYSTEMS.has(system) && (
               <div class="field"><span class="label">Remote Updates</span>
-                <Seg value={updates} onChange={setUpdates} label="Remote Updates" options={[{ value: 'ask', label: 'Ask On The Host' }, { value: 'allow', label: 'Allow' }, { value: 'off', label: 'Don’t Allow' }]} />
-                <p class="help">{updates === 'ask' ? 'The command asks on the host whether BmhDrives may install its updates.' : updates === 'allow' ? `BmhDrives may install this host’s updates${conn.secure ? '' : ' (over HTTPS only)'}.` : 'It reports its updates but never installs them.'}</p>
+                <Seg value={updates} onChange={setUpdates} label="Remote Updates" options={[{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask On The Host' }, { value: 'off', label: 'Don’t Allow' }]} />
+                <p class="help">{updates === 'ask' ? 'The command asks on the host whether BmhDrives may install its updates (yes is the default).' : updates === 'allow' ? `BmhDrives may install this host’s updates${conn.secure ? '' : ' (over HTTPS only)'}.` : 'It reports its updates but never installs them.'}</p>
               </div>
             )}
             <InstallSteps system={system} conn={conn} token={t.token} updates={updates} />

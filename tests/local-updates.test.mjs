@@ -71,7 +71,7 @@ test('this server on Updates: Home Assistant’s own updates are listed, need bo
   assert.equal((await call(`/api/hosts/${me.id}/updates/check`, { method: 'POST', token: admin })).status, 200);
   const s = await until(async () => { const h = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.local); return h.checked_at && h.pending === 2 ? h : null; });
   assert.equal(s.manager, 'homeassistant');
-  assert.equal(s.can_update, false, 'Install From BmhDrives is off at first');
+  assert.equal(s.can_update, true, 'a new host starts with Install From BmhDrives on');
   const d = (await call(`/api/hosts/${me.id}/updates`, { token: admin })).data;
   assert.deepEqual(d.pending.map((p) => [p.name, p.from, p.to]), [['AdGuard Home', '5.4.0', '5.5.1'], ['Home Assistant Core', '2026.12.1', '2026.12.3']]);
   assert.equal(d.os.name, 'Home Assistant OS 16.3');

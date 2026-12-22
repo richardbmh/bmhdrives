@@ -193,6 +193,9 @@ test('an update check: pending and security updates, the installed list when it 
 
 test('an update needs both sides to allow it, the HTTPS agent, the host’s name typed, and admin', async () => {
   const run = (body, token = admin) => call(`/api/hosts/${box.id}/os-update`, { method: 'POST', token, body: { password: PW, ...body } });
+  // A new host starts with Install From BmhDrives on; turned off, installs are refused.
+  assert.equal((await call(`/api/hosts/${box.id}/updates`, { token: admin })).data.policy.allow, true);
+  assert.equal((await call(`/api/hosts/${box.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: false } })).status, 200);
   let r = await run({ mode: 'security', confirm: 'web-ct' });
   assert.equal(r.status, 409); assert.match(r.data.error, /off for this host/);
   const pol = await call(`/api/hosts/${box.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
@@ -284,6 +287,7 @@ test('installing updates asks for the password, refuses API keys, and keeps view
   const h = await newHost('guarded-vm');
   await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
   const put = (body, token = admin) => call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token, body });
+  assert.equal((await put({ allow: false })).status, 200, 'on for a new host; turning it off needs no password');
   assert.match((await put({ allow: true })).data.error, /Enter your password/);
   assert.match((await put({ allow: true, password: 'not-it' })).data.error, /incorrect/);
   assert.equal((await put({ allow: true, password: PW })).status, 200);
@@ -335,7 +339,8 @@ test('scheduled updates: they need updates allowed, start on time, and say when 
   const at = new Date(Date.now() + 60000);
   const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   const auto = { enabled: true, mode: 'all', reboot: 'never', frequency: 'daily', time };
-  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, auto } })).status, 400, 'allowed first');
+  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: false } })).status, 200);
+  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: false, auto } })).status, 400, 'allowed first');
   const p = await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true, auto } });
   assert.equal(p.status, 200, JSON.stringify(p.data));
   assert.equal((await call(`/api/hosts/${held.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true, auto: { ...auto, mode: 'security' } } })).status, 200);

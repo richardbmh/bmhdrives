@@ -36,7 +36,7 @@ privileged:
 options:
   ingress_sso: true
   local_drives: true
-  allow_updates: false
+  allow_updates: true
   extra_devices: []
   log_level: info
 schema:
