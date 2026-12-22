@@ -1,5 +1,5 @@
 name: BmhDrives Agent
-version: "1.0.3"
+version: "1.0.4"
 slug: bmhdrives_agent
 description: Reports this Home Assistant machine's drives to a BmhDrives server running somewhere else.
 url: https://github.com/richardbmh/bmhdrives

@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import { Chassis } from '../bays.jsx';
 import { JoinRequests } from '../joins.jsx';
-import { HostLogo } from '../brands.jsx';
+import { HostLogo, HostIcon } from '../brands.jsx';
 import { useApp, useLoad, Empty, GRADE, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { reducedMotion } from '../theme.js';
 
@@ -83,7 +83,7 @@ function SortHead({ by, sort, onSort, class: cls = '' }) {
   );
 }
 
-export function DriveTable({ drives, showHost = true, groups = null, why = null, quiet = null }) {
+export function DriveTable({ drives, showHost = true, groups = null, why = null, quiet = null, hosts = null }) {
   const { unit } = useApp();
   const go = (d) => { location.hash = `#/d/${d.id}`; };
   const [sort, setSort] = useState(readSort);
@@ -137,7 +137,7 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
   const Row = (d) => (
     <tr class={`link ${flash?.has(d.id) ? 'changed' : ''}`} key={d.id} data-id={d.id} tabIndex={0} onClick={() => go(d)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(d); } }}>
       <td><DriveCell d={d} brief={showHost} /></td>
-      {showHost && <td class="muted">{d.host_name}</td>}
+      {showHost && <td class="muted"><span class="host-name">{hosts?.get(d.host_id) && <HostIcon h={hosts.get(d.host_id)} size={14} />}{d.host_name}</span></td>}
       <td>{KIND_NAME[d.type] || '—'}</td>
       <td><Pill tone={STATUS(d, quiet)[0]}>{STATUS(d, quiet)[1]}</Pill></td>
       <td class={why?.(d) ? 'wrap' : ''}>{GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class="sub">{why(d)}</span>}</td>
@@ -265,7 +265,7 @@ export function Overview() {
           <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a> : null}>
             {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'Add a host, or give this server access to its own drives.'}
           </Empty>
-        ) : list.length ? <DriveTable drives={ordered} why={why} quiet={new Set(o.hosts.filter((h) => h.offline).map((h) => h.id))} groups={[['attention', 'Needs Attention', (d) => attention.includes(d)], ['healthy', 'Healthy', (d) => d.grade === 'healthy'], ['waiting', 'Waiting For A Reading', () => true]]} /> : <Empty icon="search" title="No Matches">{s ? 'No drives match this search.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
+        ) : list.length ? <DriveTable drives={ordered} hosts={new Map(o.hosts.map((h) => [h.id, h]))} why={why} quiet={new Set(o.hosts.filter((h) => h.offline).map((h) => h.id))} groups={[['attention', 'Needs Attention', (d) => attention.includes(d)], ['healthy', 'Healthy', (d) => d.grade === 'healthy'], ['waiting', 'Waiting For A Reading', () => true]]} /> : <Empty icon="search" title="No Matches">{s ? 'No drives match this search.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
       </div>
 
       <div class={o.recent.length > 0 && o.hosts.some((h) => h.layout) ? 'duo' : ''}>
@@ -278,7 +278,7 @@ export function Overview() {
               const bad = mine.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon').length;
               return (
                 <a class="enclosure-card" key={h.id} href={`#/h/${h.id}`}>
-                  <div class="enc-top"><strong>{h.name}</strong>{bad ? <span class="pill warning">{bad} Need Attention</span> : <span class="pill positive">Healthy</span>}</div>
+                  <div class="enc-top"><strong class="host-name"><HostIcon h={h} size={16} />{h.name}</strong>{bad ? <span class="pill warning">{bad} Need Attention</span> : <span class="pill positive">Healthy</span>}</div>
                   <Chassis layout={h.layout} drives={mine} size="card" title={h.layout.model || null} />
                 </a>
               );

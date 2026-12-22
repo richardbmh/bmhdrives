@@ -12,8 +12,11 @@
 .side-nav a[aria-current='page'], .side-nav a[aria-current='page'] .icon { color: var(--text); }
 .side-nav a[aria-current='page'] { font-weight: 500; }
 .side-nav a .n { background: none; padding: 0; min-width: 0; color: inherit; font-weight: 400; font-size: 14px; }
-.side-foot { box-shadow: none; padding: 0; }
-.side .profile-btn { padding: 8px 12px; }
+.side-foot { box-shadow: none; padding: 0; margin-top: -26px; } /* sits 2px under Settings, like the links above */
+/* The account row lines up with the links: same height, the avatar centred where their icons are. */
+.side .profile-btn { height: 36px; padding: 0 9px; gap: 12px; font-weight: 400; }
+.side .profile-btn .who-name { font-weight: 400; color: var(--muted); }
+.side .profile-btn:hover .who-name { color: var(--text); }
 .side .who-name { font-weight: 400; color: var(--muted); }
 .avatar { background: var(--raised); color: var(--text); }
 main.page { padding: 28px clamp(20px, 4vw, 56px) 64px; }
@@ -296,3 +299,5 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
 .release-notice > span { flex: 1; min-width: 200px; color: var(--muted); } .release-notice strong { color: var(--text); font-weight: 600; }
 .release-row { display: flex; justify-content: space-between; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
 .release-row > div:first-child { display: grid; gap: 6px; } .release-row > div:first-child span { color: var(--muted); }
+.host-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.host-name .device { color: inherit; }

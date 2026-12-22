@@ -71,7 +71,7 @@ function TestButtons({ d, onAsk, onDone }) {
   if (d.missing) return null;
   return (
     <div class="actions">
-      <BusyButton class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</BusyButton>
+      <BusyButton min={2000} class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</BusyButton>
       {d.test_running || d.test_pending
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
         : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Run Short Self-Test</button>

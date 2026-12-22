@@ -133,7 +133,7 @@ before(async () => {
   osvPort = osv.address().port;
   server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
     cwd: path.join(root, 'bmhdrives/server'),
-    env: { ...process.env, BMHDRIVES_IMPORT_ONLY: '', HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'warn', ADMIN_PASSWORD: 'start-secret-pw', SUPERVISOR_TOKEN: '', UPDATES_TICK_MS: '500', OSV_URL: `http://127.0.0.1:${osvPort}`, KEV_URL: `http://127.0.0.1:${osvPort}/kev.json` },
+    env: { ...process.env, BMHDRIVES_IMPORT_ONLY: '', HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'warn', ADMIN_PASSWORD: 'start-secret-pw', SUPERVISOR_TOKEN: '', UPDATES_TICK_MS: '500', HOST_AGENT_INSTALL: 'off', OSV_URL: `http://127.0.0.1:${osvPort}`, KEV_URL: `http://127.0.0.1:${osvPort}/kev.json` },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (b) => { serverLog += b; }); server.stderr.on('data', (b) => { serverLog += b; });
@@ -474,6 +474,8 @@ test('before installing, the new versions are checked: what they fix, and that t
   assert.equal(p.scanned, true);
   assert.deepEqual([p.remaining.length, p.introduced.length], [0, 0], 'the new openssl has no known hole');
   assert.ok(osvAsked.some((q) => q.package.name === 'openssl' && q.version === '3.0.11-1~deb12u2'), 'osv.dev was asked about the new version');
+  assert.deepEqual(p.checked.map((x) => x.name), ['libssl3'], 'the run’s output lists the packages it installs');
+  assert.equal(p.fixed.length, 1); assert.equal(p.fixed[0].kev, true);
   assert.equal((await call(`/api/hosts/${h.id}/updates/precheck?mode=security`, { token: (await call('/api/auth/login', { method: 'POST', body: { username: 'vw', password: 'viewer-pass-1' } })).data.token })).status, 403, 'not for viewers');
 });
 
@@ -489,4 +491,34 @@ test('new updates on a host send a notification; Telegram chats need a real bot 
   assert.equal(ev2.length, 1, 'the same update isn’t announced twice');
   const tg = await call('/api/channels/telegram-chats', { method: 'POST', token: admin, body: { bot_token: 'not-a-token' } });
   assert.equal(tg.status, 400);
+});
+
+test('a host can be left off the Updates page, and brought back', async () => {
+  const h = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'posture-vm');
+  const set = (hidden, token = admin) => call(`/api/hosts/${h.id}/updates-hidden`, { method: 'PUT', token, body: { hidden } });
+  assert.equal((await set(true)).status, 200);
+  let all = (await call('/api/updates', { token: admin })).data;
+  assert.equal(all.hosts.some((x) => x.id === h.id), false, 'not in the list');
+  assert.deepEqual(all.hidden.map((x) => x.name), ['posture-vm']);
+  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.policy.hidden, true, 'its own Updates tab still works');
+  // Saving its update settings keeps it hidden.
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: false } });
+  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.policy.hidden, true);
+  assert.equal((await set(false)).status, 200);
+  all = (await call('/api/updates', { token: admin })).data;
+  assert.ok(all.hosts.some((x) => x.id === h.id)); assert.equal(all.hidden.length, 0);
+});
+
+test('this server’s machine: Set Up Updates asks for the password and, where it can’t run the installer, hands back the command once', async () => {
+  const st = (await call('/api/this-server/updates-setup', { token: admin })).data.setup;
+  assert.equal(st.can, false); assert.match(st.reason, /HOST_AGENT_INSTALL=off/);
+  assert.match((await call('/api/this-server/updates-setup', { method: 'POST', token: admin, body: {} })).data.error, /Enter your password/);
+  const r = (await call('/api/this-server/updates-setup', { method: 'POST', token: admin, body: { password: PW } })).data;
+  assert.equal(r.started, false);
+  assert.match(r.command, /install\.sh \| BMHDRIVES_URL=https:\/\/127\.0\.0\.1:\d+ BMHDRIVES_PIN=sha256\/\/\S+ BMHDRIVES_KEY=bda_\S+ BMHDRIVES_NAME=\S+ BMHDRIVES_DRIVES=off BMHDRIVES_UPDATES=allow sh$/);
+  assert.equal(JSON.stringify(r.setup).includes('bda_'), false, 'the key isn’t kept');
+  const n = (await call('/api/hosts', { token: admin })).data.hosts.length;
+  const again = (await call('/api/this-server/updates-setup', { method: 'POST', token: admin, body: { password: PW } })).data;
+  assert.notEqual(again.command, r.command, 'a new key');
+  assert.equal((await call('/api/hosts', { token: admin })).data.hosts.length, n, 'the same host, not a second one');
 });

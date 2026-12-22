@@ -9,6 +9,7 @@ table.rows td.mono, .mono { font-family: var(--mono); font-size: 13px; }
 .run-notice u { margin-left: auto; text-underline-offset: 3px; }
 .run-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .run-log { font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--ground); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0; max-height: min(55vh, 520px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.precheck-log { margin-bottom: 10px; max-height: 220px; }
 .form-stack { display: grid; gap: 14px; }
 .pkg-preview { margin: 0; padding: 10px 14px; list-style: none; background: var(--ground); border-radius: 12px; display: grid; gap: 3px; font-size: 13px; max-height: 190px; overflow: auto; }
 .pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; max-height: 260px; overflow: auto; }
@@ -72,3 +73,4 @@ table.rows.updates-table td.num .faint { white-space: normal; }
 .allow-host { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--radius-inner); background: var(--raised); border: 1px solid var(--border); }
 .allow-host > strong { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .allow-host p { margin: 0; font-size: 13px; }
+.hidden-hosts { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } .hidden-hosts a { text-decoration: underline; text-underline-offset: 2px; }

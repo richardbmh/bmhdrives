@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.4 (2026-12-22)
+
+- **Set Up Updates installs the updates agent on the machine BmhDrives runs on.** In Docker or as a Node.js service, This Server's **Set Up Updates** asks for your password and runs the installer on that machine as root, then shows its output. The agent joins by itself (nothing to approve), reads no drives and allows updates, and its host takes This Server's place on Updates. In Docker this needs `pid: host`, which `docker-compose.yml` now has, and with `HOST_UPDATES: auto` (also in `docker-compose.yml`) a new deployment does it at first start. Where BmhDrives can't run it, Set Up Updates shows the one command to run on the machine, with a key made for it, instead of sending you to Add Host.
+- **A run's output starts with its security check:** each package it installs with its old and new version, the known vulnerabilities the update fixes, and what the new versions still carry, before the package manager's own output.
+- **Each host shows its own logo** (Proxmox, Home Assistant, Windows, Debian, Ubuntu…) in its own colour on Hosts, Updates and in the Drives table's Host column, as on its page.
+- **Leave a host off Updates:** turn off **Show On The Updates Page** on a host's Updates tab for one whose updates come from elsewhere, like Home Assistant's agent app. It leaves the list and the security score, and the page names it at the bottom.
+- **M.2 slots stand upright** in Bays, like the drives in the bays, with the name read along the stick.
+- **Check For Updates, Check Again, Check Now and Read Now** show their ring for at least 2 seconds, so a quick answer still reads as done.
+- The account row at the foot of the sidebar sits right under Settings, lined up with the links.
+- Fixed: v1.0.3 reported its version as 1.0.2. This release says 1.0.4, so Home Assistant and Check For Updates see it as new.
+- Agent 1.0.0, unchanged.
+
 ## 1.0.3 (2026-12-22)
 
 - **New hosts take updates from BmhDrives by default.** Add Host's Remote Updates starts on **Allow**, the installers allow updates when nothing is set (asked in a terminal, yes is the default), and a new host starts with **Install From BmhDrives** on. Installing still needs an administrator, the host's name typed and the password; Automatic Updates stay off until turned on. Choose **Don't Allow**, or `BMHDRIVES_UPDATES=off`, for a machine that should only report. Hosts added before keep their settings.
