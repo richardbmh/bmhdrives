@@ -131,16 +131,19 @@ ol.steps li > p { margin: 0 0 8px; }
 @keyframes bay-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .bay .led { animation: none !important; } }
 
-.m2-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.m2-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; justify-content: center; }
 .m2-label { font-size: 12px; font-weight: 600; color: var(--hw-label); letter-spacing: .06em; margin-right: 4px; }
-.bay.stick { width: 230px; height: 26px; border-radius: 4px; background: linear-gradient(90deg, var(--hw-stick-top), var(--hw-stick-bottom)); border-color: var(--hw-stick-edge); }
+.bay.stick { width: 40px; height: 172px; border-radius: 5px; background: linear-gradient(180deg, var(--hw-stick-top), var(--hw-stick-bottom)); border-color: var(--hw-stick-edge); }
 .bay.stick.is-empty { background: transparent; border: 1px dashed var(--hw-slot); box-shadow: none; }
-.bay.stick .led { top: 50%; right: 10px; transform: translateY(-50%); }
-.bay.stick .num { top: 50%; transform: translateY(-50%); left: 8px; font-size: 12px; }
-.bay.stick .what { left: 44px; right: 26px; bottom: auto; top: 50%; transform: translateY(-50%); grid-auto-flow: column; justify-content: start; gap: 6px; font-size: 12px; }
-.bay.stick .what b { font-size: 12px; }
-.chassis.small .bay.stick { width: 46px; height: 11px; }
-.chassis.small .bay.stick .led { right: 4px; top: 50%; transform: translateY(-50%); width: 5px; height: 5px; }
+/* M.2 sticks stand upright, like the drives in the bays: the light on top, the number at the foot, the
+   name read upwards along the stick. */
+.bay.stick .led { top: 9px; right: 50%; transform: translateX(50%); }
+.bay.stick .num { top: auto; bottom: 7px; left: 50%; transform: translateX(-50%); font-size: 12px; }
+.bay.stick .what { left: 50%; right: auto; top: 26px; bottom: auto; height: calc(100% - 56px); transform: translateX(-50%) rotate(180deg); writing-mode: vertical-rl; display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; overflow: hidden; }
+.bay.stick .grip { display: none; }
+.bay.stick .what b, .bay.stick .what i { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
+.chassis.small .bay.stick { width: 14px; height: 50px; border-radius: 3px; }
+.chassis.small .bay.stick .led { right: 50%; top: 5px; transform: translateX(50%); width: 5px; height: 5px; }
 .chassis.small .m2-label { font-size: 12px; }
 
 .bay-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; margin-top: 14px; font-size: 12.5px; color: var(--muted); }
@@ -424,3 +427,6 @@ table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 va
 @keyframes progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .progress.waiting > i { animation: none; width: 100%; opacity: .45; } }
 .running-test .progress { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.bay.stick .what b { flex: none; } .bay.stick .what i { min-height: 0; }
+/* A host with M.2 slots and no bays (a mini PC, a Proxmox node): the sticks are the whole picture. */
+.chassis.small.m2-only .bay.stick { width: 22px; height: 84px; }

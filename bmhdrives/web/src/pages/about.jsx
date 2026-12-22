@@ -114,7 +114,7 @@ function Release() {
           <span>{line}{r.checked_at ? ` Checked ${ago(r.checked_at)}.` : ''}</span></div>
         <div class="toolbar">
           {r.available && <a class="btn small" href={r.url} target="_blank" rel="noopener noreferrer">What’s New</a>}
-          <BusyButton class="btn small" onClick={check}><Icon name="refresh" size={15} />Check For Updates</BusyButton>
+          <BusyButton min={2000} class="btn small" onClick={check}><Icon name="refresh" size={15} />Check For Updates</BusyButton>
         </div>
       </div>
       <SwitchRow title="Check For New Versions" desc="Asks GitHub twice a day, and tells administrators when one is out. Nothing installs by itself." checked={r.enabled} onChange={turn} />

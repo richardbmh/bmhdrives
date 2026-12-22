@@ -74,14 +74,14 @@ export function Chassis({ layout, drives, size = 'full', onPick, picked, title }
       <button type="button" class={`bay ${stick ? 'stick' : horizontal ? 'h' : 'v'} ${st.tone} ${st.blink ? 'blink' : ''} ${picked === slot ? 'picked' : ''} ${d ? '' : 'is-empty'}`}
         style={row ? { gridRow: row, gridColumn: col } : undefined} title={label} aria-label={label} disabled={!onPick && !d} onClick={() => open(slot, d)}>
         <span class="led" aria-hidden="true" />
-        <span class="num">{slotLabel(layout, slot)}</span>
+        <span class="num">{stick ? slot.slice(1) : slotLabel(layout, slot)}</span>
         {size === 'full' && <span class="what">{d ? <><b>{bytes(d.capacity, 0)}</b><i>{name}</i></> : <i>Empty</i>}</span>}
         <span class="grip" aria-hidden="true" />
       </button>
     );
   };
   return (
-    <div class={`chassis ${size === 'card' ? 'small card' : size} ${horizontal ? 'rack' : 'desk'} form-${bays.form}`}>
+    <div class={`chassis ${size === 'card' ? 'small card' : size} ${horizontal ? 'rack' : 'desk'} form-${bays.form}${!bays.count ? ' m2-only' : ''}`}>
       {title && <div class="chassis-title">{title}</div>}
       {bays.count > 0 && (
         <div class="bay-grid" style={{ '--cols': Math.min(bays.cols, bays.count) }}>

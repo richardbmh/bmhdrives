@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon, deviceIcon } from '../icons.jsx';
-import { HostLogo } from '../brands.jsx';
+import { HostLogo, HostIcon } from '../brands.jsx';
 import { JoinRequests } from '../joins.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, osLine, cpuName, Copy, age, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useIndicator, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
@@ -90,7 +90,7 @@ export function Hosts() {
                       const s = agentState(h, latest);
                       return (
                         <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
-                          <td><span class="drive-cell"><span class="device"><Icon name={deviceIcon(h)} size={22} /></span><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                          <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
                           <td><HostStatus h={h} />{(h.offline || !h.last_seen) && !h.disabled && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
                           <td><DrivesCell h={h} /></td>
                           <td class="hide-md muted">{kindLabel(h.kind, virtType(h)) || <span class="faint">—</span>}</td>
@@ -138,7 +138,7 @@ export function Host({ id, tab }) {
           <div><h1>{h.name} <HostStatus h={h} /></h1>
             <p>{[osLine(h), h.kind && h.kind !== 'machine' && kindLabel(h.kind, virtType(h)), cpuName(sys.cpu), sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`, sys.uptime_s && `up ${age(sys.uptime_s / 3600)}`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
         </div>
-        {t === 'drives' && can('operator') && !h.disabled && !updatesOnly && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</BusyButton></div>}
+        {t === 'drives' && can('operator') && !h.disabled && !updatesOnly && <div class="actions"><BusyButton min={2000} class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</BusyButton></div>}
       </div>
       {h.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{h.error}</span></div>}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. The install command is on <a href="#/hosts/add">Add Host</a>.</div>}

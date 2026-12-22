@@ -119,6 +119,8 @@ every(Number(process.env.SCHEDULE_TICK_MS) || 60000, () => scheduleTick().catch(
 every(60000, () => hosts.offlineCheck().catch((e) => log.warn(`offline check: ${e.message}`)), 120000);
 const { updatesTick, resumeLocalRuns } = await import('./updates.js');
 resumeLocalRuns().catch((e) => log.warn(`update run after restart: ${e.message}`));
+// HOST_UPDATES=auto (new Docker deployments): set up updates on this machine once, after start-up.
+setTimeout(() => import('./host-agent.js').then((m) => m.autoSetUp()).catch((e) => log.warn(`host updates: ${e.message}`)), 20000).unref();
 every(Number(process.env.UPDATES_TICK_MS) || 60000, () => updatesTick().catch((e) => log.warn(`updates: ${e.message}`)), 30000);
 const { checkRelease } = await import('./release.js');
 every(12 * 3600000, () => checkRelease().catch((e) => log.warn(`release check: ${e.message}`)), 2 * 60000);

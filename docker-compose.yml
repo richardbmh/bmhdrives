@@ -9,6 +9,11 @@ services:
     # Reads this machine's drives directly (no agent needed here). Raw drive access needs privileged
     # mode; remove these three lines and set LOCAL_DRIVES=off if only agents should report.
     privileged: true
+    # Lets BmhDrives install its updates agent on this machine (Updates → This Server → Set Up Updates, or
+    # by itself at first start with HOST_UPDATES=auto below), so this machine's own OS updates show and
+    # install from BmhDrives. With privileged mode it can then run commands on this machine as root.
+    # Remove it, and HOST_UPDATES, to keep the container away from the machine's processes.
+    pid: host
     volumes:
       - ./data:/data
       - /dev:/dev:ro
@@ -22,6 +27,8 @@ services:
       - "8443:8443"
     environment:
       TZ: ${TZ:-UTC}
+      # Install the updates agent on this machine at first start (see pid: host above).
+      HOST_UPDATES: auto
       # LOCAL_DRIVES: "off"
       # EXTRA_DEVICES: "/dev/sda:megaraid,0; /dev/sda:megaraid,1"
       # TLS_CERT: /data/my-cert.pem  # your own certificate instead (with TLS_KEY)

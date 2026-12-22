@@ -105,7 +105,7 @@ function ProfileMenu({ user, onSignOut }) {
   const close = () => setOpen(false);
   return (
     <div class="profile" ref={ref}>
-      <button class="profile-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Account Menu For ${user.name}`} onClick={() => setOpen(!open)}><Avatar name={user.name} photo={user.photo} size={28} /><span class="who-name">{user.name}</span></button>
+      <button class="profile-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Account Menu For ${user.name}`} onClick={() => setOpen(!open)}><Avatar name={user.name} photo={user.photo} size={24} /><span class="who-name">{user.name}</span></button>
       {open && (
         <div class="menu" role="menu">
           <a class="who" role="menuitem" href="#/account" onClick={close} aria-label="Account">

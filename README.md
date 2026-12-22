@@ -661,8 +661,14 @@ Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's o
 
 The server's own machine is on **Updates** too, marked **This Server**.
 
-- **Home Assistant app:** BmhDrives reads Home Assistant's own updates (Core, OS, Supervisor and each app) and installs them in a safe order: apps first, then Supervisor, Core, BmhDrives itself and, last, the OS. Each one makes a backup first where Home Assistant offers it. Installing needs two yeses, like any host: **Allow Updates** in the BmhDrives app's **Configuration** tab in Home Assistant (on by default), and **Install From BmhDrives** under its Remote Updates (on for a new install; an install from before 1.0.2 turns it on there). Home Assistant's updates install by hand from BmhDrives, never on a schedule. Home Assistant restarts while Core or the OS updates; BmhDrives checks again when it's back and finishes the run.
-- **Docker or Node.js:** the server can't install its machine's updates from inside a container or service. The row says so, with **Set Up Updates**: install the updates-only agent on that machine (**Add Host → VM, CT Or VPS**). Once it reports, the agent's host takes the row's place.
+- **Home Assistant app:** BmhDrives reads Home Assistant's own updates (Core, OS, Supervisor and each app) and installs them in a safe order: apps first, then Supervisor, Core, BmhDrives itself and, last, the OS. Each one makes a backup first where Home Assistant offers it. Installing needs two yeses, like any host: **Allow Updates** in the BmhDrives app's **Configuration** tab in Home Assistant (on by default), and **Install From BmhDrives** under its Remote Updates (on for a new install; an install from before 1.0.3 turns it on there, and Allow Updates too). Home Assistant's updates install by hand from BmhDrives, never on a schedule. Home Assistant restarts while Core or the OS updates; BmhDrives checks again when it's back and finishes the run.
+- **Docker or Node.js:** the machine's updates come through BmhDrives' updates-only agent on it, and BmhDrives installs that agent for you. **Set Up Updates** on the row asks for your password and runs the installer on the machine as root: it adds the `bmhdrives-agent` service (with Node.js 22 if the machine has none), allows updates from BmhDrives and reads no drives. Once the agent reports, its host takes the row's place. With the `docker-compose.yml` here, BmhDrives does this by itself at first start (`HOST_UPDATES: auto`).
+  - In Docker this needs `pid: host` and privileged mode, as in `docker-compose.yml`: together they let the container run commands on the machine as root. Remove `pid: host` and `HOST_UPDATES` to keep the container away from the machine's processes; **Set Up Updates** then shows the one command to run on the machine instead, with a key made for it, so there's nothing to approve.
+  - As a Node.js service, it needs the service to run as root; otherwise it shows the command too.
+
+### Leaving a host off Updates
+
+A host whose updates come from somewhere else, like the BmhDrives Agent app in Home Assistant or a NAS that updates itself, can be left off the Updates page and its security score: turn off **Show On The Updates Page** at the bottom of its Updates tab. The page then names it at the bottom, and it comes back the same way.
 
 ### The security score and security checks
 
@@ -699,7 +705,7 @@ Before any update installs, by hand, with Update All or on a schedule, BmhDrives
 Updates install only on a host allowed twice:
 
 1. **On the machine itself.** The command from Add Host allows it by default (**Remote Updates: Allow**). Choose **Don't Allow** there for a machine that should only report, or **Ask On The Host** to ask in the terminal: *Let BmhDrives install this machine's OS updates when an administrator asks? [Y/n]*, where yes is the default. Run with no setting at all, the installer allows it too. `BMHDRIVES_UPDATES=off` turns it off. For a host that's already installed, its **Updates** tab shows the one command to run on it, with **Copy**: it runs the installer again with `BMHDRIVES_UPDATES=allow`, keeping the agent's address, key and pin, and restarts the agent. By hand, set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart it. With `BMHDRIVES_UPDATES=off`, the machine reports its updates and never installs any for BmhDrives. The machine can hold BmhDrives to less: `BMHDRIVES_UPDATES=security` allows security updates only, and `BMHDRIVES_REBOOT=never` means BmhDrives never restarts it, whatever is asked from here.
-2. **In BmhDrives**, with **Install From BmhDrives** under the host's **Remote Updates** (administrators). It's on for every host added from 1.0.2; hosts added before keep their setting.
+2. **In BmhDrives**, with **Install From BmhDrives** under the host's **Remote Updates** (administrators). It's on for every host added from 1.0.3; hosts added before keep their setting.
 
 Both are on by default, so a new host can take updates from BmhDrives right away. Installing still needs an administrator, the host's name typed, and the password asked again (a stolen session alone isn't enough), and Automatic Updates stay off until you turn them on. BmhDrives never turns on the machine's side itself: a machine installed with **Don't Allow** or `BMHDRIVES_UPDATES=off` only reports its updates until whoever runs it changes that.
 
@@ -988,6 +994,7 @@ All of them are stored as hashes and can be revoked.
 | `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
 | `OSV_URL`, `KEV_URL` | osv.dev, CISA | Where vulnerability data comes from, for a mirror. |
 | `RELEASES_URL` | GitHub | Where Check For Updates asks for the latest release. |
+| `HOST_UPDATES` | (not set) | `auto`: install the updates agent on this machine once, at first start, where BmhDrives can (see [The machine BmhDrives runs on](#the-machine-bmhdrives-runs-on)). `docker-compose.yml` sets it. |
 | `SMARTCTL` | `smartctl` | The path to smartctl. |
 | `TRUST_PROXY` | off | Reads the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |

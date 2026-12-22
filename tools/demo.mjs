@@ -52,7 +52,7 @@ const OSV = `http://127.0.0.1:${osvFake.address().port}`;
 
 const server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
   cwd: path.join(root, 'bmhdrives/server'),
-  env: { ...process.env, HTTP_PORT: String(HTTP), HTTPS_PORT: String(HTTPS), DATA_DIR: data, LOCAL_DRIVES: 'off', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', TLS_NAMES: 'bmhdrives.home.lan', OSV_URL: OSV, KEV_URL: `${OSV}/kev.json`, RELEASES_URL: `${OSV}/releases/latest` },
+  env: { ...process.env, HTTP_PORT: String(HTTP), HTTPS_PORT: String(HTTPS), DATA_DIR: data, LOCAL_DRIVES: 'off', HOST_AGENT_INSTALL: 'off', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', TLS_NAMES: 'bmhdrives.home.lan', OSV_URL: OSV, KEV_URL: `${OSV}/kev.json`, RELEASES_URL: `${OSV}/releases/latest` },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 // The server's log goes on to ours; the setup code in it is read to create the admin, as a person would.
@@ -364,6 +364,10 @@ for (let d = 29; d >= 1; d--) insP.run(new Date(now - d * DAY).toISOString().sli
 insU.run('ur_demo_pve', id('pve-01'), 'auto', 'schedule', 'security', 'never', 'done', sun.getTime(), sun.getTime() + 3000, sun.getTime() + 96000, sun.getTime() + 96000, 'Finished. A restart is needed to finish.', 0, 5, 2, 3, 0, 1, aptLog(['libexpat1', 'libgnutls30']));
 insU.run('ur_demo_win', id('office-pc'), 'manual', 'admin', 'security', 'if-needed', 'failed', now - 3 * DAY, now - 3 * DAY + 4000, now - 3 * DAY + 610000, now - 3 * DAY + 610000, 'Failed (exit code 1). The end of the output shows why.', 1, 2, 1, 2, 1, 0,
   'Searching Windows Update\nWill install: 2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5098812)\nDownloading 1 update(s)\nInstalling\n2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5098812): Failed\n');
+// The check that ran before the scheduled run on pve-01, as the run's output shows it.
+db3.prepare('UPDATE update_runs SET precheck = ? WHERE id = ?').run(JSON.stringify({ mode: 'security', at: sun.getTime(), packages: 2, scanned: true, reason: null, ecosystem: 'Debian:12',
+  fixes: { total: 2, kev: 0, critical: 0, high: 1 }, fixed: [{ id: 'DEBIAN-CVE-2026-24515', package: 'expat', severity: 'high', kev: false }, { id: 'DEBIAN-CVE-2026-0567', package: 'gnutls28', severity: 'medium', kev: false }],
+  checked: [{ name: 'libexpat1', from: '2.5.0-1+deb12u1', to: '2.5.0-1+deb12u2', security: true }, { name: 'libgnutls30', from: '3.7.9-2+deb12u3', to: '3.7.9-2+deb12u4', security: true }], remaining: [], introduced: [] }), 'ur_demo_pve');
 db3.close();
 
 // Channels last, so nothing above is sent anywhere.

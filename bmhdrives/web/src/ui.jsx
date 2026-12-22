@@ -527,13 +527,19 @@ export function Skeleton({ tiles = 4, rows = 6, title = true }) {
 
 // A button for an action that takes a moment: while it runs, a ring spins in place of the label
 // (the button keeps its size) and it can't be pressed again. onClick returns the action's promise.
-export function BusyButton({ onClick, children, disabled, class: cls = 'btn', ...rest }) {
+// min: the least time it shows as working, in ms. A check that answers in 100ms still shows its ring for a
+// full turn or two, so the press reads as done rather than missed.
+export function BusyButton({ onClick, children, disabled, class: cls = 'btn', min = 0, ...rest }) {
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const press = (e) => {
     const r = onClick?.(e);
-    if (r && typeof r.then === 'function') { setBusy(true); r.finally(() => alive.current && setBusy(false)); }
+    if (r && typeof r.then === 'function') {
+      const start = Date.now();
+      setBusy(true);
+      r.finally(() => setTimeout(() => alive.current && setBusy(false), Math.max(0, min - (Date.now() - start))));
+    }
   };
   return (
     <button {...rest} class={`${cls}${busy ? ' busy' : ''}`} disabled={disabled || busy} aria-busy={busy || undefined} onClick={press}>

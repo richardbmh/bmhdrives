@@ -1,4 +1,4 @@
-import { Icon } from "./icons.jsx";
+import { Icon, deviceIcon } from "./icons.jsx";
 
 // Logos of the systems agents run on, so a host is recognised at a glance. Shapes from Simple Icons
 // (simpleicons.org, CC0); the Windows mark is drawn here. The names and logos belong to their owners
@@ -53,6 +53,13 @@ export function Brand({ name, size = 20, tile = false, title }) {
     </svg>
   );
   return tile ? <span class={`oslogo-tile oslogo-${name}`} title={title || b.title}>{svg}</span> : <span class={`oslogo oslogo-${name}`}>{svg}</span>;
+}
+
+// A host's own logo in a list row (Proxmox, Home Assistant, Windows, Debian…), in its own colour, or the
+// device icon when its system has none.
+export function HostIcon({ h, size = 22 }) {
+  const b = brandFor(h.platform, h.os);
+  return <span class="device">{b ? <Brand name={b} size={size} /> : <Icon name={deviceIcon(h)} size={size} />}</span>;
 }
 
 // A host's logo in the tile beside its name (or the larger one in its page's title).

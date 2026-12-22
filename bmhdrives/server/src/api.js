@@ -24,6 +24,7 @@ import { newId } from './db.js';
 import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir } from './backup.js';
 import { readBody } from './http.js';
 import * as updates from './updates.js';
+import * as hostAgent from './host-agent.js';
 import fs from 'node:fs';
 
 // The web app's themes (web/src/themes.js). 'light' and 'dark' are from before there were themes.
@@ -661,6 +662,15 @@ router.post('/api/hosts/:id/os-update', role('admin'), async (req) => {
   await audit({ req, action: 'host.os_update', entity_type: 'host', entity_id: req.params.id, summary: `Started ${run.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${run.reboot === 'if-needed' ? ', restarting if needed' : ''}` });
   return { run };
 });
+// Updates for the machine BmhDrives runs on (not Home Assistant): install the updates-only agent there.
+router.get('/api/this-server/updates-setup', role('admin'), async () => ({ setup: await hostAgent.setupState() }));
+router.post('/api/this-server/updates-setup', role('admin'), async (req) => {
+  const b = await readJson(req);
+  await updatesStepUp(req, b.password);
+  const out = await hostAgent.setUpUpdates({ by: req.user?.username });
+  await audit({ req, action: 'host.updates_setup', entity_type: 'host', entity_id: null, summary: out.started ? `Started installing the updates agent on ${hostAgent.machineName()}` : `Made the command to set up updates on ${hostAgent.machineName()}` });
+  return { ...out, setup: await hostAgent.setupState() };
+});
 router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
   const h = await db.get(`SELECT * FROM hosts WHERE id = ? ${config.localUpdates ? '' : 'AND local = 0'}`, [req.params.id]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
@@ -679,6 +689,18 @@ router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
   await audit({ req, action: 'host.update_policy', entity_type: 'host', entity_id: h.id, summary: `${h.name}: ${what.join('; ') || 'update settings saved'}`, changes: diff(old, next) });
   bus.emit('changed', { kinds: ['updates'], host: h.id });
   return { policy: updates.updatePolicy(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])) };
+});
+// Leave a host off the Updates page, or bring it back. Only what the page shows: nothing else changes.
+router.put('/api/hosts/:id/updates-hidden', role('admin'), async (req) => {
+  if (req.user?.isKey) throw new HttpError(403, 'API keys can’t change update settings. Sign in as an administrator.');
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  const hidden = Boolean((await readJson(req)).hidden);
+  const raw = parseJson(h.update_policy, {}) || {};
+  await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify({ ...raw, hidden }), h.id]);
+  await audit({ req, action: 'host.update_policy', entity_type: 'host', entity_id: h.id, summary: `${h.name}: ${hidden ? 'left off' : 'shown on'} the Updates page` });
+  bus.emit('changed', { kinds: ['updates'], host: h.id });
+  return { hidden };
 });
 router.get('/api/update-runs/:id', role('operator'), async (req) => {
   const r = await db.get('SELECT ur.*, h.name AS host_name FROM update_runs ur JOIN hosts h ON h.id = ur.host_id WHERE ur.id = ?', [req.params.id]);

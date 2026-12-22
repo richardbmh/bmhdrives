@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon, deviceIcon } from '../icons.jsx';
-import { HostLogo } from '../brands.jsx';
+import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
@@ -78,7 +78,7 @@ export function Updates() {
       <div class="title-row">
         <div><h1>Updates</h1><p class="lede">{headline(hosts)}</p></div>
         <div class="actions">
-          {can('operator') && hosts.length > 0 && <BusyButton class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
+          {can('operator') && hosts.length > 0 && <BusyButton min={2000} class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
           {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install On {ready} Host{ready === 1 ? '' : 's'}…</button>}
         </div>
       </div>
@@ -104,10 +104,10 @@ export function Updates() {
                         const note = whyNot(h);
                         return (
                           <tr key={h.id} class={`link ${open === h.id ? 'on' : ''}`} tabIndex={0} aria-label={`${h.name}: ${what}`} onClick={() => setOpen(h.id)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setOpen(h.id)}>
-                            <td><span class="drive-cell"><span class="device"><Icon name={deviceIcon(h)} size={22} /></span><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
+                            <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
                             <td><GradeBadge p={h.posture} after /></td>
                             <td class="wrap"><span class={bad ? 'neg-text' : ''}>{what}</span>{more && <span class="sub">{more}</span>}</td>
-                            <td class="right">{localSetup(h) && can('admin') ? <a class="btn small" href="#/hosts/add?system=vm" onClick={(e) => e.stopPropagation()}>Set Up Updates</a> : h.run ? <Pill tone="info">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : canInstall(h) ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>Install</button> : note ? <span class="muted">{note}</span> : null}</td>
+                            <td class="right">{localSetup(h) && can('admin') ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ setup: h }); }}>Set Up Updates</button> : h.run ? <Pill tone="info">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : canInstall(h) ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>Install</button> : note ? <span class="muted">{note}</span> : null}</td>
                           </tr>
                         );
                       })}
@@ -119,9 +119,10 @@ export function Updates() {
           )}
         </>
       )}
+      {q.data.hidden?.length > 0 && <HiddenHosts list={q.data.hidden} admin={can('admin')} onChange={q.reload} />}
       {!q.data.osv && <p class="faint" style={{ marginTop: 12 }}>osv.dev lookups are off in Settings, so only Windows Update and DNF name vulnerabilities.</p>}
       {sel && !dialog && (
-        <Drawer title={sel.name} sub={[osLine(sel), sel.kind && sel.kind !== 'machine' && kindLabel(sel.kind, sel.virt?.type)].filter(Boolean).join(', ')} icon={<span class="device"><Icon name={deviceIcon(sel)} size={26} /></span>} onClose={() => setOpen(null)}>
+        <Drawer title={sel.name} sub={[osLine(sel), sel.kind && sel.kind !== 'machine' && kindLabel(sel.kind, sel.virt?.type)].filter(Boolean).join(', ')} icon={<HostIcon h={sel} size={26} />} onClose={() => setOpen(null)}>
           <dl class="kv">
             <dt>Score</dt><dd><GradeBadge p={sel.posture} after /></dd>
             <dt>Vulnerabilities</dt><dd class={sel.vulns?.kev || sel.vulns?.critical ? 'neg-text' : ''}>{vulnLine(sel.vulns) || (unchecked(sel) ? 'Not checked' : sel.vulns?.total ? `${sel.vulns.total} lower` : 'None known')}</dd>
@@ -138,6 +139,7 @@ export function Updates() {
       )}
       {dialog?.host && <UpdateDialog host={dialog.host} onClose={() => setDialog(null)} onDone={q.reload} />}
       {dialog?.all && <UpdateAllDialog onClose={() => setDialog(null)} onDone={q.reload} />}
+      {dialog?.setup && <SetUpDialog host={dialog.setup} onClose={() => setDialog(null)} onDone={q.reload} />}
     </>
   );
 }
@@ -161,7 +163,7 @@ export function HostUpdates({ id, host }) {
           <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="actions">
-          {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
+          {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton min={2000} class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
           {can('admin') && <button class="btn primary" disabled={!s.can_update || Boolean(active)} title={s.why_not || ''} onClick={() => setDialog(true)}><Icon name="download" size={16} />Install Updates…</button>}
         </div>
       </div>
@@ -187,6 +189,7 @@ export function HostUpdates({ id, host }) {
       {s.manager !== 'homeassistant' && <Vulns d={d} />}
       <Runs runs={d.runs} onOpen={setRun} />
       {can('admin') && <Policy s={s} host={host} policy={d.policy} onChange={q.reload} />}
+      {can('admin') && <ShowOnUpdates id={s.id} hidden={Boolean(d.policy?.hidden)} onChange={q.reload} />}
       {dialog && <UpdateDialog host={s} pending={d.pending} onClose={() => setDialog(false)} onDone={q.reload} />}
       {run && <RunLog id={run} onClose={() => setRun(null)} />}
     </>
@@ -303,6 +306,25 @@ function Runs({ runs, onOpen }) {
   );
 }
 
+// The check that ran before the install, written out like the install's own output: what was looked at,
+// where, what the update fixes, and what the new versions still carry.
+const CVE = (v) => v.aliases?.find((a) => /^CVE-/.test(a)) || v.id;
+function precheckLog(p) {
+  const out = [`== ${new Date(p.at).toISOString().replace(/\.\d+Z$/, 'Z')} Security check before installing${p.ecosystem ? ` (osv.dev, ${p.ecosystem}${p.fixes.kev || p.remaining.some((v) => v.kev) ? ', CISA’s exploited list' : ''})` : ''}`];
+  out.push(`Packages to install: ${p.packages}`);
+  for (const x of p.checked || []) out.push(`  ${x.name} ${x.from || '?'} -> ${x.to || '?'}${x.security ? '  [security]' : ''}`);
+  if ((p.checked || []).length < p.packages) out.push(`  … and ${p.packages - p.checked.length} more`);
+  out.push(p.fixes.total ? `Fixes ${p.fixes.total} known vulnerabilit${p.fixes.total === 1 ? 'y' : 'ies'} on this host${p.fixes.kev ? ` (${p.fixes.kev} exploited)` : ''}:` : 'Fixes no known vulnerability on this host.');
+  for (const v of p.fixed || []) out.push(`  ${v.id} in ${v.package}${v.severity ? ` (${v.severity})` : ''}${v.kev ? ' [exploited]' : ''}`);
+  if (!p.scanned) out.push(`New versions not checked: ${p.reason || 'no data for this system'}`);
+  else if (!p.remaining.length) out.push('New versions: no known vulnerabilities.');
+  else {
+    out.push(`New versions still carry ${p.remaining.length} known vulnerabilit${p.remaining.length === 1 ? 'y' : 'ies'}${p.introduced.length ? `, ${p.introduced.length} new with them` : ''}:`);
+    for (const v of p.remaining.slice(0, 50)) out.push(`  ${CVE(v)} in ${v.package} ${v.version}${v.severity ? ` (${v.severity})` : ''}${v.kev ? ' [exploited]' : ''}${p.introduced.includes(v) || p.introduced.some((x) => x.id === v.id && x.package === v.package) ? ' [new]' : ''}`);
+  }
+  return out.join('\n');
+}
+
 export function RunLog({ id, onClose }) {
   const q = useLoad(() => api(`api/update-runs/${id}`), [id], { every: 2000, live: ['updates'] });
   const pre = useRef();
@@ -321,6 +343,7 @@ export function RunLog({ id, onClose }) {
           {r.message && <p class="muted" style={{ margin: '0 0 10px' }}>{r.message}</p>}
           {r.before_pending != null && r.after_pending != null && <p class="muted" style={{ margin: '0 0 10px' }}>Waiting before: {r.before_pending} ({r.before_security} security). After: {r.after_pending} ({r.after_security ?? 0} security).</p>}
           {r.precheck && <p class="muted" style={{ margin: '0 0 10px' }}><Icon name="shield" size={13} /> Checked before installing: {r.precheck.fixes.total ? `fixes ${r.precheck.fixes.total} known vulnerabilit${r.precheck.fixes.total === 1 ? 'y' : 'ies'}` : 'fixes no known vulnerability'}; {r.precheck.scanned ? (r.precheck.remaining.length ? `the new versions have ${r.precheck.remaining.length} known (${r.precheck.introduced.filter((v) => v.kev).length} exploited, new)` : 'the new versions have no known vulnerabilities') : 'the new versions weren’t checked'}.</p>}
+          {r.precheck && <pre class="run-log precheck-log" aria-label="Security check before installing">{precheckLog(r.precheck)}</pre>}
           <pre class="run-log" ref={pre}>{r.log || (r.status === 'waiting' ? 'Waiting for its turn…' : r.status === 'queued' ? 'Waiting for the host to pick it up…' : r.status === 'cancelled' ? 'It didn’t start.' : 'No output yet…')}</pre>
         </>
       )}
@@ -455,6 +478,7 @@ const AllowInApp = () => (
 const Block = ({ title, id, children }) => <><div class="section-row" id={id}><h2>{title}</h2></div><div class="panel policy">{children}</div></>;
 
 function Policy({ s, host, policy, onChange }) {
+  const [setup, setSetup] = useState(false);
   const [allow, setAllow] = useState(policy.allow);
   const [a, setA] = useState(policy.auto);
   useEffect(() => { setAllow(policy.allow); setA(policy.auto); }, [JSON.stringify(policy)]);
@@ -468,7 +492,7 @@ function Policy({ s, host, policy, onChange }) {
     try { await api(`api/hosts/${s.id}/update-policy`, { method: 'PUT', body: { allow, auto: { ...a, enabled: on }, password: wider ? pw.password : undefined } }); pw.clear(); toast('Saved', 'positive'); onChange(); } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const monthly = a.frequency === 'monthly';
-  if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or as a service here, so it can’t check or update this machine itself. Add the updates-only agent on it: its updates then show here in place of this row.</p><a class="btn" style={{ justifySelf: 'start' }} href="#/hosts/add?system=vm"><Icon name="plus" size={16} />Set Up Updates</a></Block>;
+  if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or as a service here, so its updates come through the updates agent on this machine. BmhDrives installs it for you: its updates then show here in place of this row.</p><button class="btn" style={{ justifySelf: 'start' }} onClick={() => setSetup(true)}><Icon name="download" size={16} />Set Up Updates</button>{setup && <SetUpDialog host={s} onClose={() => setSetup(false)} onDone={onChange} />}</Block>;
   if (s.manager && !s.installs) return <Block title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Block>;
   return (
     <Block title="Remote Updates" id="remote-updates">
@@ -491,5 +515,71 @@ function Policy({ s, host, policy, onChange }) {
       {dirty && wider && pw.field}
       {dirty && <BusyButton class="btn primary" style={{ justifySelf: 'start' }} disabled={wider && !pw.ok} onClick={save}>Save</BusyButton>}
     </Block>
+  );
+}
+
+// This server's own machine, when it isn't Home Assistant: one yes and BmhDrives installs the updates
+// agent there itself (as root on the machine), or, where it can't, gives the one command to run there.
+function SetUpDialog({ host, onClose, onDone }) {
+  const q = useLoad(() => api('api/this-server/updates-setup'), []);
+  const [st, setSt] = useState(null);
+  const [cmd, setCmd] = useState(null);
+  const pw = useConfirmPassword('This installs a service on the machine as root, so BmhDrives asks again');
+  const s = st || q.data?.setup;
+  const running = s?.status === 'running';
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(async () => { try { const r = await api('api/this-server/updates-setup'); setSt(r.setup); if (r.setup.status !== 'running') onDone?.(); } catch { /* keep trying */ } }, 2000);
+    return () => clearInterval(t);
+  }, [running]);
+  const go = async () => {
+    try { const r = await api('api/this-server/updates-setup', { method: 'POST', body: { password: pw.password } }); pw.clear(); setSt(r.setup); if (!r.started) setCmd(r.command); }
+    catch (e) { pw.clear(); toast(e.message, 'negative'); }
+  };
+  const done = s?.status === 'done'; const failed = s?.status === 'error';
+  const started = running || done || failed;
+  return (
+    <Modal title={`Set Up Updates On ${host.name}`} onClose={onClose} wide={started || Boolean(cmd)}
+      foot={<><span class="grow" /><button class="btn" onClick={onClose}>{started || cmd ? 'Close' : 'Cancel'}</button>{!started && !cmd && s && <BusyButton class="btn primary" disabled={!pw.ok} onClick={go}>{s.can ? 'Install Now' : 'Show The Command'}</BusyButton>}</>}>
+      {!s ? <Skeleton rows={2} title={false} /> : started ? (
+        <>
+          <p class={failed ? 'neg-text' : done ? 'good-ink' : 'muted'} style={{ marginTop: 0 }}>{done ? 'Installed. The agent checks this machine’s updates now, and its row takes this one’s place in a minute.' : failed ? 'The install didn’t finish. Its output is below.' : 'Installing the updates agent on this machine…'}</p>
+          <pre class="run-log">{s.log || 'Starting…'}</pre>
+        </>
+      ) : cmd ? (
+        <>
+          <p class="muted" style={{ marginTop: 0 }}>Run this as root on {host.name}. It joins by itself, with nothing to approve:</p>
+          <CodeBlock code={cmd} />
+        </>
+      ) : (
+        <>
+          <p style={{ marginTop: 0 }}>{s.can
+            ? <>BmhDrives installs its updates agent on {host.name}, as root: it downloads Node.js 22 if the machine has none, adds the <code>bmhdrives-agent</code> service and allows updates from BmhDrives. It reads no drives (the server does that), and installing updates still asks you each time.</>
+            : <>{s.reason} BmhDrives makes the command, with a key, so the agent joins by itself.</>}</p>
+          {pw.field}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+// Hosts whose updates come from somewhere else (Home Assistant's agent app, a NAS) can be left off the
+// Updates page and its score. They're listed here, and brought back from here or their own Updates tab.
+const setHidden = async (id, hidden, onChange) => {
+  try { await api(`api/hosts/${id}/updates-hidden`, { method: 'PUT', body: { hidden } }); toast(hidden ? 'Left off the Updates page' : 'Back on the Updates page', 'positive'); onChange?.(); } catch (e) { toast(e.message, 'negative'); }
+};
+function HiddenHosts({ list, admin, onChange }) {
+  return (
+    <p class="muted hidden-hosts">
+      Left off this page: {list.map((h, i) => <span key={h.id}>{i ? ', ' : ''}<a href={`#/h/${h.id}/updates`}>{h.name}</a></span>)}.
+      {admin && list.length === 1 && <> <button type="button" class="btn small quiet" onClick={() => setHidden(list[0].id, false, onChange)}>Show Again</button></>}
+    </p>
+  );
+}
+function ShowOnUpdates({ id, hidden, onChange }) {
+  return (
+    <div class="panel policy" style={{ marginTop: 'var(--gap)' }}>
+      <SwitchRow title="Show On The Updates Page" desc={hidden ? 'Left off the list and the security score. Its updates still show here, on its own page.' : 'Turn off for a host whose updates come from somewhere else.'} checked={!hidden} onChange={(v) => setHidden(id, !v, onChange)} />
+    </div>
   );
 }

@@ -1,12 +1,28 @@
 # Changelog
 
-## 1.0.2 (2026-12-22)
+## 1.0.4 (2026-12-22)
+
+- **Set Up Updates installs the updates agent on the machine BmhDrives runs on.** In Docker or as a Node.js service, This Server's **Set Up Updates** asks for your password and runs the installer on that machine as root, then shows its output. The agent joins by itself (nothing to approve), reads no drives and allows updates, and its host takes This Server's place on Updates. In Docker this needs `pid: host`, which `docker-compose.yml` now has, and with `HOST_UPDATES: auto` (also in `docker-compose.yml`) a new deployment does it at first start. Where BmhDrives can't run it, Set Up Updates shows the one command to run on the machine, with a key made for it, instead of sending you to Add Host.
+- **A run's output starts with its security check:** each package it installs with its old and new version, the known vulnerabilities the update fixes, and what the new versions still carry, before the package manager's own output.
+- **Each host shows its own logo** (Proxmox, Home Assistant, Windows, Debian, Ubuntu…) in its own colour on Hosts, Updates and in the Drives table's Host column, as on its page.
+- **Leave a host off Updates:** turn off **Show On The Updates Page** on a host's Updates tab for one whose updates come from elsewhere, like Home Assistant's agent app. It leaves the list and the security score, and the page names it at the bottom.
+- **M.2 slots stand upright** in Bays, like the drives in the bays, with the name read along the stick.
+- **Check For Updates, Check Again, Check Now and Read Now** show their ring for at least 2 seconds, so a quick answer still reads as done.
+- The account row at the foot of the sidebar sits right under Settings, lined up with the links.
+- Fixed: v1.0.3 reported its version as 1.0.2. This release says 1.0.4, so Home Assistant and Check For Updates see it as new.
+- Agent 1.0.0, unchanged.
+
+## 1.0.3 (2026-12-22)
 
 - **New hosts take updates from BmhDrives by default.** Add Host's Remote Updates starts on **Allow**, the installers allow updates when nothing is set (asked in a terminal, yes is the default), and a new host starts with **Install From BmhDrives** on. Installing still needs an administrator, the host's name typed and the password; Automatic Updates stay off until turned on. Choose **Don't Allow**, or `BMHDRIVES_UPDATES=off`, for a machine that should only report. Hosts added before keep their settings.
-- **The machine BmhDrives runs on is on Updates,** marked This Server. With the Home Assistant app, BmhDrives shows Home Assistant's own updates (Core, OS, Supervisor and apps) and installs them in a safe order, each with a backup where Home Assistant offers one, once **Allow Updates** is on in the app's Configuration tab and **Install From BmhDrives** is on. With Docker or Node.js, the row explains that the updates-only agent is needed on that machine, with **Set Up Updates**, and steps aside once that agent reports.
 - The Home Assistant app's **Allow Updates** is on by default.
 - **Activity reads on a phone:** each entry shows when and who on one line and what happened below, instead of a squeezed column.
 - Tests run once per pull request, not twice.
+- Agent 1.0.0, unchanged.
+
+## 1.0.2 (2026-12-22)
+
+- **The machine BmhDrives runs on is on Updates,** marked This Server. With the Home Assistant app, BmhDrives shows Home Assistant's own updates (Core, OS, Supervisor and apps) and installs them in a safe order, each with a backup where Home Assistant offers one, once **Allow Updates** is on in the app's Configuration tab and **Install From BmhDrives** is on. With Docker or Node.js, the row explains that the updates-only agent is needed on that machine, with **Set Up Updates**, and steps aside once that agent reports.
 - **Fixed: about 1 in 300 new HTTPS certificates was refused** by strict checkers (OpenSSL 3, Windows) when its random serial number began with a zero byte. A certificate that already works is unaffected.
 - **Fixed: the server's own host asked for an agent update.** Since 1.0.1 its host page said "Agent v1.0.1 is out of date: v1.0.0 is out", and its Update button could only fail: the server reads its own drives and has no agent. The notice and the button are gone.
 - **Fixed: an agent newer than the server was offered an update to the older version.** Update To now shows only when the agent is older than the one this server ships, and the server never sends an older agent.

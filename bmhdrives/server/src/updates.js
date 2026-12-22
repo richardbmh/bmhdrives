@@ -304,6 +304,7 @@ export function updatePolicy(h) {
   const a = p.auto || {};
   return {
     allow: Boolean(p.allow),
+    hidden: Boolean(p.hidden), // left off the Updates page (a host whose updates come from elsewhere)
     auto: { enabled: Boolean(a.enabled), mode: a.mode === 'all' ? 'all' : 'security', reboot: a.reboot === 'if-needed' ? 'if-needed' : 'never', frequency: ['daily', 'weekly', 'monthly'].includes(a.frequency) ? a.frequency : 'weekly', weekday: Number.isInteger(a.weekday) ? a.weekday : 0, monthday: Number.isInteger(a.monthday) ? a.monthday : null, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time || '') ? a.time : '03:00' },
     next_auto: p.next_auto || null, last_auto: p.last_auto || null, last_auto_result: p.last_auto_result || null,
   };
@@ -321,7 +322,7 @@ export function cleanPolicy(b, old) {
   next.auto.enabled = Boolean(next.auto.enabled);
   if (next.auto.enabled && !next.allow) throw new HttpError(400, 'Allow updates from BmhDrives on this host first.');
   const sched = { frequency: next.auto.frequency, weekday: next.auto.frequency === 'daily' ? null : next.auto.weekday, monthday: next.auto.frequency === 'monthly' ? next.auto.monthday : null, time: next.auto.time };
-  return { ...next, next_auto: next.auto.enabled ? nextRun(sched) : null, last_auto: old.last_auto, last_auto_result: old.last_auto_result };
+  return { ...next, hidden: old.hidden, next_auto: next.auto.enabled ? nextRun(sched) : null, last_auto: old.last_auto, last_auto_result: old.last_auto_result };
 }
 
 // Why a host can't run an update from here, or null when it can.
@@ -388,8 +389,12 @@ export async function hostSummary(h, runs = null) {
 export async function overview() {
   const hosts = await db.all('SELECT * FROM hosts ORDER BY local DESC, name');
   const runs = await db.all(`SELECT id, host_id, status, mode, created_at, started_at, source FROM update_runs WHERE status IN ('waiting','queued','running')`);
-  const list = [];
-  for (const h of hosts) if (!h.local || showLocal(h, hosts)) list.push(await hostSummary(h, runs));
+  const list = []; const hidden = [];
+  for (const h of hosts) {
+    if (h.local && !showLocal(h, hosts)) continue;
+    if (updatePolicy(h).hidden) hidden.push({ id: h.id, name: h.name, platform: h.platform, os: h.os, local: Boolean(h.local) });
+    else list.push(await hostSummary(h, runs));
+  }
   const counts = { current: 0, behind: 0, security: 0, vulnerable: 0, reboot: 0, unchecked: 0, total: list.length };
   for (const s of list) {
     if (['agent_old', 'waiting', 'unsupported'].includes(s.state)) counts.unchecked++;
@@ -401,7 +406,7 @@ export async function overview() {
   // Whether any channel sends update notifications (for the Get Alerts link): a count, nothing about the channel.
   const chans = await db.all('SELECT events FROM channels WHERE enabled = 1');
   const alerts = chans.filter((c) => (parseJson(c.events, []) || []).some((k) => ['update_run', 'updates_available'].includes(k))).length;
-  return { hosts: list, counts, osv: p.osvLookups, kev: { on: p.kevLookups, updated_at: kev.at || null }, check_hours: p.updatesCheckHours, posture: { ...fleet, ...(await history(30)) }, alerts };
+  return { hosts: list, hidden, counts, osv: p.osvLookups, kev: { on: p.kevLookups, updated_at: kev.at || null }, check_hours: p.updatesCheckHours, posture: { ...fleet, ...(await history(30)) }, alerts };
 }
 
 // The machine BmhDrives runs on is listed too: with its own updates in the Home Assistant app, and
@@ -444,10 +449,13 @@ async function insertRun(h, { mode, reboot, by, source, batch = null, status = '
 // `remaining` still affect a new version; `introduced` affect a new version and aren't on the host today.
 export async function precheck(h, mode) {
   const u = parseJson(h.updates, null);
-  const out = { mode, at: Date.now(), packages: 0, scanned: false, reason: null, fixes: { total: 0, kev: 0, critical: 0, high: 0 }, remaining: [], introduced: [] };
+  const out = { mode, at: Date.now(), packages: 0, scanned: false, reason: null, fixes: { total: 0, kev: 0, critical: 0, high: 0 }, remaining: [], introduced: [], checked: [], fixed: [], ecosystem: null };
   if (!u) { out.reason = 'Not checked yet.'; return out; }
   const targets = u.pending.filter((x) => mode === 'all' || x.security);
   out.packages = targets.length;
+  // What was looked at, for the run's output: each package and its new version, and what the update fixes.
+  out.checked = targets.slice(0, 200).map((x) => ({ name: x.name, from: x.from || null, to: x.to || null, security: Boolean(x.security) }));
+  out.ecosystem = u.ecosystem || null;
   const pk = await db.get('SELECT list FROM host_packages WHERE host_id = ?', [h.id]);
   const installed = parseJson(pk?.list, []) || [];
   const srcOf = new Map(installed.map((x) => [x.name, x.source || x.name]));
@@ -455,6 +463,7 @@ export async function precheck(h, mode) {
   const now = await db.all('SELECT vuln_id, package, severity, kev, fix_pending FROM host_vulns WHERE host_id = ?', [h.id]);
   for (const r of now) {
     if (!r.fix_pending || !sources.has(r.package)) continue;
+    if (out.fixed.length < 100) out.fixed.push({ id: r.vuln_id, package: r.package, severity: r.severity || null, kev: Boolean(r.kev) });
     out.fixes.total++; if (r.kev) out.fixes.kev++; if (r.severity === 'critical') out.fixes.critical++; if (r.severity === 'high') out.fixes.high++;
   }
   const p = await prefs();
