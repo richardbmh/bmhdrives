@@ -108,6 +108,7 @@ test('CVSS 3 scores and severities from OSV records', () => {
 // ---- end to end ----------------------------------------------------------------------------------------
 const VULNS = {
   'DEBIAN-CVE-2024-1111': { id: 'DEBIAN-CVE-2024-1111', modified: '2024-06-01T00:00:00Z', upstream: ['CVE-2024-1111'], summary: 'openssl: a remote crash', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' }], affected: [{ package: { name: 'openssl', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '3.0.11-1~deb12u2' }] }] }] },
+  'DEBIAN-CVE-2024-9999': { id: 'DEBIAN-CVE-2024-9999', modified: '2024-06-01T00:00:00Z', upstream: ['CVE-2024-9999'], summary: 'badpkg: a hole in the new version', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }], affected: [{ package: { name: 'badpkg', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '1.1' }] }] }] },
   'DEBIAN-CVE-2023-2222': { id: 'DEBIAN-CVE-2023-2222', modified: '2024-01-01T00:00:00Z', upstream: ['CVE-2023-2222'], summary: 'zlib: a minor issue', affected: [{ package: { name: 'zlib', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }] }] },
 };
 before(async () => {
@@ -115,11 +116,12 @@ before(async () => {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
-      if (req.url === '/kev.json') { res.end(JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2024-1111' }] })); return; }
+      if (req.url === '/kev.json') { res.end(JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2024-1111' }, { cveID: 'CVE-2024-9999' }] })); return; }
       if (req.url === '/v1/querybatch') {
         const q = JSON.parse(body).queries;
         osvAsked.push(...q);
-        res.end(JSON.stringify({ results: q.map((x) => ({ vulns: x.package.name === 'openssl' ? [{ id: 'DEBIAN-CVE-2024-1111', modified: VULNS['DEBIAN-CVE-2024-1111'].modified }] : x.package.name === 'zlib' ? [{ id: 'DEBIAN-CVE-2023-2222', modified: VULNS['DEBIAN-CVE-2023-2222'].modified }] : [] })) }));
+        // Like osv.dev: openssl's hole is fixed in 3.0.11-1~deb12u2; badpkg's new version 1.1 brings in an exploited one.
+        res.end(JSON.stringify({ results: q.map((x) => ({ vulns: x.package.name === 'openssl' && x.version !== '3.0.11-1~deb12u2' ? [{ id: 'DEBIAN-CVE-2024-1111', modified: VULNS['DEBIAN-CVE-2024-1111'].modified }] : x.package.name === 'zlib' ? [{ id: 'DEBIAN-CVE-2023-2222', modified: VULNS['DEBIAN-CVE-2023-2222'].modified }] : x.package.name === 'badpkg' && x.version === '1.1' ? [{ id: 'DEBIAN-CVE-2024-9999', modified: VULNS['DEBIAN-CVE-2024-9999'].modified }] : [] })) }));
         return;
       }
       const m = /^\/v1\/vulns\/(.+)$/.exec(req.url);
@@ -316,12 +318,18 @@ test('a machine set to security updates only, or never to restart, holds to that
 test('scheduled updates: they need updates allowed, start on time, and say when they skipped', async () => {
   const h = await newHost('auto-vps');
   await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+  // A second host whose new versions carry a known exploited hole: its scheduled run holds back.
+  const held = await newHost('held-vps');
+  const BAD = { ...CHECK, installed_hash: 'eeeeffff00001111', pending: [{ name: 'badpkg', from: '1.0', to: '1.1', repo: 'Debian-Security:12/stable-security', security: true }] };
+  await call('/api/agent/updates', { method: 'POST', token: held.key, body: BAD });
+  await call('/api/agent/updates', { method: 'POST', token: held.key, body: { ...BAD, installed: [{ name: 'badpkg', version: '1.0', source: 'badpkg', source_version: '1.0' }] } });
   const at = new Date(Date.now() + 60000);
   const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   const auto = { enabled: true, mode: 'all', reboot: 'never', frequency: 'daily', time };
   assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, auto } })).status, 400, 'allowed first');
   const p = await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true, auto } });
   assert.equal(p.status, 200, JSON.stringify(p.data));
+  assert.equal((await call(`/api/hosts/${held.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true, auto: { ...auto, mode: 'security' } } })).status, 200);
   assert.ok(p.data.policy.next_auto > Date.now() && p.data.policy.next_auto <= at.getTime() + 1000);
   const cmd = await until(async () => (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update'), 75000);
   assert.deepEqual([cmd.args.mode, cmd.args.reboot], ['all', 'never']);
@@ -329,6 +337,12 @@ test('scheduled updates: they need updates allowed, start on time, and say when 
   assert.equal(d.runs[0].source, 'auto');
   assert.equal(d.policy.last_auto_result, 'Started');
   assert.ok(d.policy.next_auto > Date.now() + 23 * 3600000, 'then the same time tomorrow');
+  const hd = await until(async () => { const x = (await call(`/api/hosts/${held.id}/updates`, { token: admin })).data; return x.runs[0]?.status === 'cancelled' && x; }, 30000);
+  assert.equal(hd.runs[0].status, 'cancelled');
+  assert.match(hd.runs[0].message, /Held back.*CVE-2024-9999/);
+  assert.ok(!(await call('/api/agent/poll?wait=0', { token: held.key })).data.commands.some((c) => c.action === 'os_update'), 'nothing sent to the host');
+  const ev = (await call('/api/events?limit=50', { token: admin })).data.events.map((e) => e.title);
+  assert.ok(ev.includes('Scheduled updates held back on held-vps'));
 });
 
 test('a real agent: checks with a stand-in package manager, installs over HTTPS when allowed, sends its output', async () => {
@@ -398,4 +412,67 @@ test('adding or raising an administrator, a new password, an API key and a resto
   assert.match((await up.json()).error, /Enter your password/);
   const audit = JSON.stringify((await call('/api/audit?limit=100', { token: admin })).data);
   assert.ok(audit.includes('Wrong password when changing a user'));
+});
+
+test('security checks from the agent: sshd, accounts, firewall rules and unattended upgrades are read right', () => {
+  assert.deepEqual(agent.parseSshdT('port 22\npermitrootlogin without-password\npasswordauthentication yes\npermitemptypasswords no\n'), { root: 'without-password', password: 'yes', empty: 'no' });
+  assert.equal(agent.shadowEmpty('root:$y$j9T$abc:19000:0:99999:7:::\nguest::19000:0:99999:7:::\ndaemon:*:19000:0:99999:7:::\n'), 1, 'only the empty field counts; * and ! are locked');
+  assert.deepEqual(agent.extraRoot('root:x:0:0:root:/root:/bin/bash\ntoor:x:0:0::/root:/bin/sh\nbob:x:1000:1000::/home/bob:/bin/bash\n'), ['toor']);
+  assert.equal(agent.nftHasRules('table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}'), true);
+  assert.equal(agent.nftHasRules('table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t}\n}'), false, 'an empty accept-all table is no firewall');
+  assert.equal(agent.iptablesHasRules('-P INPUT ACCEPT\n'), false);
+  assert.equal(agent.iptablesHasRules('-P INPUT ACCEPT\n-A INPUT -p tcp --dport 22 -j ACCEPT\n'), true);
+  assert.equal(agent.aptAutoUpdates(['APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";']), true);
+  assert.equal(agent.aptAutoUpdates(['APT::Periodic::Unattended-Upgrade "0";']), false);
+});
+
+test('the posture score: each check costs its points, BmhDrives knows what patching would win, and unknown checks are dropped', async () => {
+  const h = await newHost('posture-vm');
+  const checks = [{ id: 'ssh_root', status: 'fail', detail: 'PermitRootLogin yes' }, { id: 'firewall', status: 'pass', detail: 'ufw' }, { id: 'auto_updates', status: 'warn' }, { id: 'rm_rf', status: 'fail' }, { id: 'aslr', status: 'nonsense' }];
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, installed_hash: 'posture000000001', checks } });
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, installed_hash: 'posture000000001', checks, installed: INSTALLED } });
+  const d = await until(async () => { const x = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data; return x.vulns_total === 2 && x; });
+  const ids = d.posture.checks.map((c) => c.id);
+  assert.ok(!ids.includes('rm_rf') && !ids.includes('aslr'), 'only known checks with a known status');
+  const ssh = d.posture.checks.find((c) => c.id === 'ssh_root');
+  assert.deepEqual([ssh.status, ssh.cost, ssh.detail], ['fail', 10, 'PermitRootLogin yes']);
+  assert.ok(ssh.fix && ssh.why, 'each check says why and how to fix it');
+  // 100 − 12 security waiting − 25 exploited − 6 high with a fix (a warning: half) − 10 root over SSH − 3 no auto updates (half of 5).
+  const cost = d.posture.checks.reduce((a, c) => a + c.cost, 0);
+  assert.equal(d.posture.score, 100 - cost);
+  assert.ok(d.posture.gain >= 12 + 25, 'installing the waiting updates clears the security and exploited checks');
+  assert.equal(d.summary.posture.score, d.posture.score);
+  // Automatic Updates in BmhDrives count as updates that install on their own.
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true, auto: { enabled: true, mode: 'security', frequency: 'weekly', weekday: 0, time: '03:00', reboot: 'never' } } });
+  const d2 = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data;
+  assert.equal(d2.posture.checks.find((c) => c.id === 'auto_updates').status, 'pass');
+  const all = (await call('/api/updates', { token: admin })).data;
+  assert.ok(all.posture.score != null && all.posture.hosts >= 1);
+  assert.ok(all.posture.wins.some((w) => w.name === 'posture-vm' && w.gain > 0));
+  assert.equal(typeof all.alerts, 'number');
+});
+
+test('before installing, the new versions are checked: what they fix, and that they carry no known hole', async () => {
+  const h = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'posture-vm');
+  const p = (await call(`/api/hosts/${h.id}/updates/precheck?mode=security`, { token: admin })).data.precheck;
+  assert.equal(p.packages, 1);
+  assert.deepEqual([p.fixes.total, p.fixes.kev], [1, 1], 'the openssl update fixes the exploited hole');
+  assert.equal(p.scanned, true);
+  assert.deepEqual([p.remaining.length, p.introduced.length], [0, 0], 'the new openssl has no known hole');
+  assert.ok(osvAsked.some((q) => q.package.name === 'openssl' && q.version === '3.0.11-1~deb12u2'), 'osv.dev was asked about the new version');
+  assert.equal((await call(`/api/hosts/${h.id}/updates/precheck?mode=security`, { token: (await call('/api/auth/login', { method: 'POST', body: { username: 'vw', password: 'viewer-pass-1' } })).data.token })).status, 403, 'not for viewers');
+});
+
+test('new updates on a host send a notification; Telegram chats need a real bot token', async () => {
+  const h = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'posture-vm');
+  const hk = await call(`/api/hosts/${h.id}/key`, { method: 'POST', token: admin });
+  const more = { ...CHECK, installed_hash: 'posture000000001', pending: [...CHECK.pending, { name: 'curl', from: '7.88.1-10+deb12u8', to: '7.88.1-10+deb12u9', repo: 'Debian:12/stable', security: false }] };
+  await call('/api/agent/updates', { method: 'POST', token: hk.data.key, body: more });
+  const ev = (await call('/api/events?limit=50', { token: admin })).data.events.map((e) => e.title);
+  assert.ok(ev.includes('1 new update on posture-vm'), ev.join('\n'));
+  await call('/api/agent/updates', { method: 'POST', token: hk.data.key, body: more });
+  const ev2 = (await call('/api/events?limit=50', { token: admin })).data.events.filter((e) => e.title === '1 new update on posture-vm');
+  assert.equal(ev2.length, 1, 'the same update isn’t announced twice');
+  const tg = await call('/api/channels/telegram-chats', { method: 'POST', token: admin, body: { bot_token: 'not-a-token' } });
+  assert.equal(tg.status, 400);
 });

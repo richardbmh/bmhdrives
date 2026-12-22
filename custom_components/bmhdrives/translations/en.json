@@ -52,6 +52,7 @@
       "host_drives": { "name": "Drives on host" },
       "host_updates": { "name": "Updates waiting" },
       "host_vulnerabilities": { "name": "Urgent vulnerabilities" },
+      "host_security_score": { "name": "Security score" },
       "drives_total": { "name": "Total drives" },
       "drives_attention": { "name": "Drives needing attention" }
     },

@@ -31,7 +31,7 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
         return out
 
     track_new(coordinator, async_add_entities, "drives_by_id", drive_entities)
-    track_new(coordinator, async_add_entities, "hosts_by_id", lambda host_id: [HostDrivesSensor(coordinator, host_id), HostUpdatesSensor(coordinator, host_id), HostVulnerabilitiesSensor(coordinator, host_id)])
+    track_new(coordinator, async_add_entities, "hosts_by_id", lambda host_id: [HostDrivesSensor(coordinator, host_id), HostUpdatesSensor(coordinator, host_id), HostVulnerabilitiesSensor(coordinator, host_id), HostSecurityScoreSensor(coordinator, host_id)])
 
 
 class HealthSensor(DriveEntity, SensorEntity):
@@ -226,6 +226,25 @@ class HostVulnerabilitiesSensor(HostEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         u = self.host.get("updates") or {}
         return {"known": u.get("vulns"), "exploited": u.get("exploited")}
+
+
+class HostSecurityScoreSensor(HostEntity, SensorEntity):
+    """The host's security score, 0 to 100, from its updates, vulnerabilities and security checks."""
+
+    _attr_icon = "mdi:shield-check"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "points"
+
+    def __init__(self, coordinator, host_id: str) -> None:
+        super().__init__(coordinator, host_id, "host_security_score")
+
+    @property
+    def native_value(self) -> int | None:
+        return (self.host.get("updates") or {}).get("score")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"grade": (self.host.get("updates") or {}).get("grade")}
 
 
 class CountSensor(HubEntity, SensorEntity):

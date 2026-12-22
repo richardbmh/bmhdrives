@@ -34,7 +34,7 @@ The server runs in Docker (recommended), with Node.js, or as a Home Assistant ap
 - [Self-tests and schedules](#self-tests-and-schedules)
 - [Drive care and recommended settings](#drive-care-and-recommended-settings)
 - [Bays](#bays) and [Warranty and drive details](#warranty-and-drive-details)
-- [Host updates and vulnerabilities](#host-updates-and-vulnerabilities): OS updates, CVEs, Update All and Automatic Updates, and VMs, containers and VPSes
+- [Host updates and vulnerabilities](#host-updates-and-vulnerabilities): OS updates, CVEs, the security score and checks, Update All and Automatic Updates, and VMs, containers and VPSes
 - [Notification channels](#notification-channels)
 - [Home Assistant](#home-assistant)
 - [Backup and restore](#backup-and-restore)
@@ -70,6 +70,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 - **Encrypted agents with one-click updates.** Agent connections are encrypted and pinned to the server's key by default. Updates are one click and are checked against checksums.
 - **Backup and restore.** Download one file, encrypted if you like, and keep daily backups. Restoring needs no restart.
 - **Host updates and vulnerabilities, in one place.** Every host's OS and package updates, which are security updates, which known vulnerabilities (CVEs) affect what it runs, and whether it needs a restart. Update one host, Update All in turn, or set Automatic Updates, on hosts you allow. VMs, Proxmox containers and VPSes join too, for their updates alone.
+- **A security score for every host.** Updates, vulnerabilities and two dozen read-only checks of how each machine is set up (SSH, accounts, firewall, encryption, Defender, Gatekeeper and more) add up to a score and a grade, with the patches that would raise it most, a 30-day trend, and how to fix each failed check. Before anything installs, the new versions are checked for known vulnerabilities.
 
 ## Get started
 
@@ -367,9 +368,9 @@ Pick what the host runs, then copy the one command shown and paste it on that ho
 
 <p align="center"><img src="docs/screenshot-updates.png" alt="The Updates page: eight hosts, four vulnerable, one up to date, with their updates and vulnerabilities" width="900"></p>
 
-**Updates** shows every host's operating system and package updates: Up To Date, Updates Available, Security Updates, Vulnerable (a known exploited vulnerability, or a critical or high one with a fix out) or Needs Restart, with how many updates wait, the vulnerabilities by severity, when it last checked and whether Automatic Updates are on. Press a count in the strip to show those hosts. **Check All Now** asks every agent to check again, and **Update All** (administrators) updates the hosts you pick in turn. Select a host to see its updates, its vulnerabilities, its update history with each run's output, and its update settings. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
+**Updates** (operators and administrators) opens on the **Security Score** of all your hosts, its trend over 30 days, and the **Biggest Wins**: the hosts whose waiting updates would raise the score most, each with **Install…**. Below, every host shows its score and grade, Up To Date, Updates Waiting, Security Updates Waiting, Vulnerable (a known exploited vulnerability, or a critical or high one with a fix out) or Restart Needed, how many updates wait, the vulnerabilities by severity, its type (machine, VM or container) and whether it takes updates from here. Filter by state or type, sort by any column, and press a count in the strip to show those hosts. **Check All For Updates** asks every agent to check again, and **Update All…** (administrators) updates the hosts you pick in turn. Select a host to see its security checks, its updates, its vulnerabilities, its update history with each run's output, and its update settings. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
 
-<p align="center"><img src="docs/screenshot-updates-host.png" alt="A Proxmox host's updates: eight waiting, three security, an exploited vulnerability, a restart needed, weekly security updates" width="900"></p>
+<p align="center"><img src="docs/screenshot-updates-host.png" alt="A Proxmox host's security score of 45 with its failed checks, its eight waiting updates, an exploited vulnerability, a restart needed, and weekly security updates" width="900"></p>
 
 ### Schedules
 
@@ -640,6 +641,36 @@ Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's o
 
 **Vulnerabilities** come from [osv.dev](https://osv.dev) for Debian, Ubuntu and Alpine: BmhDrives sends the names and versions of the installed packages, never a host name, and keeps the answers a day so a fleet of similar hosts asks once. Turn it off with **Look Up Vulnerabilities On osv.dev** in Settings. CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) list, fetched once a day, marks the ones attackers use. Each vulnerability shows whether a fix is out, and whether that fix is among the updates waiting: most arrive with the system's own updates.
 
+### The security score and security checks
+
+Every host that checks its updates gets a **score from 0 to 100** and a grade (A from 90, B from 80, C from 65, D from 50, then F). It starts at 100, and each check that fails takes its points off; one that could be better takes half:
+
+| Check | Points | From |
+|---|---|---|
+| No known exploited vulnerabilities (CISA's list) | 25 | BmhDrives |
+| No security updates waiting, and none waiting over a week (Settings) | 12 + 8 | BmhDrives |
+| No critical vulnerabilities with a fix; no high ones with a fix | 12; 6 | BmhDrives |
+| No restart waiting; agent current and over HTTPS; checked in the last two days | 4; 3; 3 | BmhDrives |
+| Every account has a password or is locked; only root has user id 0 | 15; 15 | Linux |
+| SSH doesn't take root's password; refuses empty passwords; uses keys | 10; 10; 5 | Linux |
+| Firewall on (ufw, firewalld, Proxmox, nftables or iptables; Windows and macOS firewalls) | 8 | Linux, Windows, macOS |
+| Memory address randomization on; AppArmor or SELinux enforcing; clock in sync | 8; 4; 2 | Linux |
+| Security updates install on their own (BmhDrives' Automatic Updates count) | 5 | All |
+| Microsoft Defender on; SMBv1 off; User Account Control on; BitLocker | 12; 10; 8; 5 | Windows |
+| System Integrity Protection on; Gatekeeper on; FileVault | 10; 8; 5 | macOS |
+
+The agent's checks only read: fixed commands (`sshd -T`, `ufw status`, `Get-MpComputerStatus`, `fdesetup status` and the like) and files, and they send yes or no and counts, never a password hash or an account name from `/etc/shadow`. Containers skip the checks that belong to their host (firewall, kernel), and the Docker agent sends none. Each check on a host's page says why it matters and, when it fails, how to fix it.
+
+All hosts together get the average, with the lowest host counted twice so one weak host isn't hidden. **Biggest Wins** lists what installing the waiting updates would add to each host, and what the whole score would become. A day when every host is fully patched starts a streak.
+
+The host page above shows them: pve-01 scores 45 (F), and installing its waiting updates would add 42.
+
+### Checking the new versions before installing
+
+Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A scheduled run **holds back** when the new versions would bring in a known exploited vulnerability the host doesn't have yet, and sends a notification; installing by hand still works.
+
+<p align="center"><img src="docs/screenshot-update-now.png" alt="Installing updates on a VPS: the new versions checked first, fixing three known vulnerabilities, with no known holes in the new versions" width="600"></p>
+
 ### Updating from BmhDrives
 
 Updates install only on a host allowed twice:
@@ -660,7 +691,11 @@ The **Remote Updates** column on the Updates page shows for each host whether it
 
 Only people can install updates: API keys can't, even with control access. The same password check guards adding an administrator, giving more access, resetting a password, making an API key and restoring a backup, so a stolen session can't make a second admin to get around it. Installing updates, Update All, and turning on remote updates or a wider schedule ask for the administrator's password again (people signed in through Home Assistant have none, so the typed confirmation stands alone); five wrong passwords pause it for a few minutes. Turning anything off never asks. Viewers don't see the Updates page, since it lists which hosts are vulnerable. Every update, scheduled ones included, every wrong password and every change to these settings is in the Activity log with who did it.
 
-<p align="center"><img src="docs/screenshot-update-now.png" alt="Update a host: security or all updates, restart if needed, type the host's name to confirm" width="440"> <img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, one at a time, stop at the first failure" width="440"></p>
+<p align="center"><img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, by type, one at a time, stop at the first failure" width="700"></p>
+
+**Notifications for updates.** Send them anywhere a channel goes; on the Updates page, **Get A Telegram Message When Updates Finish Or New Ones Arrive** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
+
+<p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel: three steps, Find My Chat, and the update notifications" width="600"></p>
 <p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>
 
 ### VMs, containers and VPSes
@@ -728,7 +763,7 @@ With the Home Assistant app, Home Assistant then finds the integration on its ow
 - **Last self-test**, when it finished, and **Self-test progress**
 - buttons: **Run short self-test**, **Run long self-test** and **Stop self-test**
 
-**For each host**: **Agent connection** (Connected or Disconnected), **Drives on host**, **Updates waiting** (with how many are security updates), **Urgent vulnerabilities** and **Restart needed**.
+**For each host**: **Agent connection** (Connected or Disconnected), **Drives on host**, **Updates waiting** (with how many are security updates), **Urgent vulnerabilities**, **Security score** (0 to 100, with the grade) and **Restart needed**.
 
 **For BmhDrives itself**: **Total drives** and **Drives needing attention**.
 
@@ -853,9 +888,11 @@ No listening port. Each agent connects out to the server's port 8443 (or 8097 fo
 | The server | `discord.com`, `api.telegram.org` (443) | Discord and Telegram notifications |
 | The server | The webhook address you set | Webhook notifications |
 | The server | Home Assistant (for example port 8123), or the Supervisor inside the app | Home Assistant notifications, and offering the integration |
+| The server | `api.osv.dev` (443) | Vulnerability lookups: package names and versions only, cached a day; off in Settings |
+| The server | `www.cisa.gov` (443) | CISA's known exploited list, once a day; off in Settings |
 | The install commands | The server (8443), your package manager, `nodejs.org` | Installing: smartmontools comes from apt, dnf, Homebrew or winget, and Node.js from `nodejs.org` or winget when the machine has no Node.js 22 |
 
-The server makes no other connections: it doesn't check for updates or send usage data.
+The server makes no other connections: it doesn't check for its own updates or send usage data.
 
 ## Security
 
@@ -864,6 +901,9 @@ The server makes no other connections: it doesn't check for updates or send usag
 - Passwords and sessions travel only over HTTPS from other machines (see [Encryption](#encryption)).
 - Passwords are hashed with scrypt.
 - Failed sign-ins are throttled per address and per account. The right password from an address the account signed in from before still gets in during the account pause.
+- Steps a stolen session shouldn't take alone ask for the administrator's password again: installing updates, Update All, allowing updates or a wider schedule, adding an administrator or giving someone more access, resetting a password, making an API key and restoring a backup. Five wrong tries pause it, and each is in the Activity log. API keys can do none of these. People signed in through Home Assistant have no BmhDrives password, so for them the typed confirmation stands alone.
+- A saved secret goes only where it was saved for: changing Home Assistant's address needs its token again, and changing an email channel's server or account needs its password again. Webhooks don't follow redirects, don't show what the far end answered, and can't point at a cloud metadata address.
+- Viewers see drives and hosts but not the Updates pages, since those list which hosts are vulnerable.
 
 **Codes, tokens and keys**
 
@@ -882,6 +922,8 @@ All of them are stored as hashes and can be revoked.
 - Agent updates come only over HTTPS (with the pinned key, or a trusted certificate), and each file is checked against its SHA-256 checksum before any file is replaced. The server can move an agent from HTTP to HTTPS only on the same machine.
 - Device names that start with `-` are refused, so they can't become `smartctl` options.
 - A host can report up to 256 drives, and Markdown in drive names stays literal in notifications.
+- Installing OS updates needs the machine's own consent (`BMHDRIVES_UPDATES=allow`, or `security` for security updates only; `BMHDRIVES_REBOOT=never` blocks restarts) and HTTPS set up by the install command. BmhDrives sends only which updates and whether to restart; package names come from the agent's own check and go to the package manager as arguments, never through a shell.
+- The security checks only read, and send yes or no and counts: no password hashes or account names from `/etc/shadow`.
 - The Enrollment Token stays on each agent host, so an agent can set itself up again after losing its key. After installing a batch of agents, select **Replace Enrollment Token** on the Add Agent page: hosts already set up keep their keys.
 
 **Behind a reverse proxy**

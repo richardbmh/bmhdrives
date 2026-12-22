@@ -37,7 +37,7 @@ const osvFake = (await import('node:http')).createServer((req, res) => {
     if (req.url === '/kev.json') return res.end(JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2026-22101' }] }));
     if (req.url === '/v1/querybatch') {
       const q = JSON.parse(body).queries;
-      return res.end(JSON.stringify({ results: q.map((x) => ({ vulns: Object.entries(DEMO_VULNS).filter(([id, v]) => v.pkg === x.package.name && id.startsWith(x.package.ecosystem.startsWith('Ubuntu') ? 'UBUNTU' : 'DEBIAN')).map(([id]) => ({ id, modified: '2026-12-01T00:00:00Z' })) })) }));
+      return res.end(JSON.stringify({ results: q.map((x) => ({ vulns: Object.entries(DEMO_VULNS).filter(([id, v]) => v.pkg === x.package.name && id.startsWith(x.package.ecosystem.startsWith('Ubuntu') ? 'UBUNTU' : 'DEBIAN') && !(v.fixed && String(x.version).localeCompare(v.fixed, 'en', { numeric: true }) >= 0)).map(([id]) => ({ id, modified: '2026-12-01T00:00:00Z' })) })) }));
     }
     const id = decodeURIComponent((/^\/v1\/vulns\/(.+)$/.exec(req.url) || [])[1] || '');
     const v = DEMO_VULNS[id];
@@ -288,6 +288,17 @@ const ubu = (name, from, to, security) => ({ name, from, to, security, repo: sec
 const pkgs = (list) => list.map(([name, version, source, sv]) => ({ name, version, source: source || name, source_version: sv || version }));
 const debInstalled = pkgs([['libssl3', '3.0.15-1~deb12u1', 'openssl'], ['openssl', '3.0.15-1~deb12u1'], ['openssh-server', '1:9.2p1-2+deb12u4', 'openssh'], ['zlib1g', '1:1.2.13.dfsg-1', 'zlib'], ['curl', '7.88.1-10+deb12u8'], ['bash', '5.2.15-2+b7', 'bash', '5.2.15-2']]);
 const ubuInstalled = pkgs([['libssl3t64', '3.0.13-0ubuntu3.4', 'openssl'], ['openssh-server', '1:9.6p1-3ubuntu13.8', 'openssh'], ['sudo', '1.9.15p5-3ubuntu5.2'], ['zlib1g', '1:1.3.dfsg-3.1ubuntu2.1', 'zlib']]);
+// The agent's security checks: id, status, detail.
+const ck = (...l) => l.map(([id, status, detail = null]) => ({ id, status, detail }));
+const SEC = {
+  'pve-01': ck(['ssh_root', 'fail', 'PermitRootLogin yes'], ['ssh_password', 'warn', 'PasswordAuthentication yes'], ['ssh_empty', 'pass'], ['empty_passwords', 'pass'], ['extra_root', 'pass'], ['auto_updates', 'warn'], ['firewall', 'pass', 'Proxmox firewall'], ['time_sync', 'pass'], ['mac_framework', 'pass', 'AppArmor'], ['aslr', 'pass', 'randomize_va_space 2']),
+  'vps-edge': ck(['ssh_root', 'pass', 'PermitRootLogin prohibit-password'], ['ssh_password', 'pass', 'PasswordAuthentication no'], ['ssh_empty', 'pass'], ['empty_passwords', 'pass'], ['extra_root', 'pass'], ['auto_updates', 'pass'], ['firewall', 'warn'], ['time_sync', 'pass'], ['mac_framework', 'pass', 'AppArmor'], ['aslr', 'pass', 'randomize_va_space 2']),
+  'web-ct': ck(['ssh_root', 'pass', 'PermitRootLogin prohibit-password'], ['ssh_password', 'pass', 'PasswordAuthentication no'], ['empty_passwords', 'pass'], ['extra_root', 'pass'], ['auto_updates', 'warn']),
+  'docs-vm': ck(['ssh_root', 'pass', 'PermitRootLogin no'], ['ssh_password', 'warn', 'PasswordAuthentication yes'], ['empty_passwords', 'pass'], ['extra_root', 'pass'], ['auto_updates', 'warn'], ['firewall', 'pass', 'firewalld'], ['time_sync', 'pass'], ['mac_framework', 'warn', 'SELinux permissive'], ['aslr', 'pass', 'randomize_va_space 2']),
+  'office-pc': ck(['win_defender', 'pass'], ['firewall', 'pass'], ['disk_encryption', 'warn'], ['win_uac', 'pass'], ['win_smb1', 'fail'], ['auto_updates', 'pass']),
+  'studio-mac': ck(['disk_encryption', 'pass'], ['firewall', 'warn'], ['mac_gatekeeper', 'pass'], ['mac_sip', 'pass'], ['auto_updates', 'pass']),
+  'garage-nas': ck(['ssh_root', 'pass', 'PermitRootLogin no'], ['ssh_password', 'warn', 'PasswordAuthentication yes'], ['empty_passwords', 'pass'], ['extra_root', 'pass'], ['aslr', 'pass', 'randomize_va_space 2']),
+};
 const CHECKS = {
   'garage-nas': { manager: 'truenas', supported: true, installs: false, modes: [], reason: 'appliance', pending: [{ name: 'TrueNAS', from: '24.10.1', to: '24.10.2', repo: 'TrueNAS', security: false }], reboot: { required: false } },
   'pve-01': { manager: 'apt', proxmox: true, supported: true, installs: true, modes: ['security', 'all'], ecosystem: 'Debian:12', guests: 6, reboot: { required: true, reason: 'Kernel 6.8.12-5-pve is installed; 6.8.12-4-pve is running' },
@@ -310,7 +321,7 @@ for (const h of made) {
   const c = CHECKS[h.name];
   if (!c) continue;
   const { installed, ...check } = c;
-  await call('/api/agent/updates', { method: 'POST', key: h.key, body: { allowed: h.agent.updates_allowed, installed_hash: installed ? `demo${h.name.replace(/\W/g, '')}` : null, installed, ...check } });
+  await call('/api/agent/updates', { method: 'POST', key: h.key, body: { allowed: h.agent.updates_allowed, installed_hash: installed ? `demo${h.name.replace(/\W/g, '')}` : null, installed, checks: SEC[h.name] || [], ...check } });
 }
 const id = (n) => made.find((h) => h.name === n).id;
 await call(`/api/hosts/${id('pve-01')}/update-policy`, { method: 'PUT', body: { password: 'demo-password-1', allow: true, auto: { enabled: true, mode: 'security', frequency: 'weekly', weekday: 0, time: '03:00', reboot: 'never' } } });
@@ -327,6 +338,9 @@ for (let d = 6; d >= 0; d--) {
   if (at.getTime() > now) continue;
   insU.run(`ur_demo_ct${d}`, id('web-ct'), 'auto', 'schedule', 'all', 'if-needed', 'done', at.getTime(), at.getTime() + 2000, at.getTime() + 74000, at.getTime() + 74000, 'Finished.', 0, d % 3 === 0 ? 3 : 1, d % 3 === 0 ? 1 : 0, 0, 0, 0, aptLog(d % 3 === 0 ? ['libc-bin', 'libc6', 'nginx'] : ['tzdata']));
 }
+// A month of the security score, climbing as updates went in, for the trend.
+const insP = db3.prepare('INSERT OR REPLACE INTO posture_history(day, score, hosts, fully_patched, ts) VALUES(?,?,?,?,?)');
+for (let d = 29; d >= 1; d--) insP.run(new Date(now - d * DAY).toISOString().slice(0, 10), Math.round(52 + (29 - d) * 0.75 + (d % 4 === 0 ? -3 : 0)), 7, d < 5 ? 2 : 1, now - d * DAY);
 const sun = new Date(now - ((new Date(now).getDay() || 7) * DAY)); sun.setHours(3, 0, 0, 0);
 insU.run('ur_demo_pve', id('pve-01'), 'auto', 'schedule', 'security', 'never', 'done', sun.getTime(), sun.getTime() + 3000, sun.getTime() + 96000, sun.getTime() + 96000, 'Finished. A restart is needed to finish.', 0, 5, 2, 3, 0, 1, aptLog(['libexpat1', 'libgnutls30']));
 insU.run('ur_demo_win', id('office-pc'), 'manual', 'admin', 'security', 'if-needed', 'failed', now - 3 * DAY, now - 3 * DAY + 4000, now - 3 * DAY + 610000, now - 3 * DAY + 610000, 'Failed (exit code 1). The end of the output shows why.', 1, 2, 1, 2, 1, 0,

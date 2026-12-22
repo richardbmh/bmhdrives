@@ -232,7 +232,7 @@ function App() {
   else if (a === 'updates' && b) page = <UpdatesHost id={b} key={b} />;
   else if (a === 'updates') page = <Updates />;
   else if (a === 'schedules') page = <Schedules />;
-  else if (a === 'alerts' || a === 'notifications') page = <Alerts />;
+  else if (a === 'alerts' || a === 'notifications') page = <Alerts preset={b} key={b || ''} />;
   else if (a === 'about') page = <About />;
   else if (a === 'settings' && can('admin')) page = <Settings />;
   else if (a === 'users' && can('admin')) page = <Users />;

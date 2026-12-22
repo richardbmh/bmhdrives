@@ -730,7 +730,7 @@ async function checkUpdates({ refresh = true } = {}) {
   if (FAKE_PACKAGES) {
     const f = fakeData() || {};
     const c = f.after && f.updated ? f.after : f.check || {};
-    return { result: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [], security: 0, reboot: { required: false, reason: null }, ...c, virt, allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, checked_at: Date.now(), took_ms: Date.now() - t0 }, installed: f.installed || null };
+    return { result: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [], security: 0, reboot: { required: false, reason: null }, ...c, virt, allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, checks: f.checks || [], checked_at: Date.now(), took_ms: Date.now() - t0 }, installed: f.installed || null };
   }
   const sys = system();
   const rel = osRelease(read('/etc/host-os-release') || read('/etc/os-release'));
@@ -800,10 +800,130 @@ async function checkUpdates({ refresh = true } = {}) {
     }
     if (det.supported && !['softwareupdate', 'windows', 'truenas', 'unraid'].includes(det.manager)) res.reboot = await rebootNeeded(det, virt);
   } catch (e) { res.error = e.message; }
+  // A Docker agent sees its own container, not the machine, so it reports no checks.
+  try { res.checks = container ? [] : await securityChecks({ platform: sys.platform, manager: det.manager, virt, container }); } catch (e) { log.warn(`security checks: ${e.message}`); res.checks = []; }
   res.pending = res.pending.slice(0, 2000);
   res.security = res.pending.filter((p) => p.security).length;
   res.checked_at = Date.now(); res.took_ms = Date.now() - t0;
   return { result: res, installed };
+}
+
+// ---- security checks ---------------------------------------------------------------------------------
+// Read-only checks of how this machine is set up, the kind every hardening guide starts with (CIS and the
+// like). Fixed commands and files only, nothing changed, and nothing secret sent: counts and yes or no.
+// Each is { id, status: pass | warn | fail | na, detail }. BmhDrives adds what each means and how to fix it.
+export function parseSshdT(text) {
+  const kv = new Map(String(text || '').split('\n').map((l) => l.trim().toLowerCase().split(/\s+/)).filter((x) => x.length >= 2).map(([k, ...v]) => [k, v.join(' ')]));
+  return { root: kv.get('permitrootlogin') || null, password: kv.get('passwordauthentication') || null, empty: kv.get('permitemptypasswords') || null };
+}
+export function shadowEmpty(text) {
+  // Only how many accounts have an empty password field: never names or hashes.
+  return String(text || '').split('\n').filter((l) => l.includes(':')).filter((l) => l.split(':')[1] === '').length;
+}
+export function extraRoot(text) {
+  return String(text || '').split('\n').map((l) => l.split(':')).filter((f) => f.length > 3 && f[2] === '0' && f[0] !== 'root').map((f) => f[0]).slice(0, 10);
+}
+export function nftHasRules(text) {
+  const t = String(text || '');
+  return /hook input[^\n]*policy drop/.test(t) || t.split('\n').filter((l) => /^\s+(ip|ip6|tcp|udp|ct|iif|meta|counter|accept|drop|reject)\b/.test(l)).length > 3;
+}
+export function iptablesHasRules(text) {
+  const lines = String(text || '').split('\n').filter(Boolean);
+  return lines.some((l) => /^-P INPUT (DROP|REJECT)/.test(l)) || lines.filter((l) => /^-A INPUT/.test(l)).length > 0;
+}
+export function aptAutoUpdates(files) {
+  const all = files.join('\n');
+  return /APT::Periodic::Unattended-Upgrade\s+"?1"?/.test(all);
+}
+
+const WIN_SECURITY = `
+$ErrorActionPreference = 'SilentlyContinue'
+$o = @{}
+try { $m = Get-MpComputerStatus; $o.defender = [bool]($m.AntivirusEnabled -and $m.RealTimeProtectionEnabled) } catch { $o.defender = $null }
+try { $p = @(Get-NetFirewallProfile); $o.firewall = [bool](($p | Where-Object { -not $_.Enabled }).Count -eq 0 -and $p.Count -gt 0) } catch { $o.firewall = $null }
+try { $b = Get-BitLockerVolume -MountPoint $env:SystemDrive; $o.bitlocker = [string]$b.ProtectionStatus } catch { $o.bitlocker = $null }
+try { $o.uac = [int](Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA } catch { $o.uac = $null }
+try { $o.smb1 = [bool](Get-SmbServerConfiguration).EnableSMB1Protocol } catch { $o.smb1 = $null }
+try { $o.noauto = [int](Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU').NoAutoUpdate } catch { $o.noauto = 0 }
+$o | ConvertTo-Json -Compress
+`;
+
+export async function securityChecks({ platform, manager, virt, container }) {
+  const out = [];
+  const add = (id, status, detail = null) => out.push({ id, status, detail: detail ? String(detail).slice(0, 160) : null });
+  if (FAKE_PACKAGES) return (fakeData() || {}).checks || [];
+  if (platform === 'windows') {
+    const r = await sh(POWERSHELL(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_SECURITY], { timeout: 120000 });
+    let w = null; try { w = JSON.parse(r.stdout.trim()); } catch { /* none */ }
+    if (!w) return out;
+    add('win_defender', w.defender == null ? 'na' : w.defender ? 'pass' : 'fail');
+    add('firewall', w.firewall == null ? 'na' : w.firewall ? 'pass' : 'fail');
+    add('disk_encryption', w.bitlocker == null ? 'na' : /^(On|1)$/i.test(w.bitlocker) ? 'pass' : 'warn');
+    add('win_uac', w.uac == null ? 'na' : w.uac === 1 ? 'pass' : 'fail');
+    add('win_smb1', w.smb1 == null ? 'na' : w.smb1 ? 'fail' : 'pass');
+    add('auto_updates', w.noauto === 1 ? 'warn' : 'pass');
+    return out;
+  }
+  if (platform === 'macos') {
+    const fv = await sh('/usr/bin/fdesetup', ['status'], { timeout: 20000 });
+    add('disk_encryption', fv.code !== 0 ? 'na' : /FileVault is On/.test(fv.stdout) ? 'pass' : 'warn');
+    const fw = await sh('/usr/libexec/ApplicationFirewall/socketfilterfw', ['--getglobalstate'], { timeout: 20000 });
+    add('firewall', fw.code !== 0 && !fw.stdout ? 'na' : /enabled/i.test(fw.stdout) ? 'pass' : 'warn');
+    const gk = await sh('/usr/sbin/spctl', ['--status'], { timeout: 20000 });
+    add('mac_gatekeeper', !gk.stdout && !gk.stderr ? 'na' : /assessments enabled/.test(gk.stdout + gk.stderr) ? 'pass' : 'fail');
+    const sip = await sh('/usr/bin/csrutil', ['status'], { timeout: 20000 });
+    add('mac_sip', !sip.stdout ? 'na' : /enabled\./.test(sip.stdout) ? 'pass' : 'fail');
+    const au = await sh('/usr/bin/defaults', ['read', '/Library/Preferences/com.apple.SoftwareUpdate', 'CriticalUpdateInstall'], { timeout: 20000 });
+    add('auto_updates', au.code !== 0 ? 'warn' : au.stdout.trim() === '1' ? 'pass' : 'warn');
+    return out;
+  }
+  if (platform !== 'linux' && platform !== 'proxmox' && platform !== 'truenas' && platform !== 'unraid' && platform !== 'homeassistant') return out;
+  const host = !container && virt?.kind !== 'container';
+  // SSH, as sshd itself reads its settings (Include files and Match defaults too).
+  if (hasCmd('sshd')) {
+    const t = await sh('sshd', ['-T', '-C', 'user=root,host=localhost,addr=127.0.0.1'], { timeout: 20000 });
+    const c = t.code === 0 ? parseSshdT(t.stdout) : null;
+    if (c?.root) add('ssh_root', c.root === 'yes' ? 'fail' : 'pass', `PermitRootLogin ${c.root}`);
+    if (c?.password) add('ssh_password', c.password === 'yes' ? 'warn' : 'pass', `PasswordAuthentication ${c.password}`);
+    if (c?.empty) add('ssh_empty', c.empty === 'yes' ? 'fail' : 'pass');
+  } else add('ssh_root', 'na');
+  // Accounts: an empty password, or a second account with root's user id.
+  const shadow = read('/etc/shadow');
+  if (shadow) { const n = shadowEmpty(shadow); add('empty_passwords', n ? 'fail' : 'pass', n ? `${n} account${n === 1 ? '' : 's'}` : null); }
+  const extra = extraRoot(read('/etc/passwd'));
+  add('extra_root', extra.length ? 'fail' : 'pass', extra.length ? extra.join(', ') : null);
+  // Updates that install on their own (BmhDrives' own schedule counts too; the server adds that).
+  if (manager === 'apt') {
+    const dir = '/etc/apt/apt.conf.d';
+    let files = []; try { files = fs.readdirSync(dir).map((f) => read(path.join(dir, f))); } catch { /* none */ }
+    add('auto_updates', aptAutoUpdates(files) && hasCmd('unattended-upgrade') ? 'pass' : 'warn');
+  } else if (manager === 'dnf' || manager === 'yum') {
+    let on = false;
+    for (const u of ['dnf-automatic-install.timer', 'dnf-automatic.timer', 'dnf5-automatic.timer']) {
+      const r = await sh('systemctl', ['is-enabled', u], { timeout: 10000 });
+      if (r.stdout.trim() === 'enabled') on = true;
+    }
+    add('auto_updates', on ? 'pass' : 'warn');
+  }
+  if (!host) return out;
+  // A firewall: ufw, firewalld, Proxmox's, or rules in nftables or iptables.
+  let fw = null;
+  if (hasCmd('ufw')) { const r = await sh('ufw', ['status'], { timeout: 20000 }); if (/Status: active/.test(r.stdout)) fw = 'ufw'; }
+  if (!fw && hasCmd('firewall-cmd')) { const r = await sh('firewall-cmd', ['--state'], { timeout: 20000 }); if (/^running/.test(r.stdout.trim())) fw = 'firewalld'; }
+  if (!fw && hasCmd('pve-firewall')) { const r = await sh('pve-firewall', ['status'], { timeout: 20000 }); if (/Status: enabled/.test(r.stdout)) fw = 'Proxmox firewall'; }
+  if (!fw && hasCmd('nft')) { const r = await sh('nft', ['list', 'ruleset'], { timeout: 20000 }); if (r.code === 0 && nftHasRules(r.stdout)) fw = 'nftables'; }
+  if (!fw && hasCmd('iptables')) { const r = await sh('iptables', ['-S', 'INPUT'], { timeout: 20000 }); if (r.code === 0 && iptablesHasRules(r.stdout)) fw = 'iptables'; }
+  add('firewall', fw ? 'pass' : 'warn', fw);
+  // The clock: certificates and logs need the right time.
+  if (hasCmd('timedatectl')) { const r = await sh('timedatectl', ['show', '-p', 'NTPSynchronized', '--value'], { timeout: 10000 }); if (r.code === 0) add('time_sync', r.stdout.trim() === 'yes' ? 'pass' : 'warn'); }
+  // Mandatory access control: AppArmor or SELinux enforcing.
+  const aa = read('/sys/module/apparmor/parameters/enabled');
+  const se = read('/sys/fs/selinux/enforce');
+  add('mac_framework', aa === 'Y' || se === '1' ? 'pass' : se === '0' ? 'warn' : 'warn', aa === 'Y' ? 'AppArmor' : se === '1' ? 'SELinux enforcing' : se === '0' ? 'SELinux permissive' : null);
+  // Address space layout randomization, on in every distribution unless someone turned it off.
+  const aslr = read('/proc/sys/kernel/randomize_va_space');
+  if (aslr) add('aslr', aslr === '2' ? 'pass' : 'fail', `randomize_va_space ${aslr}`);
+  return out;
 }
 
 let lastInstalledHash = null; // what the server has: the full list goes again only when it changes

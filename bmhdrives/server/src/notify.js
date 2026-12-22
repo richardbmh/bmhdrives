@@ -51,6 +51,9 @@ export function cleanChannel(input, before = null) {
   } else {
     cfg = { url: str(c.url, 1000), secret: str(keep('secret'), 200) };
     if (!isUrl(cfg.url)) throw new HttpError(400, 'Enter a web address starting with http:// or https://.');
+    // Not a cloud provider's metadata address (169.254.x.x, fe80::), which holds the machine's own credentials.
+    const host = new URL(cfg.url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (/^169\.254\.|^fe80:|^metadata(\.google\.internal)?$/.test(host) || host === '100.100.100.200') throw new HttpError(400, 'That address is a cloud metadata service, not a webhook. Enter your webhook’s address.');
   }
   const events = (Array.isArray(input.events) ? input.events : Object.entries(EVENT_KINDS).filter(([, v]) => v.default && !v.hidden).map(([k]) => k)).filter((k) => k in EVENT_KINDS);
   return { kind, name: str(input.name, 80) || defaultName(kind), enabled: input.enabled === false ? 0 : 1, config: cfg, events };
@@ -61,10 +64,13 @@ const defaultName = (k) => ({ homeassistant: 'Home Assistant', email: 'Email', d
 const LEVEL_COLOR = { critical: 0xe5484d, warning: 0xe5a93b, positive: 0x8fe3b8, info: 0x7db4ff };
 const LEVEL_MARK = { critical: '🔴', warning: '🟠', positive: '🟢', info: '🔵' };
 
-async function post(url, body, headers = {}) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body, signal: AbortSignal.timeout(15000) });
+async function post(url, body, headers = {}, { echo = true } = {}) {
+  // Redirects aren't followed: a webhook can't bounce the request to an address it wasn't saved with.
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+  if (r.status >= 300 && r.status < 400) throw new Error(`answered ${r.status}, a redirect, which BmhDrives doesn’t follow. Enter the final address.`);
   if (!r.ok) {
     let detail = '';
+    if (!echo) throw new Error(`answered ${r.status}`);
     try { detail = (await r.text()).slice(0, 200); } catch { /* none */ }
     throw new Error(`answered ${r.status}${detail ? `: ${detail}` : ''}`);
   }
@@ -102,7 +108,8 @@ export async function send(channel, list) {
   } else if (channel.kind === 'webhook') {
     const body = JSON.stringify({ source: 'bmhdrives', version: config.version, events: list.map(({ sent, ...e }) => e) });
     const sig = cfg.secret ? { 'X-BmhDrives-Signature': `sha256=${crypto.createHmac('sha256', cfg.secret).update(body).digest('hex')}` } : {};
-    await post(cfg.url, body, sig);
+    // Only the status comes back for a webhook: its answer could be from any address on the network.
+    await post(cfg.url, body, sig, { echo: false });
   } else if (channel.kind === 'email') {
     const nodemailer = (await import('nodemailer')).default;
     const t = nodemailer.createTransport({

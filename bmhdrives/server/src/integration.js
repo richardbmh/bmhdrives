@@ -37,7 +37,7 @@ export async function integrationState({ since = null } = {}) {
       const u = h.local ? null : await hostSummary(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id]));
       return {
         id: h.id, name: h.name, platform: h.platform, os: h.os, local: h.local, offline: h.offline, last_seen: h.last_seen, drive_count: h.drive_count, agent_version: h.agent_version,
-        updates: u && u.pending != null ? { state: u.state, pending: u.pending, security: u.security, reboot: Boolean(u.reboot?.required), vulns: u.vulns.total, urgent: u.vulns.urgent, exploited: u.vulns.kev, checked_at: u.checked_at } : null,
+        updates: u && u.pending != null ? { state: u.state, pending: u.pending, security: u.security, reboot: Boolean(u.reboot?.required), vulns: u.vulns.total, urgent: u.vulns.urgent, exploited: u.vulns.kev, checked_at: u.checked_at, score: u.posture?.score ?? null, grade: u.posture?.grade ?? null } : null,
       };
     })),
     schedules: schedules.map(publicSchedule).map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, wake_drives: s.wake_drives, wake_after_days: s.wake_after_days, kind: s.kind, frequency: s.frequency, time: s.time, next_run: s.next_run, last_run: s.last_run })),

@@ -119,4 +119,9 @@ export const MIGRATIONS = [
     'CREATE INDEX update_runs_host ON update_runs(host_id, created_at)',
     'CREATE INDEX update_runs_batch ON update_runs(batch_id)',
   ]],
+  // The security posture score once a day, and what a run's vulnerability check of the new versions found.
+  ['0013-posture', [
+    'CREATE TABLE posture_history (day TEXT PRIMARY KEY, score REAL, hosts INTEGER, fully_patched INTEGER, ts INTEGER)',
+    'ALTER TABLE update_runs ADD COLUMN precheck TEXT',
+  ]],
 ];

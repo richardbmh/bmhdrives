@@ -62,6 +62,7 @@ const shots = [
   ['updates-host', `/updates/${host('pve-01')}`, 'dark', 0],
   ['update-now', `/updates/${host('vps-edge')}|Install Updates…`, 'dark', 1000],
   ['update-run', `/updates/${host('web-ct')}|Automatic`, 'dark', 1000],
+  ['telegram', '/alerts/telegram-updates', 'dark', 1000],
   ['schedules', '/schedules', 'dark', 520],
   ['add-schedule', '/schedules|Add Schedule', 'dark', 880],
   ['notifications', '/alerts', 'dark', 1260],

@@ -520,6 +520,7 @@ router.post('/api/agent/os-update', async (req) => {
 });
 router.get('/api/updates', role('operator'), async () => updates.overview());
 router.post('/api/updates/check', role('operator'), async (req) => {
+  if (overLimit('ucheck-all', 3, 60000)) throw new HttpError(429, 'Every host was just asked to check. Give it a minute.');
   const ids = (await db.all("SELECT id FROM hosts WHERE local = 0 AND disabled = 0 AND offline = 0 AND json_extract(agent_info, '$.caps') LIKE '%packages%'")).map((r) => r.id);
   for (const id of ids) await updates.requestCheck(id).catch(() => {});
   await audit({ req, action: 'updates.check', summary: `Asked ${ids.length} host${ids.length === 1 ? '' : 's'} to check for updates` });
@@ -538,7 +539,17 @@ router.get('/api/hosts/:id/updates', role('operator'), async (req) => {
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
   return updates.hostDetail(h);
 });
+router.get('/api/hosts/:id/updates/precheck', role('operator'), async (req) => {
+  const h = await db.get('SELECT * FROM hosts WHERE id = ? AND local = 0', [req.params.id]);
+  if (!h) throw new HttpError(404, 'That host wasn’t found.');
+  const mode = req.query.get('mode') === 'all' ? 'all' : 'security';
+  // Each one can ask osv.dev about every package waiting (cached for a day).
+  if (overLimit(`precheck|${req.user.id}`, 30, 600000)) throw new HttpError(429, 'Too many checks in a short time. Wait a few minutes.');
+  return { precheck: await updates.precheck(h, mode) };
+});
 router.post('/api/hosts/:id/updates/check', role('operator'), async (req) => {
+  // A check runs the package manager on the host: a few a minute is plenty.
+  if (overLimit(`ucheck|${req.params.id}`, 3, 60000)) throw new HttpError(429, 'A check was just asked for. Give it a minute.');
   await updates.requestCheck(req.params.id);
   return { asked: true };
 });
@@ -570,7 +581,7 @@ router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
 router.get('/api/update-runs/:id', role('operator'), async (req) => {
   const r = await db.get('SELECT ur.*, h.name AS host_name FROM update_runs ur JOIN hosts h ON h.id = ur.host_id WHERE ur.id = ?', [req.params.id]);
   if (!r) throw new HttpError(404, 'That update run wasn’t found.');
-  return { run: r };
+  return { run: { ...r, precheck: parseJson(r.precheck, null) } };
 });
 router.post('/api/update-runs/:id/cancel', role('admin'), async (req) => {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t change update runs. Sign in as an administrator.');
@@ -642,6 +653,29 @@ router.put('/api/channels/:id', role('admin'), async (req) => {
   await db.run('UPDATE channels SET name = ?, enabled = ?, config = ?, events = ? WHERE id = ?', [c.name, c.enabled, JSON.stringify(c.config), JSON.stringify(c.events), before.id]);
   await audit({ req, action: 'channel.update', entity_type: 'channel', entity_id: before.id, summary: `Updated alert channel “${c.name}”` });
   return { channel: publicChannel(await db.get('SELECT * FROM channels WHERE id = ?', [before.id])) };
+});
+// Telegram: the chats that messaged this bot lately, so nobody has to dig the chat id out of a URL.
+router.post('/api/channels/telegram-chats', role('admin'), async (req) => {
+  const b = await readJson(req);
+  let token = String(b.bot_token || '').trim();
+  if (b.channel && (!token || token.startsWith('•'))) {
+    const c = await db.get("SELECT config FROM channels WHERE id = ? AND kind = 'telegram'", [String(b.channel)]);
+    token = parseJson(c?.config, {})?.bot_token || '';
+  }
+  if (!/^\d+:[\w-]{20,}$/.test(token)) throw new HttpError(400, 'Paste the bot token from @BotFather first.');
+  if (overLimit(`tg|${req.user.id}`, 20, 600000)) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
+  let d;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=50&allowed_updates=%5B%22message%22,%22channel_post%22,%22my_chat_member%22%5D`, { signal: AbortSignal.timeout(15000) });
+    d = await r.json();
+  } catch { throw new HttpError(502, 'Telegram couldn’t be reached. Try again.'); }
+  if (!d?.ok) throw new HttpError(400, d?.error_code === 401 ? 'Telegram doesn’t know this bot token. Copy it again from @BotFather.' : 'Telegram refused: turn off the bot’s webhook, or try again.');
+  const chats = new Map();
+  for (const u of d.result || []) {
+    const c = u.message?.chat || u.channel_post?.chat || u.my_chat_member?.chat;
+    if (c?.id != null) chats.set(String(c.id), { id: String(c.id), name: String(c.title || [c.first_name, c.last_name].filter(Boolean).join(' ') || c.username || c.id).slice(0, 80), type: c.type });
+  }
+  return { chats: [...chats.values()].slice(0, 20) };
 });
 router.post('/api/channels/:id/test', role('admin'), async (req) => {
   const c = await db.get('SELECT * FROM channels WHERE id = ?', [req.params.id]);
