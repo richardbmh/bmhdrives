@@ -198,7 +198,7 @@ export function agentState(h, latest) {
   return {
     status: h.disabled ? 'off' : !h.last_seen ? 'waiting' : h.offline ? 'offline' : h.error ? 'problem' : 'ok',
     version,
-    outdated: Boolean(version && latest && version !== latest),
+    outdated: Boolean(!h.local && version && latest && version !== latest), // the server itself is "Built In": it has no agent
     canUpdate: Array.isArray(a.caps) && a.caps.includes('update'),
     secure: h.secure,
     pinned: Boolean(a.pinned),
