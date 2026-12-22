@@ -136,8 +136,9 @@ const HOSTS = [
       drive('smart-nvme.json', '/dev/nvme0', { model: 'Samsung SSD 980 PRO 1TB', bytes: 1e12, temp: 41, hours: 9120, wear: 4 }),
     ],
     storage: { pools: [
-      { name: 'tank', kind: 'zfs', size: 50e12, used: 31.4e12, free: 18.6e12, health: 'online', members: ['ata-WDC_WD140EDGZ-11B2DA2_9LG5K2RA', 'ata-WDC_WD140EDGZ-11B2DA2_9LG5M8TP', 'ata-WDC_WD140EDGZ-11B2DA2_Y5H3ZB1C', 'ata-ST8000VN004-2M2101_WSD4Q7RX'].map((m) => ({ path: `/dev/disk/by-id/${m}`, state: 'ONLINE' })), scan: 'scrub repaired 0B in 05:12:41 with 0 errors on Sun Dec 13 05:36:02 2026' },
-      { name: 'apps', kind: 'zfs', size: 0.96e12, used: 0.21e12, free: 0.75e12, health: 'online', members: [], scan: null },
+      { name: 'tank', kind: 'zfs', size: 42e12, used: 24.6e12, free: 17.4e12, health: 'online', members: ['ata-WDC_WD140EDGZ-11B2DA2_9LG5K2RA', 'ata-WDC_WD140EDGZ-11B2DA2_9LG5M8TP', 'ata-WDC_WD140EDGZ-11B2DA2_Y5H3ZB1C'].map((m) => ({ path: `/dev/disk/by-id/${m}`, state: 'ONLINE' })), scan: 'scrub repaired 0B in 05:12:41 with 0 errors on Sun Dec 13 05:36:02 2026' },
+      { name: 'backup', kind: 'zfs', size: 8e12, used: 5.1e12, free: 2.9e12, health: 'online', members: [{ path: '/dev/disk/by-id/ata-ST8000VN004-2M2101_WSD4Q7RX', state: 'ONLINE' }], scan: 'scrub repaired 0B in 03:48:10 with 0 errors on Sun Dec 13 04:12:55 2026' },
+      { name: 'apps', kind: 'zfs', size: 0.96e12, used: 0.21e12, free: 0.75e12, health: 'online', members: [{ path: '/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0R412873', state: 'ONLINE' }], scan: 'scrub repaired 0B in 00:04:12 with 0 errors on Sun Dec 13 00:28:30 2026' },
     ], arrays: [], volumes: [] },
     bays: { model: 'Garage NAS', preset: 'nas6', bays: { count: 6, cols: 6, orientation: 'vertical', form: '3.5' }, m2: { count: 2 }, place: ['b1', 'b2', 'b3', 'b4', 'b6', 'm1'] },
   },
@@ -150,7 +151,7 @@ const HOSTS = [
     ],
   },
   {
-    name: 'media-server', system: { hostname: 'media-server', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'Intel(R) Core(TM) i5-12400', memory_bytes: 16e9 }, agent: { ...agentInfo('systemd', '0.4.2'), url: `http://10.0.0.20:${HTTP}`, pinned: false }, plain: true,
+    name: 'media-server', system: { hostname: 'media-server', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'Intel(R) Core(TM) i5-12400', memory_bytes: 16e9 }, agent: { ...agentInfo('systemd', '0.5.0'), url: `http://10.0.0.20:${HTTP}`, pinned: false }, plain: true,
     drives: [
       drive('smart-ata.json', '/dev/sda', { model: 'WDC WD180EDGZ-11B2DA0', family: 'Western Digital Ultrastar DC HC550', bytes: 18 * TB, temp: 36, hours: 15800 }),
       drive('smart-ata.json', '/dev/sdb', { model: 'WDC WD180EDGZ-11B2DA0', family: 'Western Digital Ultrastar DC HC550', bytes: 18 * TB, temp: 37, hours: 15796 }),
@@ -252,15 +253,25 @@ for (let i = 30; i >= 1; i--) insR.run(worn.id, now - i * DAY, i > 6 ? 'healthy'
 
 // Self-test history.
 const insT = db.prepare('INSERT INTO tests(id, drive_id, kind, source, requested_by, requested_at, started_at, finished_at, status, message, hours) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+// The weekly short test ran on Sundays at 03:00 and the quarterly long one on the first Saturday of
+// October; this afternoon Jordan ran three short tests by hand (the notices at the bottom left).
 let tn = 0;
+const sun = new Date(now - ((new Date(now).getDay() || 7) * DAY)); sun.setHours(3, 0, 0, 0);
+const firstSat = (y, m) => { const d = new Date(y, m, 1, 1, 0, 0, 0); d.setDate(1 + ((6 - d.getDay() + 7) % 7)); return d; };
+const lastLong = (() => { const t = new Date(now); let m = t.getMonth() - ((t.getMonth() - 9 + 12) % 3); let y = t.getFullYear(); if (m < 0) { m += 12; y--; } let d = firstSat(y, m); if (d.getTime() > now) { m -= 3; if (m < 0) { m += 12; y--; } d = firstSat(y, m); } return d; })();
+const ago = (t) => Math.round((now - t) / HOUR);
+const manual = new Map([[vm.id, [12, 'passed', 'Completed without error']], [sick.id, [30, 'failed', 'Completed: read failure']], [worn.id, [48, 'aborted', 'Aborted by host']]]);
 for (const d of allDrives) {
-  for (let w = 1; w <= 6; w++) {
-    const at = now - (w - 1) * 7 * DAY - 3 * HOUR;
-    const failed = d.id === sick.id && w <= 2;
-    insT.run(`t_demo${++tn}`, d.id, 'short', 'schedule', 'schedule', at, at, at + 2 * 60000, failed ? 'failed' : 'passed', failed ? 'Completed: read failure' : 'Completed without error', (d.power_on_hours || 0) - (w - 1) * 168 - 3);
+  const poh = d.power_on_hours || 0;
+  for (let w = 0; w < 6; w++) {
+    const at = sun.getTime() - w * 7 * DAY;
+    const failed = d.id === sick.id && w <= 1;
+    insT.run(`t_demo${++tn}`, d.id, 'short', 'schedule', 'schedule', at, at, at + 2 * 60000, failed ? 'failed' : 'passed', failed ? 'Completed: read failure' : 'Completed without error', poh - ago(at));
   }
-  const at = now - 45 * DAY;
-  insT.run(`t_demo${++tn}`, d.id, 'long', 'schedule', 'schedule', at, at, at + 9 * HOUR, 'passed', 'Completed without error', (d.power_on_hours || 0) - 1080);
+  const at = lastLong.getTime();
+  insT.run(`t_demo${++tn}`, d.id, 'long', 'schedule', 'schedule', at, at, at + 9 * HOUR, 'passed', 'Completed without error', poh - ago(at));
+  const m = manual.get(d.id);
+  if (m) { const done = now - m[0] * 60000; insT.run(`t_demo${++tn}`, d.id, 'short', 'manual', 'jordan', done - 2 * 60000, done - 2 * 60000, done, m[1], m[2], poh); }
 }
 
 // Notifications: push the set-up noise back, then a month of real-looking ones.
@@ -321,7 +332,7 @@ const CHECKS = {
     pending: [ubu('libssl3t64', '3.0.13-0ubuntu3.4', '3.0.13-0ubuntu3.5', true), ubu('openssh-server', '1:9.6p1-3ubuntu13.8', '1:9.6p1-3ubuntu13.9', true), ubu('sudo', '1.9.15p5-3ubuntu5.2', '1.9.15p5-3ubuntu5.3', true), ubu('snapd', '2.66.1', '2.67', false), ubu('cloud-init', '24.4-0ubuntu1~24.04.1', '24.4-0ubuntu1~24.04.2', false)],
     installed: ubuInstalled, os: { id: 'ubuntu', version: '24.04', name: 'Ubuntu 24.04.1 LTS' } },
   'docs-vm': { manager: 'dnf', supported: true, installs: true, modes: ['security', 'all'], allowed: false, virt: { kind: 'vm', type: 'kvm' }, reboot: { required: false },
-    pending: [{ name: 'glibc', from: '2.34-125.el9_5.1', to: '2.34-125.el9_5.3', repo: 'baseos', security: true }, { name: 'kernel', from: null, to: '5.14.0-503.19.1.el9_5', repo: 'baseos', security: true }, { name: 'firefox', from: '128.5.0-1.el9_5', to: '128.5.1-1.el9_5', repo: 'appstream', security: false }],
+    pending: [{ name: 'glibc', from: '2.34-125.el9_5.1', to: '2.34-125.el9_5.3', repo: 'baseos', security: true }, { name: 'kernel', from: null, to: '5.14.0-503.19.1.el9_5', repo: 'baseos', security: true }, { name: 'python3', from: '3.9.21-1.el9_5', to: '3.9.21-2.el9_5', repo: 'baseos', security: false }],
     advisories: [{ id: 'CVE-2026-30115', severity: 'moderate', package: 'glibc', security: true, cve: 'CVE-2026-30115' }, { id: 'CVE-2026-41007', severity: 'important', package: 'kernel', security: true, cve: 'CVE-2026-41007' }], os: { id: 'rocky', version: '9.5', name: 'Rocky Linux 9.5 (Blue Onyx)' } },
 };
 for (const h of made) {
@@ -348,7 +359,6 @@ for (let d = 6; d >= 0; d--) {
 // A month of the security score, climbing as updates went in, for the trend.
 const insP = db3.prepare('INSERT OR REPLACE INTO posture_history(day, score, hosts, fully_patched, ts) VALUES(?,?,?,?,?)');
 for (let d = 29; d >= 1; d--) insP.run(new Date(now - d * DAY).toISOString().slice(0, 10), Math.round(52 + (29 - d) * 0.75 + (d % 4 === 0 ? -3 : 0)), 7, d < 5 ? 2 : 1, now - d * DAY);
-const sun = new Date(now - ((new Date(now).getDay() || 7) * DAY)); sun.setHours(3, 0, 0, 0);
 insU.run('ur_demo_pve', id('pve-01'), 'auto', 'schedule', 'security', 'never', 'done', sun.getTime(), sun.getTime() + 3000, sun.getTime() + 96000, sun.getTime() + 96000, 'Finished. A restart is needed to finish.', 0, 5, 2, 3, 0, 1, aptLog(['libexpat1', 'libgnutls30']));
 insU.run('ur_demo_win', id('office-pc'), 'manual', 'admin', 'security', 'if-needed', 'failed', now - 3 * DAY, now - 3 * DAY + 4000, now - 3 * DAY + 610000, now - 3 * DAY + 610000, 'Failed (exit code 1). The end of the output shows why.', 1, 2, 1, 2, 1, 0,
   'Searching Windows Update\nWill install: 2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5098812)\nDownloading 1 update(s)\nInstalling\n2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5098812): Failed\n');
@@ -361,7 +371,74 @@ const db2 = new DatabaseSync(path.join(data, 'bmhdrives.db'));
 db2.exec('PRAGMA busy_timeout = 5000');
 db2.prepare('UPDATE channels SET last_sent = ?, last_error = NULL').run(now - 3 * HOUR);
 db2.close();
+// The admin's email, and the API key Home Assistant reads with.
+await call('/api/me', { method: 'PUT', body: { email: 'alex@example.com' } });
+const haKey = await call('/api/keys', { method: 'POST', body: { name: 'Home Assistant', scope: 'read', confirm_password: 'demo-password-1' } });
+// A week of nightly backups (02:30), made from one real backup with its date changed.
 await call('/api/backups', { method: 'POST' });
+{
+  const { backups, folder } = await call('/api/backups');
+  const src = path.join(folder, backups[0].name);
+  const buf = fs.readFileSync(src);
+  const hl = buf.readUInt32BE(8); const head = JSON.parse(buf.subarray(12, 12 + hl).toString('utf8'));
+  const p2 = (n) => String(n).padStart(2, '0');
+  for (let d = 0; d < 7; d++) {
+    const t = new Date(now - d * DAY); t.setHours(2, 30, 0, 0);
+    if (t.getTime() > now) continue;
+    const h = Buffer.from(JSON.stringify({ ...head, reason: 'daily', created_at: t.getTime() + 4000 }));
+    const n = Buffer.alloc(4); n.writeUInt32BE(h.length);
+    fs.writeFileSync(path.join(folder, `bmhdrives-${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}-023004-daily.bmhbak`), Buffer.concat([buf.subarray(0, 8), n, h, buf.subarray(12 + hl)]), { mode: 0o600 });
+  }
+  fs.rmSync(src);
+}
+
+// What a lived-in week looks like: notifications and sign-ins spread over it, from the home network,
+// in place of the set-up above (all made in the last minute, from this computer).
+{
+  const dbx = new DatabaseSync(path.join(data, 'bmhdrives.db'));
+  dbx.exec('PRAGMA busy_timeout = 5000');
+  const fresh = dbx.prepare("SELECT id FROM events WHERE id NOT LIKE 'e_demo%' AND ts > ? ORDER BY ts DESC").all(now - 15 * 60000);
+  fresh.forEach((e, i) => dbx.prepare('UPDATE events SET ts = ? WHERE id = ?').run(now - (95 + i * 23) * 60000, e.id));
+  const uid = (u) => dbx.prepare('SELECT id FROM users WHERE username = ?').get(u)?.id || null;
+  const M = 60000;
+  const rows = [
+    [14 * M, 'jordan', '192.168.1.31', 'test.start', 'drive', 'Started a short self-test on VM Storage'],
+    [32 * M, 'jordan', '192.168.1.31', 'test.start', 'drive', 'Started a short self-test on Old Archive'],
+    [50 * M, 'jordan', '192.168.1.31', 'test.start', 'drive', 'Started a short self-test on Backup Disk'],
+    [55 * M, 'jordan', '192.168.1.31', 'auth.login', null, 'Signed in'],
+    [26 * HOUR, 'admin', '192.168.1.24', 'schedule.update', 'schedule', 'Turned off schedule “NAS Short Self-Test”'],
+    [26 * HOUR + 4 * M, 'admin', '192.168.1.24', 'auth.login', null, 'Signed in'],
+    [2 * DAY, 'admin', '192.168.1.57', 'drive.update', 'drive', 'Updated Backup Disk', { seller: [null, 'Newegg'], warranty_months: [null, 36] }],
+    [2 * DAY + 3 * M, 'admin', '192.168.1.57', 'auth.login', null, 'Signed in'],
+    [3 * DAY, 'admin', '192.168.1.24', 'host.os_update', 'host', 'Started security updates on office-pc, restarting if needed'],
+    [4 * DAY, 'sam', '192.168.1.42', 'auth.login', null, 'Signed in'],
+    [6 * DAY, 'jordan', '192.168.1.31', 'auth.two_factor_on', 'user', 'Turned on two-factor sign-in; other sessions signed out'],
+    [6 * DAY + 20 * M, 'admin', '192.168.1.24', 'host.update_policy', 'host', 'web-ct: allowed updates from BmhDrives; scheduled all updates daily at 04:00, restarting if needed'],
+    [6 * DAY + 22 * M, 'admin', '192.168.1.24', 'host.update_policy', 'host', 'pve-01: allowed updates from BmhDrives; scheduled security updates weekly at 03:00'],
+    [7 * DAY, 'admin', '192.168.1.24', 'apikey.create', 'api_key', `Created read API key “Home Assistant” (${haKey.key.slice(0, 10)}…)`],
+    [7 * DAY + 6 * M, 'admin', '192.168.1.24', 'channel.create', 'channel', 'Added alert channel “#homelab” (discord)'],
+    [8 * DAY, 'admin', '192.168.1.24', 'host.update', 'host', `Asked the agent on pve-01 to update to ${AGENT_VERSION}`],
+    [8 * DAY + 2 * M, 'admin', '192.168.1.57', 'auth.login_failed', null, 'Wrong username or password'],
+    [9 * DAY, 'admin', '192.168.1.24', 'user.create', 'user', 'Created user sam (viewer)'],
+    [9 * DAY + 3 * M, 'admin', '192.168.1.24', 'user.create', 'user', 'Created user jordan (operator)'],
+    [10 * DAY, 'agent', '10.0.0.31', 'host.enroll', 'host', 'Added host docs-vm with the setup token'],
+  ];
+  dbx.exec('DELETE FROM audit');
+  const insA = dbx.prepare('INSERT INTO audit(id, ts, user_id, username, ip, action, entity_type, entity_id, summary, changes) VALUES(?,?,?,?,?,?,?,?,?,?)');
+  rows.forEach(([a, user, ip, action, type, summary, changes], i) => insA.run(`a_demo${i}`, now - a, uid(user), user, ip, action, type, null, summary, changes ? JSON.stringify(changes) : null));
+  dbx.prepare('UPDATE users SET last_login_at = ? WHERE username = ?').run(now - 26 * HOUR - 4 * M, 'admin');
+  dbx.prepare('UPDATE users SET last_login_at = ? WHERE username = ?').run(now - 55 * M, 'jordan');
+  dbx.prepare('UPDATE users SET last_login_at = ? WHERE username = ?').run(now - 4 * DAY, 'sam');
+  dbx.prepare('UPDATE users SET created_at = ?').run(now - 40 * DAY);
+  dbx.prepare('UPDATE api_keys SET created_at = ?, last_used_at = ?').run(now - 7 * DAY, now - 4 * M);
+  // Highest Seen matches the temperature chart.
+  dbx.exec('UPDATE drives SET temp_max = MAX(COALESCE(temp, 0), COALESCE((SELECT MAX(temp) FROM temps WHERE temps.drive_id = drives.id), 0))');
+  // The schedules ran when they were due.
+  dbx.prepare("UPDATE schedules SET last_run = ? WHERE name = 'Weekly Short Self-Test'").run(sun.getTime());
+  dbx.prepare("UPDATE schedules SET last_run = ? WHERE name = 'Quarterly Long Self-Test'").run(lastLong.getTime());
+  dbx.prepare("UPDATE schedules SET last_run = ? WHERE name = 'NAS Short Self-Test'").run((() => { const t = new Date(now - DAY); t.setHours(4, 30, 0, 0); return t.getTime(); })());
+  dbx.close();
+}
 
 console.log(`\nBmhDrives demo: ${base}  (HTTPS ${HTTPS})\nSign in as admin / demo-password-1\nSESSION ${token}\n`);
 if (process.argv.includes('--seed-only')) { stop(); process.exit(0); }

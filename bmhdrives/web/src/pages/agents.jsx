@@ -246,7 +246,7 @@ export function UpdateCell({ h, s, latest, last, onChange, admin, quiet: hush })
     return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last update failed</span> : hush ? null : <span class="faint">Up to date</span>;
   }
   if (!s.canUpdate) return <a class="btn small" href={`#/hosts/add?system=${h.platform || 'linux'}`} onClick={(e) => e.stopPropagation()}>Reinstall Once</a>;
-  return <BusyButton class="btn small" onClick={(e) => { e.stopPropagation(); return sendUpdate(h, onChange); }}><Icon name="download" size={15} />{s.outdated ? `Update to ${latest}` : 'Switch To HTTPS'}</BusyButton>;
+  return <BusyButton class="btn small" onClick={(e) => { e.stopPropagation(); return sendUpdate(h, onChange); }}><Icon name="download" size={15} />{s.outdated ? `Update To ${latest}` : 'Switch To HTTPS'}</BusyButton>;
 }
 
 // Settings → HTTPS: how agents and browsers connect.
