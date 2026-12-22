@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 (2026-12-22)
+
+- **Fixed: about 1 in 300 new HTTPS certificates was refused** by strict checkers (OpenSSL 3, Windows) when its random serial number began with a zero byte. A certificate that already works is unaffected.
+- **Fixed: the server's own host asked for an agent update.** Since 1.0.1 its host page said "Agent v1.0.1 is out of date: v1.0.0 is out", and its Update button could only fail: the server reads its own drives and has no agent. The notice and the button are gone.
+- **Fixed: an agent newer than the server was offered an update to the older version.** Update To now shows only when the agent is older than the one this server ships, and the server never sends an older agent.
+- Agent 1.0.0, unchanged.
+
 ## 1.0.1 (2026-12-22)
 
 - **Fixed: dialogs and the host panel on Updates opened in the wrong place.** On a wide or scrolled page, Add Channel and Telegram For Updates showed only a dark blurred background (the dialog sat out of sight), and the host panel opened in the middle of the list. Every dialog now covers the window, centered, and the host panel docks to the right edge (full width on a phone).
@@ -9,8 +16,6 @@
 - **Scrollbars in the theme's colours**, slim and without arrow buttons.
 - **The Drives table fits its panel:** a long model name is cut with "…" (the full name shows on hover) instead of the table scrolling sideways.
 - The agent's **Update To** button and an update run's title follow Title Case like the rest of the app, and Add Channel's Home Assistant hint points to **Settings → Connections**.
-- **Fixed: about 1 in 300 new HTTPS certificates was refused** by strict checkers (OpenSSL 3, Windows) when its random serial number began with a zero byte. A certificate that already works is unaffected.
-- **Fixed: this server's own host page said its agent was out of date** ("Agent v1.0.1 is out of date: v1.0.0 is out"). The server reads its own drives and has no agent to update.
 - Agent 1.0.0, unchanged.
 
 ## 1.0.0 (2026-12-22)

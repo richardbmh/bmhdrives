@@ -11,6 +11,7 @@ import { emit, bus, driveName } from './events.js';
 import * as collector from './collector.js';
 import { logger } from './log.js';
 import { tlsState } from './tls.js';
+import { newer } from './release.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -499,7 +500,8 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
   const rel = agentRelease();
   const args = { version: rel.version };
   const container = info.managed === 'homeassistant' || info.managed === 'docker' || PLATFORM_APP.has(h.platform);
-  if (!container && info.version !== rel.version) args.files = rel.files;
+  const behind = newer(rel.version, info.version); // never send an older agent than the one running
+  if (!container && behind) args.files = rel.files;
   let move = secure ? secureAddressFor(info.url) : null;
   const reinstall = info.managed === 'homeassistant' ? `In Home Assistant, enter the HTTPS address and pin from Add Host in the BmhDrives Agent app’s configuration.`
     : info.managed === 'docker' ? `Recreate the agent’s container with the HTTPS address and pin from Add Host.`
@@ -517,7 +519,7 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
     throw new HttpError(409, `The agent on ${h.name} wasn’t installed with the HTTPS command, and agents take new code only over HTTPS that the install command set up. ${reinstall}`);
   }
   const howToUpdate = info.managed === 'docker' ? `${h.name} runs the agent in Docker: pull the new bmhdrives-agent image and recreate the container.` : `${h.name} runs the agent as a Home Assistant app: update it in Home Assistant.`;
-  if (!args.files && !args.url) throw new HttpError(409, container && info.version !== rel.version ? howToUpdate : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);
+  if (!args.files && !args.url) throw new HttpError(409, container && behind ? howToUpdate : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);
   await queueCommand(h.id, { action: 'update', args });
   return { queued: true, version: args.files ? rel.version : null, url: args.url || null };
 }

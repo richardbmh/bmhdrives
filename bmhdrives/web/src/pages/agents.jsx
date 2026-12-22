@@ -192,13 +192,20 @@ export function hostCommand(h, tls, vars) {
 }
 
 // ---- how an agent is doing ------------------------------------------------------------------------------
+// '1.0.9' is older than '1.0.10'. An agent newer than this server's (its app updated first) isn't out of date.
+const nums = (v) => String(v || '').replace(/^v/i, '').split('-')[0].split('.').map((n) => Number(n) || 0);
+export function older(a, b) {
+  const x = nums(a); const y = nums(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+}
 export function agentState(h, latest) {
   const a = h.agent || {};
   const version = a.version || h.agent_version || null;
   return {
     status: h.disabled ? 'off' : !h.last_seen ? 'waiting' : h.offline ? 'offline' : h.error ? 'problem' : 'ok',
     version,
-    outdated: Boolean(!h.local && version && latest && version !== latest), // the server itself is "Built In": it has no agent
+    outdated: Boolean(!h.local && version && latest && older(version, latest)), // the server itself is "Built In": it has no agent
     canUpdate: Array.isArray(a.caps) && a.caps.includes('update'),
     secure: h.secure,
     pinned: Boolean(a.pinned),

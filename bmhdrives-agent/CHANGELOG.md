@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 (2026-12-22)
+
+Agent 1.0.0, unchanged. Released with BmhDrives 1.0.2: see the BmhDrives app's changelog.
+
 ## 1.0.1 (2026-12-22)
 
 Agent 1.0.0, unchanged. Released with BmhDrives 1.0.1: see the BmhDrives app's changelog.
