@@ -47,3 +47,31 @@ test('two-factor: the QR code grows with the address, and has its three corner s
   assert.ok(square(0, 0) && square(0, n - 7) && square(n - 7, 0));
   assert.equal(m[n - 8][8], true, 'the dark module');
 });
+
+test('two-factor: RESET_TWO_FACTOR turns it off at start for that user only, and ends their sessions', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-reset-'));
+  const src = path.join(root, 'bmhdrives/server/src');
+  const script = `
+    const D = await import(${JSON.stringify(path.join(src, 'db.js'))});
+    const a = await import(${JSON.stringify(path.join(src, 'auth.js'))});
+    await D.openDb(); const db = D.db;
+    for (const name of ['lost-phone', 'keeps-it']) {
+      const u = await a.createUser({ username: name, password: 'a-long-password', role: 'admin' });
+      await db.run('UPDATE users SET totp_secret = ?, totp_on_at = ?, totp_recovery = ? WHERE id = ?', ['JBSWY3DPEHPK3PXP', 1, '[]', u.id]);
+      await db.run('INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES(?,?,?,?)', ['h-' + name, u.id, 1, Date.now() + 1e9]);
+    }
+    await a.resetTwoFactorAtStart();
+    const rows = await db.all('SELECT username, totp_secret, totp_on_at FROM users ORDER BY username');
+    const sessions = await db.all('SELECT token_hash FROM sessions ORDER BY token_hash');
+    console.log(JSON.stringify({ rows: rows.map((r) => [r.username, a.hasTwoFactor(r)]), sessions: sessions.map((s) => s.token_hash) }));
+    await db.close();`;
+  try {
+    const out = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script], { env: { ...process.env, DATA_DIR: dir, RESET_TWO_FACTOR: 'Lost-Phone', LOG_LEVEL: 'error', SUPERVISOR_TOKEN: '' }, encoding: 'utf8' });
+    const r = JSON.parse(out.trim().split('\n').pop());
+    assert.deepEqual(r.rows, [['keeps-it', true], ['lost-phone', false]]);
+    assert.deepEqual(r.sessions, ['h-keeps-it']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

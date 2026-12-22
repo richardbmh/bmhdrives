@@ -79,6 +79,20 @@ export async function createUser({ username, name, email, role = 'viewer', passw
 // creating the first account needs a one-time code printed in the server log (as in BmhTalk).
 // Opening the page on the server itself (localhost) needs no code.
 let setupCode = null;
+// RESET_TWO_FACTOR=username at start turns off that account's two-factor sign-in and ends its sessions. Only
+// someone who can change how the server starts can use it, and they have its data already.
+export async function resetTwoFactorAtStart() {
+  for (const username of config.resetTwoFactor) {
+    const u = await db.get('SELECT * FROM users WHERE username = ?', [username]);
+    if (!u) { log.warn(`RESET_TWO_FACTOR: there is no user named "${username}"`); continue; }
+    if (!hasTwoFactor(u) && !u.totp_pending) { log.warn(`RESET_TWO_FACTOR: "${username}" has no two-factor sign-in. Remove RESET_TWO_FACTOR from the settings.`); continue; }
+    await db.run('UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_on_at = NULL, totp_last_step = NULL, totp_recovery = NULL WHERE id = ?', [u.id]);
+    await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+    await audit({ req: null, user: null, username: 'system', action: 'user.two_factor_reset', entity_type: 'user', entity_id: u.id, summary: `Turned off two-factor sign-in for ${u.username} with RESET_TWO_FACTOR` });
+    log.warn(`RESET_TWO_FACTOR: turned off two-factor sign-in for "${username}". They sign in with their password now. Remove RESET_TWO_FACTOR from the settings, or it is turned off again at every start.`);
+  }
+}
+
 export async function bootstrapAdmin() {
   if (await userCount()) return;
   if (config.initialAdmin.password) {

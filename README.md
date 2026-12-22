@@ -409,7 +409,7 @@ Anyone with a BmhDrives password can add a second step: a six-digit code from an
 
 4. Save the ten **recovery codes**: copy them or **Download As A File**. Each one signs in once in place of a code, if you lose your phone. They show only this once; **New Recovery Codes…** makes a fresh set and the old ones stop working.
 
-From then on, signing in asks for the password and then the code. Five wrong codes end that try, so the password is needed again. **Turn Off…** asks for your password and a code. If someone loses both their phone and their recovery codes, an administrator turns it off for them under **Settings → Users**, with the administrator's own password. People who open BmhDrives from Home Assistant sign in through Home Assistant, and its own two-factor sign-in covers them. API keys don't sign in, so they aren't affected.
+From then on, signing in asks for the password and then the code. Five wrong codes end that try, so the password is needed again. **Turn Off…** asks for your password and a code. If someone loses both their phone and their recovery codes, an administrator turns it off for them under **Settings → Users**, with the administrator's own password. When nobody else can, because they're the only administrator, set `RESET_TWO_FACTOR` to their username (in the Home Assistant app, `reset_two_factor` in the **Configuration** tab) and restart BmhDrives: their two-factor sign-in is turned off and they sign in with their password. Remove the setting again afterwards, or it's turned off at every start. People who open BmhDrives from Home Assistant sign in through Home Assistant, and its own two-factor sign-in covers them. API keys don't sign in, so they aren't affected.
 
 ### About and drive care
 
@@ -966,6 +966,7 @@ All of them are stored as hashes and can be revoked.
 | `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`, such as `/dev/sda:megaraid,0; /dev/sda:megaraid,1`. |
 | `ADMIN_PASSWORD` | | Creates the first administrator at the first start (it must change its password when it first signs in). |
 | `ADMIN_USERNAME` | `admin` | The username of the administrator `ADMIN_PASSWORD` creates. |
+| `RESET_TWO_FACTOR` | | A username (or several, with commas) whose two-factor sign-in is turned off at start, for someone who lost their phone and recovery codes. Their sessions end, and it's in the Activity log. Remove it once they're signed in. |
 | `HA_URL`, `HA_TOKEN` | | Home Assistant's address and a long-lived token, for Home Assistant notifications outside the app. Also settable under Settings. |
 | `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
 | `OSV_URL`, `KEV_URL` | osv.dev, CISA | Where vulnerability data comes from, for a mirror. |
