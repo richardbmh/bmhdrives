@@ -815,7 +815,7 @@ Administrators find these under **Settings → Backups**:
 
 <p align="center"><img src="docs/screenshot-backups.png" alt="Settings, Backups: Download Backup, daily backups on the server, and Restore" width="900"></p>
 
-- **Download Backup** saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
+- **Download Backup** (it asks for your password again) saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
   - A password (at least 8 characters) encrypts the file with AES-256-GCM.
   - Without a password, anyone with the file can read the saved passwords and tokens in it.
   - A lost password can't be recovered.
@@ -915,9 +915,9 @@ The server makes no other connections: it doesn't check for its own updates or s
 - Passwords are hashed with scrypt.
 - Two-factor sign-in (optional, per person) adds a code from an authenticator app (TOTP, RFC 6238). A right password then gives only a five-minute ticket, tied to the address, for the code step: five wrong codes end it, and wrong codes are also throttled per account. Each code works once. Recovery codes are kept as hashes and each works once. Turning it on signs out the account's other sessions; turning it off needs the password and a code, or an administrator with their own password.
 - Failed sign-ins are throttled per address and per account. The right password from an address the account signed in from before still gets in during the account pause.
-- Steps a stolen session shouldn't take alone ask for the administrator's password again: installing updates, Update All, allowing updates or a wider schedule, adding an administrator or giving someone more access, resetting a password, making an API key and restoring a backup. Five wrong tries pause it, and each is in the Activity log. API keys can do none of these. People signed in through Home Assistant have no BmhDrives password, so for them the typed confirmation stands alone.
+- Steps a stolen session shouldn't take alone ask for the administrator's password again: installing updates, Update All, allowing updates or a wider schedule, adding an administrator or giving someone more access, resetting a password, making an API key, downloading a backup, changing the password for saved backups, turning off someone's two-factor sign-in and restoring a backup. Five wrong tries pause it, and each is in the Activity log. API keys can do none of these. People signed in through Home Assistant have no BmhDrives password, so for them the typed confirmation stands alone.
 - A saved secret goes only where it was saved for: changing Home Assistant's address needs its token again, and changing an email channel's server or account needs its password again. Webhooks don't follow redirects, don't show what the far end answered, and can't point at a cloud metadata address.
-- Viewers see drives and hosts but not the Updates pages, since those list which hosts are vulnerable.
+- Viewers see drives and hosts but not the Updates pages, or update and vulnerability notifications, since those say which hosts are vulnerable.
 
 **Codes, tokens and keys**
 

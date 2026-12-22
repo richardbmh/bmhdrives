@@ -13,6 +13,7 @@ The first stable release: every screen cleaned up, with fewer words and fewer pl
 - **Updates:** one sentence on what's most urgent and where to start, a single score line, hosts in groups (Vulnerable, Updates Waiting, Needs A Hand, Not Checked, Up To Date), search, type and grade filters that combine and stay in the address, a panel beside the list for the selected host, and Install On N Hosts for every host one run can take. The install dialogs say what happens in one or two lines.
 - **Settings is one page with tabs:** Appearance, General, Connections (HTTPS, moved from Agents, Home Assistant and API keys) and Backups, then Notifications, Users and About. One Save Settings bar appears when something changed. Shorter help everywhere, and backups have one Save.
 - **Shorter wording on every page:** page subtitles that repeated the title are gone.
+- **Your password again** to download a backup or change the password for saved backups, since a backup holds every account's password hash and secrets. Viewers no longer see update and vulnerability notifications.
 - **Fixed:** Download Backup failed with an error before it started.
 - Agent 1.0.0.
 
