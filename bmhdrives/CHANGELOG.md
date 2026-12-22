@@ -9,6 +9,7 @@
 - **Scrollbars in the theme's colours**, slim and without arrow buttons.
 - **The Drives table fits its panel:** a long model name is cut with "…" (the full name shows on hover) instead of the table scrolling sideways.
 - The agent's **Update To** button and an update run's title follow Title Case like the rest of the app, and Add Channel's Home Assistant hint points to **Settings → Connections**.
+- **Fixed: about 1 in 300 new HTTPS certificates was refused** by strict checkers (OpenSSL 3, Windows) when its random serial number began with a zero byte. A certificate that already works is unaffected.
 - Agent 1.0.0, unchanged.
 
 ## 1.0.0 (2026-12-22)

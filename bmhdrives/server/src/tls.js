@@ -23,7 +23,15 @@ const tlv = (tag, body) => Buffer.concat([Buffer.from([tag]), len(body.length), 
 const seq = (...xs) => tlv(0x30, Buffer.concat(xs));
 const set = (...xs) => tlv(0x31, Buffer.concat(xs));
 const explicit = (n, body) => tlv(0xa0 + n, body);
-const int = (buf) => tlv(0x02, buf[0] & 0x80 ? Buffer.concat([Buffer.from([0]), buf]) : buf);
+// DER integers are minimal: no leading zero byte unless the next byte's top bit is set (then one is
+// needed so the number stays positive). A random serial that starts 00 00.. or 00 7f.. otherwise makes a
+// certificate that strict parsers (OpenSSL 3, Windows) reject.
+export const int = (buf) => {
+  let i = 0;
+  while (i < buf.length - 1 && buf[i] === 0 && !(buf[i + 1] & 0x80)) i++;
+  const b = buf.subarray(i);
+  return tlv(0x02, b[0] & 0x80 ? Buffer.concat([Buffer.from([0]), b]) : b);
+};
 const bool = (v) => tlv(0x01, Buffer.from([v ? 0xff : 0]));
 const octets = (b) => tlv(0x04, b);
 const bits = (b) => tlv(0x03, Buffer.concat([Buffer.from([0]), b]));
