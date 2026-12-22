@@ -107,6 +107,11 @@ export const DEFAULT_PREFS = {
   offlineAfterMin: 0,     // 0 = three missed reports
   warrantyWarnDays: 30,
   backupKeep: 7,          // daily backups kept in DATA_DIR/backups (0: no daily backups)
+  osvLookups: true,       // look up the vulnerabilities of installed packages on osv.dev (package names and versions only)
+  kevLookups: true,       // mark vulnerabilities on CISA's known exploited list (fetched once a day)
+  updatesCheckHours: 6,   // agents check for OS updates this often
+  updatesStaleDays: 2,    // a check older than this shows as out of date
+  securityWarnDays: 7,    // remind when security updates have waited this long (0: never)
 };
 
 export async function prefs() {

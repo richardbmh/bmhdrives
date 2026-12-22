@@ -4,10 +4,11 @@ import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { HostLogo } from '../brands.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, osLine, cpuName, Copy, age, Skeleton, BusyButton } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, PLATFORM, osLine, cpuName, Copy, age, Skeleton, BusyButton, KindSeg, kindLabel, useSort } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel } from './agents.jsx';
+import { HostUpdatesPanel } from './updates.jsx';
 
 
 function HostStatus({ h }) {
@@ -18,29 +19,47 @@ function HostStatus({ h }) {
   return <Pill tone="positive" icon="check">Connected</Pill>;
 }
 
+const HEALTH_RANK = (h) => (h.unhealthy ? 0 : h.replace_soon ? 1 : h.drive_count ? 2 : 3);
+const STATUS_RANK = (h) => (h.disabled ? 4 : !h.last_seen ? 3 : h.offline ? 0 : h.error ? 1 : 2);
+const HOST_COLS = {
+  host: { label: 'Host', key: (h) => h.name.toLowerCase(), dir: 1 },
+  type: { label: 'Type', key: (h) => (h.kind ? { machine: 0, vm: 1, container: 2 }[h.kind] : null), dir: 1 },
+  status: { label: 'Status', key: STATUS_RANK, dir: 1 },
+  drives: { label: 'Drives', key: (h) => h.drive_count, dir: -1, right: true },
+  health: { label: 'Health', key: HEALTH_RANK, dir: 1 },
+  seen: { label: 'Last Report', key: (h) => h.last_report, dir: -1 },
+  agent: { label: 'Agent', key: (h) => (h.local ? null : h.agent_version || null), dir: -1 },
+};
+
 export function Hosts() {
   const { can } = useApp();
   const q = useLoad(() => api('api/hosts'), [], { every: 30000, live: ['drives'] });
-  const hosts = q.data?.hosts || [];
+  const all = q.data?.hosts || [];
+  const [kind, setKind] = useState(() => localStorage.getItem('bmhdrives.hostsKind') || 'all');
+  const pickKind = (k) => { setKind(k); try { localStorage.setItem('bmhdrives.hostsKind', k); } catch { /* private mode */ } };
+  const { apply, Head } = useSort('bmhdrives.hostsSort', HOST_COLS);
+  const hosts = apply(all.filter((h) => kind === 'all' || h.kind === kind));
   const go = (h) => { location.hash = `#/h/${h.id}`; };
   return (
     <>
       <div class="title-row">
-        <div><h1>Hosts</h1><p>Every machine whose drives BmhDrives watches.</p></div>
+        <div><h1>Hosts</h1><p>Every machine, VM and container with a BmhDrives agent.</p></div>
         {can('admin') && <div class="actions"><a class="btn primary" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a></div>}
       </div>
       <div class="panel">
-        {q.data && !hosts.length ? <Empty icon="server" title="No Hosts Yet">Add Agent to connect your first host.</Empty> : (
+        {new Set(all.map((h) => h.kind).filter(Boolean)).size > 1 && <div class="panel-head"><KindSeg value={kind} onChange={pickKind} hosts={all} /></div>}
+        {q.data && !all.length ? <Empty icon="server" title="No Hosts Yet">Add Agent to connect your first host.</Empty> : q.data && !hosts.length ? <Empty icon="search" title="No Hosts Of This Type">Choose All Types to see every host.</Empty> : (
           <div class="table-wrap">
             <table class="rows">
-              <thead><tr><th>Host</th><th>Status</th><th class="right">Drives</th><th>Health</th><th class="hide-sm">Last Report</th><th class="hide-sm">Agent</th></tr></thead>
+              <thead><tr><Head by="host" /><Head by="type" class="hide-sm" /><Head by="status" /><Head by="drives" /><Head by="health" /><Head by="seen" class="hide-sm" /><Head by="agent" class="hide-sm" /></tr></thead>
               <tbody>
                 {hosts.map((h) => (
                   <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
                     <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> (This Server)</span> : ''}</span><span class="sub">{[osLine(h), h.hostname !== h.name && h.hostname].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                    <td class="hide-sm muted">{kindLabel(h.kind, h.virt) || <span class="faint">—</span>}</td>
                     <td><HostStatus h={h} /></td>
                     <td class="right num">{h.drive_count}</td>
-                    <td>{h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : h.drive_count ? <Pill tone="positive" icon="check">All Healthy</Pill> : <span class="faint">—</span>}</td>
+                    <td>{h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : h.drive_count ? <Pill tone="positive" icon="check">All Healthy</Pill> : h.agent?.drives === false ? <span class="faint">Updates only</span> : <span class="faint">—</span>}</td>
                     <td class="hide-sm muted">{h.last_report ? ago(h.last_report) : 'Never'}</td>
                     <td class="hide-sm muted">{h.local ? 'Built In' : h.agent_version ? `v${h.agent_version}` : '—'}</td>
                   </tr>
@@ -71,7 +90,7 @@ export function Host({ id }) {
       <div class="title-row">
         <div class="hero">
           <HostLogo h={h} hero />
-          <div><h1>{h.name} <HostStatus h={h} /></h1><p>{[osLine(h), cpuName(sys.cpu), sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
+          <div><h1>{h.name} <HostStatus h={h} /></h1><p>{[osLine(h), h.kind && h.kind !== 'machine' && kindLabel(h.kind, h.virt), cpuName(sys.cpu), sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
         </div>
         {can('operator') && !h.disabled && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</BusyButton></div>}
       </div>
@@ -84,9 +103,10 @@ export function Host({ id }) {
         <div><span>Up For</span><strong style={{ fontSize: 18 }}>{sys.uptime_s ? age(sys.uptime_s / 3600) : '—'}</strong></div>
       </div>
       <div class="section-row"><h2>Drives</h2></div>
-      <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see any drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : 'Nothing reported yet.'}</Empty>}</div>
+      <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see any drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : h.agent?.drives === false ? 'Drives are off on this host (a VM, container or VPS): it reports its updates only.' : 'Nothing reported yet.'}</Empty>}</div>
       <Storage st={st} />
-      <HostBays host={h} drives={drives} onChange={q.reload} />
+      {!(h.agent?.drives === false && !drives.length) && <HostBays host={h} drives={drives} onChange={q.reload} />}
+      {!h.local && can('operator') && <HostUpdatesPanel id={h.id} />}
       {!h.local && <AgentPanel h={h} onChange={q.reload} />}
       {can('admin') && <HostSettings h={h} onChange={q.reload} />}
     </>

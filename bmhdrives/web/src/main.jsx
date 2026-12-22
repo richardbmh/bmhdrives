@@ -4,6 +4,7 @@ import '@fontsource-variable/inter/index.css';
 import './theme.css';
 import './app.css';
 import './drives.css';
+import './updates.css';
 import { Icon, Mark } from './icons.jsx';
 import { api, session, setAuthLost, AuthError } from './api.js';
 import { AppCtx, Field, Toasts, Asks, toast, Avatar, useIndicator } from './ui.jsx';
@@ -18,6 +19,7 @@ import { Settings } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
 import { AgentList, AddAgent } from './pages/agents.jsx';
+import { Updates, UpdatesHost } from './pages/updates.jsx';
 import { Account } from './pages/account.jsx';
 import { applyTheme, chooseTheme } from './theme.js';
 
@@ -119,7 +121,8 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
   );
 }
 
-function Shell({ user, setUser, route, onSignOut, children, attention }) {
+function Shell({ user, setUser, route, onSignOut, children, attention, updatesAttention }) {
+  const sees = ['operator', 'admin'].includes(user.role);
   const [scrolled, setScrolled] = useState(false);
   const [menu, setMenu] = useState(false);
   useEffect(() => { const on = () => setScrolled(scrollY > 4); addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []);
@@ -130,7 +133,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention }) {
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, [menu]);
-  const nav = [['', 'Drives', attention], ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
+  const nav = [['', 'Drives', attention], ...(sees ? [['updates', 'Updates', updatesAttention]] : []), ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
   const current = route[0] === 'd' ? '' : route[0] === 'h' ? 'hosts' : route[0] || '';
   // The menu toggling rewrites the nav's class, so the indicator is placed again then too.
   const navRef = useIndicator(`${current}|${menu}`);
@@ -168,6 +171,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [meta, setMeta] = useState(null);
   const [attention, setAttention] = useState(0);
+  const [updatesAttention, setUpdatesAttention] = useState(0);
 
   const loadMeta = () => api('api/meta').then(setMeta).catch((e) => { setMeta((m) => m || { prefs: {} }); toast(e.message, 'negative'); });
   const signedIn = (u) => {
@@ -197,7 +201,11 @@ function App() {
 
   useEffect(() => {
     if (!user || user.must_change) return undefined;
-    const load = () => api('api/drives').then((d) => setAttention(d.drives.filter((x) => x.missing || x.grade === 'unhealthy' || x.grade === 'replace_soon').length)).catch(() => {});
+    const load = () => {
+      api('api/drives').then((d) => setAttention(d.drives.filter((x) => x.missing || x.grade === 'unhealthy' || x.grade === 'replace_soon').length)).catch(() => {});
+      // Hosts with security updates or urgent vulnerabilities.
+      if (['operator', 'admin'].includes(user.role)) api('api/updates').then((d) => setUpdatesAttention(d.hosts.filter((h) => h.state === 'vulnerable' || h.security > 0).length)).catch(() => {});
+    };
     load();
     const t = setInterval(load, 60000);
     return () => clearInterval(t);
@@ -220,8 +228,11 @@ function App() {
   else if (a === 'agents' && String(b || '').split('?')[0] === 'add' && can('admin')) page = <AddAgent />;
   else if (a === 'agents') page = <AgentList />;
   else if (a === 'h' && b) page = <Host id={b} key={b} />;
+  else if (a === 'updates' && !can('operator')) page = <Overview />;
+  else if (a === 'updates' && b) page = <UpdatesHost id={b} key={b} />;
+  else if (a === 'updates') page = <Updates />;
   else if (a === 'schedules') page = <Schedules />;
-  else if (a === 'alerts' || a === 'notifications') page = <Alerts />;
+  else if (a === 'alerts' || a === 'notifications') page = <Alerts preset={b} key={b || ''} />;
   else if (a === 'about') page = <About />;
   else if (a === 'settings' && can('admin')) page = <Settings />;
   else if (a === 'users' && can('admin')) page = <Users />;
@@ -231,7 +242,7 @@ function App() {
 
   return (
     <AppCtx.Provider value={ctx}>
-      <Shell user={user} setUser={setUser} route={route} onSignOut={signOut} attention={attention}>{meta ? page : null}</Shell>
+      <Shell user={user} setUser={setUser} route={route} onSignOut={signOut} attention={attention} updatesAttention={updatesAttention}>{meta ? page : null}</Shell>
       <TestNotices />
       <Toasts />
       <Asks />

@@ -12,9 +12,13 @@
 //   BMHDRIVES_NAME    the name to show (default: this machine's name)
 //   BMHDRIVES_STATE   folder where the agent keeps its key after setting itself up
 //   SMARTCTL          path to smartctl, if it isn't on the PATH
+//   BMHDRIVES_UPDATES allow: BmhDrives may install this machine's OS updates (off unless set here);
+//                     security: security updates only
+//   BMHDRIVES_REBOOT  never: BmhDrives never restarts this machine, even after updates that need it
+//   BMHDRIVES_DRIVES  off: no drives to read (a VM, container or VPS): updates only, no smartctl
 //   LOG_LEVEL         debug, info (default), warn or error
 // or from settings.json next to this file (Windows: url, pin, key, enroll, name, state, smartctl,
-// log_level, log_file), for anything the environment doesn't set.
+// updates, drives, log_level, log_file), for anything the environment doesn't set.
 //
 // A new machine asks to join with the setup token and waits until an admin approves it in BmhDrives.
 // No dependencies: Node 22 or newer and smartmontools 7 or newer.
@@ -27,16 +31,17 @@ import https from 'node:https';
 import tls from 'node:tls';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState } from './collector.js';
+import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '0.5.3';
-const CAPS = ['update', 'tls', 'reading', 'power'];
+export const VERSION = '0.6.0';
+const CAPS = ['update', 'tls', 'reading', 'power', 'packages'];
 const HA_OPTIONS = '/data/options.json';
 
 function settings() {
   const env = {
     url: process.env.BMHDRIVES_URL, pin: process.env.BMHDRIVES_PIN, key: process.env.BMHDRIVES_KEY, enroll: process.env.BMHDRIVES_ENROLL,
     name: process.env.BMHDRIVES_NAME, state: process.env.BMHDRIVES_STATE, level: process.env.LOG_LEVEL, logFile: null,
+    updates: process.env.BMHDRIVES_UPDATES, drives: process.env.BMHDRIVES_DRIVES, reboot: process.env.BMHDRIVES_REBOOT,
   };
   const here = path.dirname(fileURLToPath(import.meta.url));
   const file = path.join(here, 'settings.json');
@@ -44,7 +49,7 @@ function settings() {
     try {
       const o = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
       env.url ||= o.url; env.pin ||= o.pin; env.key ||= o.key; env.enroll ||= o.enroll; env.name ||= o.name; env.state ||= o.state;
-      env.level ||= o.log_level; env.logFile = o.log_file || null;
+      env.level ||= o.log_level; env.logFile = o.log_file || null; env.updates ||= o.updates; env.drives ||= o.drives; env.reboot ||= o.reboot;
       if (o.smartctl && !process.env.SMARTCTL) process.env.SMARTCTL = o.smartctl;
     } catch (e) { console.error(`${file} couldn’t be read: ${e.message}`); }
   }
@@ -59,6 +64,7 @@ function settings() {
   return {
     url: String(env.url || '').trim().replace(/\/+$/, ''), pin: String(env.pin || '').trim(), key: String(env.key || '').trim(), enroll: String(env.enroll || '').trim(),
     name: String(env.name || '').trim(), state: env.state || here, level: env.level || 'info', logFile: env.logFile,
+    updates: String(env.updates || '').trim().toLowerCase(), drives: String(env.drives || '').trim().toLowerCase(), reboot: String(env.reboot || '').trim().toLowerCase(),
   };
 }
 
@@ -169,6 +175,8 @@ function machineId() {
   // use the id kept in the state volume instead.
   const container = fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
   let id = container ? '' : read('/etc/machine-id') || read('/var/lib/dbus/machine-id');
+  // A Proxmox CT cloned from a template keeps the template's machine-id: its name tells the copies apart.
+  if (id && /container=lxc/.test(read('/proc/1/environ').replace(/\0/g, ' '))) id += `|${os.hostname()}`;
   if (!id && process.platform === 'darwin') {
     try { id = /"IOPlatformUUID" = "([^"]+)"/.exec(execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8' }))?.[1] || ''; } catch { /* no ioreg */ }
   }
@@ -203,8 +211,8 @@ function joinSecret() {
 let counted = { at: 0, n: null };
 async function driveCount() {
   if (Date.now() - counted.at > 600000) {
-    let n = null;
-    try { n = (await scan(options.extra || [])).length; } catch { /* no smartctl yet */ }
+    let n = DRIVES_OFF ? 0 : null;
+    if (!DRIVES_OFF) try { n = (await scan(options.extra || [])).length; } catch { /* no smartctl yet */ }
     counted = { at: Date.now(), n };
   }
   return counted.n;
@@ -289,7 +297,8 @@ async function report() {
   const started = Date.now();
   let r;
   const fresh = freshScan; freshScan = false;
-  try {
+  if (DRIVES_OFF) r = { drives: [], system: system(), storage: await storage().catch(() => null), drives_off: true };
+  else try {
     r = await collect({ extra: options.extra || [], exclude: options.exclude || [], standby: Boolean(reading.standby), withStorage: options.storage !== false, fresh, scanHours: reading.scan_hours, wakeHours: reading.wake_hours });
   } catch (e) {
     r = { drives: [], error: e.message, system: system() }; // keep the host's details on a failed scan
@@ -322,6 +331,7 @@ function agentInfo() {
   return {
     version: VERSION, caps: CAPS, url: conn.url, pinned: Boolean(conn.pin), trusted: conn.trusted, node: process.versions.node,
     started_at: started, rss: process.memoryUsage().rss, managed: supervisor(), dir: HERE,
+    updates_allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, drives: !DRIVES_OFF, checks: !CHECKS_OFF, virt: virtKnown,
   };
 }
 
@@ -405,12 +415,716 @@ async function update(a) {
   return parts.length ? `${parts.join(', ')[0].toUpperCase()}${parts.join(', ').slice(1)}${got.length ? '; restarting' : ''}` : 'Already up to date';
 }
 
+// ---- operating system updates ---------------------------------------------------------------------
+// The agent checks this machine's OS and package updates with the system's own tools, and, only where
+// the machine's owner allowed it here (BMHDRIVES_UPDATES=allow), installs them when BmhDrives asks.
+// BmhDrives sends only which updates (security or all) and whether to reboot: never a command, a
+// package name or a repository. The updates come from the repositories this machine already uses.
+const UPDATES_ALLOWED = ['allow', 'on', 'yes', 'security'].includes(cfg.updates);
+// What this machine lets BmhDrives do, whatever the server asks: all updates or security ones only, and restarts or not.
+const ALLOWED_MODES = !UPDATES_ALLOWED ? [] : cfg.updates === 'security' ? ['security'] : ['security', 'all'];
+const REBOOTS_ALLOWED = cfg.reboot !== 'never' && cfg.reboot !== 'off';
+const DRIVES_OFF = ['off', 'no', 'none', 'false', '0'].includes(cfg.drives);
+const FAKE_PACKAGES = process.env.BMHDRIVES_FAKE_PACKAGES || ''; // tests and the demo: a JSON file stands in for the package manager
+const CHECKS_OFF = process.env.BMHDRIVES_UPDATES_CHECK === 'off';
+
+// Runs a program without a shell, in the C locale so its output reads the same everywhere.
+function sh(cmd, args, { timeout = 600000, env = {}, max = 64 * 1024 * 1024 } = {}) {
+  return new Promise((resolve) => {
+    let out = ''; let err = ''; let done = false;
+    let p;
+    try { p = spawn(cmd, args, { env: { ...process.env, LC_ALL: 'C', LANG: 'C', ...env }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: -1, stdout: '', stderr: e.message, missing: e.code === 'ENOENT' }); return; }
+    const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* gone */ } }, timeout);
+    p.stdout.on('data', (b) => { if (out.length < max) out += b; });
+    p.stderr.on('data', (b) => { if (err.length < 1024 * 1024) err += b; });
+    p.on('error', (e) => { if (done) return; done = true; clearTimeout(t); resolve({ code: -1, stdout: out, stderr: e.message, missing: e.code === 'ENOENT' }); });
+    p.on('close', (code) => { if (done) return; done = true; clearTimeout(t); resolve({ code: code ?? -1, stdout: out, stderr: err, missing: false }); });
+  });
+}
+const has = (f) => { try { return fs.existsSync(f); } catch { return false; } };
+
+// /etc/os-release as an object: { id, like: [...], version_id, codename, pretty, version }.
+export function osRelease(text) {
+  const v = {};
+  for (const line of String(text || '').split('\n')) {
+    const m = /^([A-Z_]+)=("?)(.*)\2\s*$/.exec(line.trim());
+    if (m) v[m[1]] = m[3];
+  }
+  return { id: (v.ID || '').toLowerCase(), like: (v.ID_LIKE || '').toLowerCase().split(/\s+/).filter(Boolean), version_id: v.VERSION_ID || '', codename: v.VERSION_CODENAME || '', pretty: v.PRETTY_NAME || '', version: v.VERSION || '' };
+}
+
+// The OSV ecosystem for this release, where OSV has one: "Debian:12", "Ubuntu:24.04:LTS", "Alpine:v3.20".
+export function ecosystemFor(rel) {
+  if (!rel) return null;
+  const is = (x) => rel.id === x || rel.like.includes(x);
+  if (rel.id === 'ubuntu' && rel.version_id) return `Ubuntu:${rel.version_id}${/LTS/.test(rel.version) ? ':LTS' : ''}`;
+  if ((rel.id === 'debian' || rel.id === 'raspbian') && rel.version_id) return `Debian:${rel.version_id.split('.')[0]}`;
+  if (rel.id === 'alpine' && rel.version_id) return `Alpine:v${rel.version_id.split('.').slice(0, 2).join('.')}`;
+  if (is('debian') && !is('ubuntu') && /^\d+/.test(rel.version_id)) return null; // a derivative with its own numbering: no reliable match
+  return null;
+}
+
+// Which package manager this machine uses, and whether BmhDrives can install updates with it.
+// `facts`: { platform, rel, container (Docker or a Home Assistant app), has(cmd) }. Pure, for the tests.
+export function detectManager({ platform, rel, container, haApp, hasCmd }) {
+  const say = (manager, extra = {}) => ({ manager, supported: true, installs: true, modes: ['security', 'all'], ...extra });
+  const off = (reason, manager = null) => ({ manager, supported: false, installs: false, modes: [], reason });
+  if (haApp) return off('homeassistant', 'homeassistant');
+  if (container) return off('container');
+  if (platform === 'truenas') return { manager: 'truenas', supported: true, installs: false, modes: [], reason: 'appliance' };
+  if (platform === 'unraid') return { manager: 'unraid', supported: true, installs: false, modes: [], reason: 'appliance' };
+  if (platform === 'windows') return say('windows');
+  if (platform === 'macos') return say('softwareupdate', { modes: ['all'] });
+  const is = (x) => rel?.id === x || rel?.like?.includes(x);
+  if (is('debian') || is('ubuntu') || hasCmd('apt-get')) return say('apt', platform === 'proxmox' ? { proxmox: true } : {});
+  if (is('fedora') || is('rhel') || is('centos') || hasCmd('dnf')) return hasCmd('dnf') ? say('dnf') : say('yum');
+  if (is('alpine') || hasCmd('apk')) return say('apk', { modes: ['all'] });
+  if (is('arch') || hasCmd('pacman')) return { manager: 'pacman', supported: true, installs: false, modes: [], reason: 'report_only' };
+  if (is('suse') || is('opensuse') || hasCmd('zypper')) return { manager: 'zypper', supported: true, installs: false, modes: [], reason: 'report_only' };
+  return off('unknown');
+}
+
+const SECURITY_REPO = /-security\b|Debian-Security|security\.debian|security\.ubuntu/i;
+// `apt-get -s upgrade` output: what would be installed, from which repository.
+export function parseAptSim(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const m = /^Inst (\S+) (?:\[([^\]]*)\] )?\((\S+) ([^)]*)\)/.exec(line);
+    if (!m) continue;
+    const repos = m[4].replace(/\s*\[[^\]]*\]\s*$/, '').split(/,\s*/).filter(Boolean);
+    out.push({ name: m[1], from: m[2] || null, to: m[3], repo: repos.join(', ') || null, security: repos.some((r) => SECURITY_REPO.test(r)) });
+  }
+  return out;
+}
+
+// dpkg-query: package, version, source package and its version (for OSV, which lists source packages).
+export function parseDpkg(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const [pkg, version, source, sourceVersion, status] = line.split('\t');
+    if (!pkg || !version || (status && !/^ii/.test(status))) continue;
+    const src = (source || '').replace(/\s*\(.*\)$/, '').trim();
+    out.push({ name: pkg.replace(/:[a-z0-9]+$/, ''), version, source: src || pkg.replace(/:[a-z0-9]+$/, ''), source_version: (sourceVersion || '').trim() || version });
+  }
+  return out;
+}
+
+// `apk version -l '<'`: "busybox-1.36.1-r2 < 1.36.1-r5".
+export function parseApkUpgradable(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const m = /^(\S+?)-(\d[^\s]*-r\d+)\s+<\s+(\S+)/.exec(line.trim());
+    if (m) out.push({ name: m[1], from: m[2], to: m[3], repo: null, security: false });
+  }
+  return out;
+}
+
+// /lib/apk/db/installed: blocks of P: (name), V: (version), o: (origin, the source package).
+export function parseApkInstalled(text) {
+  const out = [];
+  for (const block of String(text || '').split(/\n\s*\n/)) {
+    const f = {};
+    for (const line of block.split('\n')) { const m = /^([A-Za-z]):(.*)$/.exec(line); if (m && !(m[1] in f)) f[m[1]] = m[2]; }
+    if (f.P && f.V) out.push({ name: f.P, version: f.V, source: f.o || f.P, source_version: f.V });
+  }
+  return out;
+}
+
+const ARCH = /\.(x86_64|noarch|aarch64|i686|i386|ppc64le|s390x|armv7hl|src)$/;
+// "openssl-libs-1:3.0.7-27.el9.x86_64" -> "openssl-libs"
+export const rpmName = (nevra) => String(nevra).replace(ARCH, '').replace(/-(?:\d+:)?[^-]+-[^-]+$/, '');
+
+// `dnf check-update`: "openssl-libs.x86_64    1:3.0.7-27.el9    baseos". Stops at "Obsoleting Packages".
+export function parseDnfCheck(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    if (/^Obsoleting/i.test(line)) break;
+    const m = /^(\S+?)\.(x86_64|noarch|aarch64|i686|i386|ppc64le|s390x|armv7hl)\s+(\S+)\s+(\S+)\s*$/.exec(line.trim());
+    if (m) out.push({ name: m[1], from: null, to: m[3], repo: m[4], security: false });
+  }
+  return out;
+}
+
+// `dnf updateinfo list` (with or without --with-cve) and dnf5's `advisory list`: one advisory or
+// CVE per line, its severity, and the package it fixes.
+export function parseDnfAdvisories(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const t = line.trim().split(/\s+/);
+    if (t.length < 3 || /^(Name|Last|Updating)/i.test(t[0])) continue;
+    const nevra = t.find((x) => ARCH.test(x));
+    if (!nevra) continue;
+    const sev = (t.find((x) => /^(critical|important|moderate|low|none|unknown)(\/sec\.?)?$/i.test(x)) || '').replace(/\/sec\.?$/i, '').toLowerCase() || null;
+    const security = t.some((x) => /\/sec\.?$/i.test(x) || /^security$/i.test(x)) || /^CVE-/.test(t[0]);
+    out.push({ id: t[0], severity: sev === 'none' || sev === 'unknown' ? null : sev, package: rpmName(nevra), security, cve: /^CVE-\d{4}-\d+$/.test(t[0]) ? t[0] : null });
+  }
+  return out;
+}
+
+// pacman-contrib's `checkupdates`: "linux 6.6.1.arch1-1 -> 6.6.2.arch1-1".
+export function parseCheckupdates(text) {
+  return String(text || '').split('\n').map((l) => /^(\S+)\s+(\S+)\s+->\s+(\S+)/.exec(l.trim())).filter(Boolean).map((m) => ({ name: m[1], from: m[2], to: m[3], repo: null, security: false }));
+}
+
+// zypper's tables (`list-updates`, `list-patches`), read by their header row.
+export function parseZypperTable(text) {
+  const rows = String(text || '').split('\n').filter((l) => l.includes('|'));
+  if (!rows.length) return [];
+  const head = rows[0].split('|').map((c) => c.trim().toLowerCase());
+  return rows.slice(1).filter((l) => !/^[-+|\s]+$/.test(l)).map((l) => Object.fromEntries(l.split('|').map((c, i) => [head[i] || String(i), c.trim()])));
+}
+
+// `softwareupdate -l`: "* Label: …" and a "Title: …, Version: …, Recommended: YES, Action: restart," line.
+export function parseSoftwareUpdate(text) {
+  const out = [];
+  let cur = null;
+  for (const line of String(text || '').split('\n')) {
+    const l = /^\s*\*\s*Label:\s*(.+?)\s*$/.exec(line);
+    if (l) { cur = { name: l[1], label: l[1], from: null, to: null, repo: 'Apple', security: false, restart: false }; out.push(cur); continue; }
+    if (cur && /Title:/.test(line)) {
+      const f = Object.fromEntries([...line.matchAll(/(\w[\w ]*?):\s*([^,]*)/g)].map((m) => [m[1].trim().toLowerCase(), m[2].trim()]));
+      cur.name = f.title || cur.label; cur.to = f.version || null;
+      cur.restart = /restart/i.test(f.action || '');
+      cur.recommended = /yes/i.test(f.recommended || '');
+      // Apple's security releases, and the macOS updates that carry security content (each point release does).
+      cur.security = /security|xprotect|rapid|macos/i.test(`${cur.name} ${cur.label}`);
+    }
+  }
+  return out;
+}
+
+// The Windows Update script's JSON: missing updates, with KB, MSRC severity and CVE ids.
+export function parseWindows(json) {
+  let d;
+  try { d = typeof json === 'string' ? JSON.parse(json.replace(/^\uFEFF/, '')) : json; } catch { return null; }
+  if (!d) return null;
+  const list = Array.isArray(d.updates) ? d.updates : d.updates ? [d.updates] : [];
+  const updates = list.map((u) => {
+    const cats = [].concat(u.categories || []).map(String);
+    const kb = [].concat(u.kb || []).map(String).filter(Boolean);
+    const cves = [].concat(u.cves || []).map(String).filter((c) => /^CVE-\d{4}-\d+$/.test(c));
+    return {
+      name: String(u.title || 'Windows update').slice(0, 200), kb: kb.map((k) => `KB${k.replace(/^KB/i, '')}`), from: null, to: kb.length ? `KB${kb[0].replace(/^KB/i, '')}` : null, repo: 'Windows Update',
+      security: cats.includes('Security Updates') || Boolean(u.severity), severity: u.severity ? String(u.severity).toLowerCase() : null, categories: cats, cves, eula: u.eula !== false, restart: Boolean(u.reboot),
+    };
+  });
+  return { updates, reboot: Boolean(d.reboot_pending) };
+}
+
+// TrueNAS's own updater (the method name changed between releases): whether a newer TrueNAS is out.
+export function parseTrueNAS(json) {
+  let d; try { d = typeof json === 'string' ? JSON.parse(json) : json; } catch { return null; }
+  if (!d || typeof d !== 'object') return null;
+  const st = d.status && typeof d.status === 'object' ? d.status : d;
+  const next = st.new_version?.version || (/AVAILABLE/i.test(String(d.status)) && !/UNAVAILABLE/i.test(String(d.status)) ? d.version : null);
+  return { current: st.current_version?.version || d.current_version || null, latest: next || null };
+}
+
+// "6.8.12-4-pve" < "6.8.12-5-pve": numbers compared as numbers.
+export function versionCompare(a, b) {
+  const pa = String(a).split(/[^0-9]+/).filter(Boolean).map(Number); const pb = String(b).split(/[^0-9]+/).filter(Boolean).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+  return 0;
+}
+
+// What kind of machine this is: a VM or a container (Proxmox CT, LXC), and which.
+async function virtualization() {
+  if (FAKE_PACKAGES) return fakeData()?.virt || null;
+  if (process.platform !== 'linux') return null;
+  const env = read('/proc/1/environ');
+  const container = /container=([a-z-]+)/.exec(env.replace(/\0/g, '\n'))?.[1];
+  const r = await sh('systemd-detect-virt', [], { timeout: 5000 });
+  const t = r.code === 0 ? r.stdout.trim() : '';
+  const CONTAINERS = ['lxc', 'lxc-libvirt', 'openvz', 'systemd-nspawn', 'wsl'];
+  // The Docker agent runs in a container of its own: what matters is the machine around it.
+  const own = ['docker', 'podman', 'oci'];
+  if (t && t !== 'none' && !own.includes(t)) return { kind: CONTAINERS.includes(t) ? 'container' : 'vm', type: t };
+  if (container && !own.includes(container)) return { kind: 'container', type: container };
+  const product = read('/sys/class/dmi/id/product_name') + ' ' + read('/sys/class/dmi/id/sys_vendor');
+  const vm = /KVM|QEMU|VirtualBox|VMware|Hyper-V|Virtual Machine|Xen|Bochs|DigitalOcean|Linode|Vultr|Hetzner|Amazon EC2|Google Compute/i.exec(product);
+  return vm ? { kind: 'vm', type: vm[0].toLowerCase() } : null;
+}
+
+// What kind of machine this is, learned once at start: a VM, a container, or (null) a machine of its own.
+let virtKnown = null;
+const learnVirt = () => virtualization().then((v) => { virtKnown = v || { kind: 'machine', type: null }; }).catch(() => { virtKnown = { kind: 'machine', type: null }; });
+
+let fakeCache = null;
+function fakeData() {
+  if (!FAKE_PACKAGES) return null;
+  try { fakeCache = JSON.parse(fs.readFileSync(FAKE_PACKAGES, 'utf8')); } catch { /* keep the last one */ }
+  return fakeCache;
+}
+
+const hasCmd = (c) => ['/usr/bin', '/bin', '/usr/sbin', '/sbin', '/usr/local/bin'].some((d) => has(path.join(d, c)));
+const updatesDir = () => path.join(cfg.state, 'updates');
+
+// The Windows Update script: what is missing (software only: no drivers), as JSON.
+const WIN_CHECK = `$ErrorActionPreference='Stop'
+$s=New-Object -ComObject Microsoft.Update.Session
+$r=$s.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
+$list=@(); foreach($u in $r.Updates){ $c=@(); foreach($x in $u.Categories){ $c+=$x.Name }
+ if($c -contains 'Upgrades'){ continue }
+ $list+=[ordered]@{ title=$u.Title; kb=@($u.KBArticleIDs); severity=$u.MsrcSeverity; categories=$c; cves=@($u.CveIDs); reboot=($u.InstallationBehavior.RebootBehavior -ne 0); eula=$u.EulaAccepted } }
+$rb=(Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired') -or (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending')
+[ordered]@{ updates=$list; reboot_pending=$rb } | ConvertTo-Json -Depth 5 -Compress`;
+// Installs them: security only, or security and quality updates. Never drivers or feature upgrades
+// (the search and the 'Upgrades' category leave those out), and never one whose license still waits
+// for someone to accept it: that is the owner's to accept in Windows Update.
+const WIN_INSTALL = `param([string]$Mode)
+$ErrorActionPreference='Stop'
+$s=New-Object -ComObject Microsoft.Update.Session
+Write-Output "Searching Windows Update"
+$r=$s.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
+$todo=New-Object -ComObject Microsoft.Update.UpdateColl
+foreach($u in $r.Updates){ $c=@(); foreach($x in $u.Categories){ $c+=$x.Name }
+ if($c -contains 'Upgrades'){ continue }
+ if($Mode -eq 'security' -and -not ($c -contains 'Security Updates' -or $u.MsrcSeverity)){ continue }
+ if(-not $u.EulaAccepted){ Write-Output "Skipped (its license must be accepted in Windows Update): $($u.Title)"; continue }
+ Write-Output "Will install: $($u.Title)"; [void]$todo.Add($u) }
+if($todo.Count -eq 0){ Write-Output 'Nothing to install'; exit 0 }
+$d=$s.CreateUpdateDownloader(); $d.Updates=$todo; Write-Output "Downloading $($todo.Count) update(s)"; [void]$d.Download()
+$i=$s.CreateUpdateInstaller(); $i.Updates=$todo; Write-Output 'Installing'; $res=$i.Install()
+for($n=0;$n -lt $todo.Count;$n++){ Write-Output ("{0}: {1}" -f $todo.Item($n).Title, @('Not started','In progress','Installed','Installed with errors','Failed','Stopped')[$res.GetUpdateResult($n).ResultCode]) }
+if($res.RebootRequired){ Write-Output 'A restart is needed to finish.' }
+if($res.ResultCode -eq 2){ exit 0 } elseif($res.ResultCode -eq 3){ exit 3 } else { exit 1 }`;
+const POWERSHELL = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+
+// Is a reboot needed? Debian and Ubuntu say so in a file; elsewhere, a newer kernel than the running one.
+async function rebootNeeded(det, virt) {
+  if (det.manager === 'apt' && has('/var/run/reboot-required')) {
+    const pkgs = read('/var/run/reboot-required.pkgs').split('\n').filter(Boolean);
+    return { required: true, reason: pkgs.length ? `Updated: ${[...new Set(pkgs)].slice(0, 6).join(', ')}` : 'The system asks for a restart' };
+  }
+  if (det.manager === 'dnf' || det.manager === 'yum') {
+    const r = await sh(det.manager, ['-q', 'needs-restarting', '-r'], { timeout: 60000 });
+    if (r.code === 1) return { required: true, reason: (r.stdout.split('\n').find((l) => /reboot/i.test(l)) || 'Core libraries or the kernel were updated').trim().slice(0, 200) };
+    if (r.code === 0) return { required: false, reason: null };
+  }
+  if (virt?.kind === 'container') return { required: false, reason: null }; // a container runs its host's kernel
+  try {
+    const running = os.release();
+    const mods = fs.readdirSync('/lib/modules').filter((d) => /^\d/.test(d));
+    const flavour = (v) => v.replace(/^[\d.]+-?\d*\.?/, '').replace(/^[^a-z]*/i, '');
+    const same = mods.filter((m) => flavour(m) === flavour(running));
+    const newest = same.sort(versionCompare).pop();
+    if (newest && versionCompare(newest, running) > 0) return { required: true, reason: `Kernel ${newest} is installed; ${running} is running` };
+  } catch { /* no modules folder */ }
+  return { required: false, reason: null };
+}
+
+// Running Proxmox guests: a reboot would stop them.
+async function proxmoxGuests() {
+  const n = async (cmd, col) => {
+    const r = await sh(cmd, ['list'], { timeout: 30000 });
+    if (r.code !== 0) return 0;
+    return r.stdout.split('\n').slice(1).filter((l) => l.trim().split(/\s+/)[col] === 'running').length;
+  };
+  return (await n('qm', 2)) + (await n('pct', 1));
+}
+
+// One check: what is pending, what is security, whether a reboot is needed, and what is installed.
+async function checkUpdates({ refresh = true } = {}) {
+  const t0 = Date.now();
+  const virt = await virtualization();
+  if (FAKE_PACKAGES) {
+    const f = fakeData() || {};
+    const c = f.after && f.updated ? f.after : f.check || {};
+    return { result: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [], security: 0, reboot: { required: false, reason: null }, ...c, virt, allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, checks: f.checks || [], checked_at: Date.now(), took_ms: Date.now() - t0 }, installed: f.installed || null };
+  }
+  const sys = system();
+  const rel = osRelease(read('/etc/host-os-release') || read('/etc/os-release'));
+  const container = has('/.dockerenv') || has('/run/.containerenv');
+  const det = detectManager({ platform: sys.platform, rel, container, haApp: supervisor() === 'homeassistant', hasCmd });
+  const res = { ...det, os: { id: rel.id || sys.platform, version: rel.version_id || null, codename: rel.codename || null, name: sys.os }, ecosystem: ecosystemFor(rel), virt, allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, pending: [], security: 0, reboot: { required: false, reason: null }, advisories: [], error: null };
+  let installed = null;
+  const fail = (r, what) => { res.error = `${what} failed: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ').slice(0, 300) || `exit ${r.code}`}`; };
+  try {
+    if (det.manager === 'apt') {
+      const env = { DEBIAN_FRONTEND: 'noninteractive' };
+      if (refresh) { const u = await sh('apt-get', ['update', '-q', '-o', 'DPkg::Lock::Timeout=120'], { env, timeout: 600000 }); if (u.code !== 0) fail(u, 'apt-get update'); }
+      const s = await sh('apt-get', ['-s', '-o', 'Debug::NoLocking=1', ...(det.proxmox ? ['dist-upgrade'] : ['upgrade', '--with-new-pkgs'])], { env, timeout: 300000 });
+      if (s.code === 0) res.pending = parseAptSim(s.stdout); else fail(s, 'apt-get -s');
+      const q = await sh('dpkg-query', ['-W', '-f', '${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\t${db:Status-Abbrev}\n'], { timeout: 120000 });
+      if (q.code === 0) installed = parseDpkg(q.stdout);
+      if (det.proxmox) res.guests = await proxmoxGuests();
+    } else if (det.manager === 'dnf' || det.manager === 'yum') {
+      const c = await sh(det.manager, ['-q', 'check-update', ...(refresh ? ['--refresh'] : [])], { timeout: 600000 });
+      if (c.code === 0 || c.code === 100) res.pending = parseDnfCheck(c.stdout); else fail(c, `${det.manager} check-update`);
+      // dnf 4: updateinfo; dnf 5: advisory. With CVE ids, then the security advisories themselves.
+      let a = await sh(det.manager, ['-q', 'updateinfo', 'list', '--available', '--with-cve'], { timeout: 300000 });
+      if (a.code !== 0) a = await sh(det.manager, ['-q', 'advisory', 'list', '--with-cve'], { timeout: 300000 });
+      let s = await sh(det.manager, ['-q', 'updateinfo', 'list', '--available', '--security'], { timeout: 300000 });
+      if (s.code !== 0) s = await sh(det.manager, ['-q', 'advisory', 'list', '--security'], { timeout: 300000 });
+      res.advisories = [...(a.code === 0 ? parseDnfAdvisories(a.stdout) : []), ...(s.code === 0 ? parseDnfAdvisories(s.stdout).map((x) => ({ ...x, security: true })) : [])];
+      const secPkgs = new Set(res.advisories.filter((x) => x.security).map((x) => x.package));
+      const rpm = await sh('rpm', ['-qa', '--qf', '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\n'], { timeout: 120000 });
+      const have = new Map(rpm.stdout.split('\n').map((l) => l.split('\t')).filter((x) => x[1]).map(([n, v]) => [n, v.replace(/^0:/, '')]));
+      for (const p of res.pending) { p.security = secPkgs.has(p.name); p.from = have.get(p.name) || null; }
+    } else if (det.manager === 'apk') {
+      if (refresh) { const u = await sh('apk', ['update', '-q'], { timeout: 300000 }); if (u.code !== 0) fail(u, 'apk update'); }
+      const v = await sh('apk', ['version', '-l', '<'], { timeout: 120000 });
+      if (v.code === 0) res.pending = parseApkUpgradable(v.stdout); else fail(v, 'apk version');
+      installed = parseApkInstalled(read('/lib/apk/db/installed'));
+    } else if (det.manager === 'pacman') {
+      const c = await sh('checkupdates', [], { timeout: 300000 });
+      if (c.missing) res.error = 'Install pacman-contrib for checkupdates, which checks without changing the system.';
+      else if (c.code === 0 || c.code === 2) res.pending = parseCheckupdates(c.stdout); else fail(c, 'checkupdates');
+    } else if (det.manager === 'zypper') {
+      if (refresh) await sh('zypper', ['-q', '--non-interactive', 'refresh'], { timeout: 600000 });
+      const u = await sh('zypper', ['-q', '--non-interactive', 'list-updates'], { timeout: 300000 });
+      if (u.code === 0) res.pending = parseZypperTable(u.stdout).map((r) => ({ name: r.name, from: r['current version'] || null, to: r['available version'] || null, repo: r.repository || null, security: false }));
+      else fail(u, 'zypper list-updates');
+      const p = await sh('zypper', ['-q', '--non-interactive', 'list-patches', '--category', 'security'], { timeout: 300000 });
+      if (p.code === 0) res.advisories = parseZypperTable(p.stdout).filter((r) => /needed/i.test(r.status || '')).map((r) => ({ id: r.name, severity: (r.severity || '').toLowerCase() || null, package: null, security: true, cve: null }));
+    } else if (det.manager === 'softwareupdate') {
+      const r = await sh('/usr/sbin/softwareupdate', ['-l'], { timeout: 600000 });
+      if (r.code === 0) res.pending = parseSoftwareUpdate(r.stdout + r.stderr); else fail(r, 'softwareupdate -l');
+      res.reboot = { required: false, reason: null };
+      // macOS updates themselves need the Mac's owner (Apple Silicon asks for their password): only the others install from here.
+      res.installs = res.pending.some((p) => !p.restart);
+    } else if (det.manager === 'windows') {
+      const r = await sh(POWERSHELL(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_CHECK], { timeout: 900000 });
+      const w = r.code === 0 ? parseWindows(r.stdout.trim()) : null;
+      if (w) { res.pending = w.updates; res.reboot = { required: w.reboot, reason: w.reboot ? 'Windows is waiting to restart to finish updates' : null }; } else fail(r, 'Windows Update');
+    } else if (det.manager === 'truenas') {
+      let r = await sh('midclt', ['call', 'update.status'], { timeout: 120000 });
+      if (r.code !== 0) r = await sh('midclt', ['call', 'update.check_available'], { timeout: 120000 });
+      const t = r.code === 0 ? parseTrueNAS(r.stdout) : null;
+      if (t?.latest) res.pending = [{ name: 'TrueNAS', from: t.current || sys.os, to: t.latest, repo: 'TrueNAS', security: false }];
+      if (!t) fail(r, 'TrueNAS update check');
+    } else if (det.manager === 'unraid') {
+      const cur = /version="([^"]+)"/.exec(read('/etc/unraid-version'))?.[1];
+      const next = /ENTITY\s+version\s+"([^"]+)"/.exec(read('/tmp/plugins/unRAIDServer.plg'))?.[1];
+      if (cur && next && versionCompare(next, cur) > 0) res.pending = [{ name: 'Unraid OS', from: cur, to: next, repo: 'Unraid', security: false }];
+    }
+    if (det.supported && !['softwareupdate', 'windows', 'truenas', 'unraid'].includes(det.manager)) res.reboot = await rebootNeeded(det, virt);
+  } catch (e) { res.error = e.message; }
+  // A Docker agent sees its own container, not the machine, so it reports no checks.
+  try { res.checks = container ? [] : await securityChecks({ platform: sys.platform, manager: det.manager, virt, container }); } catch (e) { log.warn(`security checks: ${e.message}`); res.checks = []; }
+  res.pending = res.pending.slice(0, 2000);
+  res.security = res.pending.filter((p) => p.security).length;
+  res.checked_at = Date.now(); res.took_ms = Date.now() - t0;
+  return { result: res, installed };
+}
+
+// ---- security checks ---------------------------------------------------------------------------------
+// Read-only checks of how this machine is set up, the kind every hardening guide starts with (CIS and the
+// like). Fixed commands and files only, nothing changed, and nothing secret sent: counts and yes or no.
+// Each is { id, status: pass | warn | fail | na, detail }. BmhDrives adds what each means and how to fix it.
+export function parseSshdT(text) {
+  const kv = new Map(String(text || '').split('\n').map((l) => l.trim().toLowerCase().split(/\s+/)).filter((x) => x.length >= 2).map(([k, ...v]) => [k, v.join(' ')]));
+  return { root: kv.get('permitrootlogin') || null, password: kv.get('passwordauthentication') || null, empty: kv.get('permitemptypasswords') || null };
+}
+export function shadowEmpty(text) {
+  // Only how many accounts have an empty password field: never names or hashes.
+  return String(text || '').split('\n').filter((l) => l.includes(':')).filter((l) => l.split(':')[1] === '').length;
+}
+export function extraRoot(text) {
+  return String(text || '').split('\n').map((l) => l.split(':')).filter((f) => f.length > 3 && f[2] === '0' && f[0] !== 'root').map((f) => f[0]).slice(0, 10);
+}
+export function nftHasRules(text) {
+  const t = String(text || '');
+  return /hook input[^\n]*policy drop/.test(t) || t.split('\n').filter((l) => /^\s+(ip|ip6|tcp|udp|ct|iif|meta|counter|accept|drop|reject)\b/.test(l)).length > 3;
+}
+export function iptablesHasRules(text) {
+  const lines = String(text || '').split('\n').filter(Boolean);
+  return lines.some((l) => /^-P INPUT (DROP|REJECT)/.test(l)) || lines.filter((l) => /^-A INPUT/.test(l)).length > 0;
+}
+export function aptAutoUpdates(files) {
+  const all = files.join('\n');
+  return /APT::Periodic::Unattended-Upgrade\s+"?1"?/.test(all);
+}
+
+const WIN_SECURITY = `
+$ErrorActionPreference = 'SilentlyContinue'
+$o = @{}
+try { $m = Get-MpComputerStatus; $o.defender = [bool]($m.AntivirusEnabled -and $m.RealTimeProtectionEnabled) } catch { $o.defender = $null }
+try { $p = @(Get-NetFirewallProfile); $o.firewall = [bool](($p | Where-Object { -not $_.Enabled }).Count -eq 0 -and $p.Count -gt 0) } catch { $o.firewall = $null }
+try { $b = Get-BitLockerVolume -MountPoint $env:SystemDrive; $o.bitlocker = [string]$b.ProtectionStatus } catch { $o.bitlocker = $null }
+try { $o.uac = [int](Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA } catch { $o.uac = $null }
+try { $o.smb1 = [bool](Get-SmbServerConfiguration).EnableSMB1Protocol } catch { $o.smb1 = $null }
+try { $o.noauto = [int](Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU').NoAutoUpdate } catch { $o.noauto = 0 }
+$o | ConvertTo-Json -Compress
+`;
+
+export async function securityChecks({ platform, manager, virt, container }) {
+  const out = [];
+  const add = (id, status, detail = null) => out.push({ id, status, detail: detail ? String(detail).slice(0, 160) : null });
+  if (FAKE_PACKAGES) return (fakeData() || {}).checks || [];
+  if (platform === 'windows') {
+    const r = await sh(POWERSHELL(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_SECURITY], { timeout: 120000 });
+    let w = null; try { w = JSON.parse(r.stdout.trim()); } catch { /* none */ }
+    if (!w) return out;
+    add('win_defender', w.defender == null ? 'na' : w.defender ? 'pass' : 'fail');
+    add('firewall', w.firewall == null ? 'na' : w.firewall ? 'pass' : 'fail');
+    add('disk_encryption', w.bitlocker == null ? 'na' : /^(On|1)$/i.test(w.bitlocker) ? 'pass' : 'warn');
+    add('win_uac', w.uac == null ? 'na' : w.uac === 1 ? 'pass' : 'fail');
+    add('win_smb1', w.smb1 == null ? 'na' : w.smb1 ? 'fail' : 'pass');
+    add('auto_updates', w.noauto === 1 ? 'warn' : 'pass');
+    return out;
+  }
+  if (platform === 'macos') {
+    const fv = await sh('/usr/bin/fdesetup', ['status'], { timeout: 20000 });
+    add('disk_encryption', fv.code !== 0 ? 'na' : /FileVault is On/.test(fv.stdout) ? 'pass' : 'warn');
+    const fw = await sh('/usr/libexec/ApplicationFirewall/socketfilterfw', ['--getglobalstate'], { timeout: 20000 });
+    add('firewall', fw.code !== 0 && !fw.stdout ? 'na' : /enabled/i.test(fw.stdout) ? 'pass' : 'warn');
+    const gk = await sh('/usr/sbin/spctl', ['--status'], { timeout: 20000 });
+    add('mac_gatekeeper', !gk.stdout && !gk.stderr ? 'na' : /assessments enabled/.test(gk.stdout + gk.stderr) ? 'pass' : 'fail');
+    const sip = await sh('/usr/bin/csrutil', ['status'], { timeout: 20000 });
+    add('mac_sip', !sip.stdout ? 'na' : /enabled\./.test(sip.stdout) ? 'pass' : 'fail');
+    const au = await sh('/usr/bin/defaults', ['read', '/Library/Preferences/com.apple.SoftwareUpdate', 'CriticalUpdateInstall'], { timeout: 20000 });
+    add('auto_updates', au.code !== 0 ? 'warn' : au.stdout.trim() === '1' ? 'pass' : 'warn');
+    return out;
+  }
+  if (platform !== 'linux' && platform !== 'proxmox' && platform !== 'truenas' && platform !== 'unraid' && platform !== 'homeassistant') return out;
+  const host = !container && virt?.kind !== 'container';
+  // SSH, as sshd itself reads its settings (Include files and Match defaults too).
+  if (hasCmd('sshd')) {
+    const t = await sh('sshd', ['-T', '-C', 'user=root,host=localhost,addr=127.0.0.1'], { timeout: 20000 });
+    const c = t.code === 0 ? parseSshdT(t.stdout) : null;
+    if (c?.root) add('ssh_root', c.root === 'yes' ? 'fail' : 'pass', `PermitRootLogin ${c.root}`);
+    if (c?.password) add('ssh_password', c.password === 'yes' ? 'warn' : 'pass', `PasswordAuthentication ${c.password}`);
+    if (c?.empty) add('ssh_empty', c.empty === 'yes' ? 'fail' : 'pass');
+  } else add('ssh_root', 'na');
+  // Accounts: an empty password, or a second account with root's user id.
+  const shadow = read('/etc/shadow');
+  if (shadow) { const n = shadowEmpty(shadow); add('empty_passwords', n ? 'fail' : 'pass', n ? `${n} account${n === 1 ? '' : 's'}` : null); }
+  const extra = extraRoot(read('/etc/passwd'));
+  add('extra_root', extra.length ? 'fail' : 'pass', extra.length ? extra.join(', ') : null);
+  // Updates that install on their own (BmhDrives' own schedule counts too; the server adds that).
+  if (manager === 'apt') {
+    const dir = '/etc/apt/apt.conf.d';
+    let files = []; try { files = fs.readdirSync(dir).map((f) => read(path.join(dir, f))); } catch { /* none */ }
+    add('auto_updates', aptAutoUpdates(files) && hasCmd('unattended-upgrade') ? 'pass' : 'warn');
+  } else if (manager === 'dnf' || manager === 'yum') {
+    let on = false;
+    for (const u of ['dnf-automatic-install.timer', 'dnf-automatic.timer', 'dnf5-automatic.timer']) {
+      const r = await sh('systemctl', ['is-enabled', u], { timeout: 10000 });
+      if (r.stdout.trim() === 'enabled') on = true;
+    }
+    add('auto_updates', on ? 'pass' : 'warn');
+  }
+  if (!host) return out;
+  // A firewall: ufw, firewalld, Proxmox's, or rules in nftables or iptables.
+  let fw = null;
+  if (hasCmd('ufw')) { const r = await sh('ufw', ['status'], { timeout: 20000 }); if (/Status: active/.test(r.stdout)) fw = 'ufw'; }
+  if (!fw && hasCmd('firewall-cmd')) { const r = await sh('firewall-cmd', ['--state'], { timeout: 20000 }); if (/^running/.test(r.stdout.trim())) fw = 'firewalld'; }
+  if (!fw && hasCmd('pve-firewall')) { const r = await sh('pve-firewall', ['status'], { timeout: 20000 }); if (/Status: enabled/.test(r.stdout)) fw = 'Proxmox firewall'; }
+  if (!fw && hasCmd('nft')) { const r = await sh('nft', ['list', 'ruleset'], { timeout: 20000 }); if (r.code === 0 && nftHasRules(r.stdout)) fw = 'nftables'; }
+  if (!fw && hasCmd('iptables')) { const r = await sh('iptables', ['-S', 'INPUT'], { timeout: 20000 }); if (r.code === 0 && iptablesHasRules(r.stdout)) fw = 'iptables'; }
+  add('firewall', fw ? 'pass' : 'warn', fw);
+  // The clock: certificates and logs need the right time.
+  if (hasCmd('timedatectl')) { const r = await sh('timedatectl', ['show', '-p', 'NTPSynchronized', '--value'], { timeout: 10000 }); if (r.code === 0) add('time_sync', r.stdout.trim() === 'yes' ? 'pass' : 'warn'); }
+  // Mandatory access control: AppArmor or SELinux enforcing.
+  const aa = read('/sys/module/apparmor/parameters/enabled');
+  const se = read('/sys/fs/selinux/enforce');
+  add('mac_framework', aa === 'Y' || se === '1' ? 'pass' : se === '0' ? 'warn' : 'warn', aa === 'Y' ? 'AppArmor' : se === '1' ? 'SELinux enforcing' : se === '0' ? 'SELinux permissive' : null);
+  // Address space layout randomization, on in every distribution unless someone turned it off.
+  const aslr = read('/proc/sys/kernel/randomize_va_space');
+  if (aslr) add('aslr', aslr === '2' ? 'pass' : 'fail', `randomize_va_space ${aslr}`);
+  return out;
+}
+
+let lastInstalledHash = null; // what the server has: the full list goes again only when it changes
+let checkHours = 6;
+let checkNow = null;
+let lastCheck = null;
+async function sendCheck({ refresh = true } = {}) {
+  const { result, installed } = await checkUpdates({ refresh });
+  const list = installed ? installed.slice(0, 20000) : null;
+  result.installed_hash = list ? sha256(Buffer.from(JSON.stringify(list))).toString('hex').slice(0, 32) : null;
+  result.installed_count = list ? list.length : null;
+  const send = (withList) => call('/api/agent/updates', { method: 'POST', body: { ...result, installed: withList ? list : undefined }, timeout: 120000 });
+  let out = await send(list && result.installed_hash !== lastInstalledHash);
+  if (out?.want_installed && list) out = await send(true);
+  if (list) lastInstalledHash = result.installed_hash;
+  if (out?.check_hours) checkHours = Math.min(168, Math.max(1, Number(out.check_hours) || 6));
+  lastCheck = result;
+  log.info(`checked for updates: ${result.pending.length} pending (${result.security} security)${result.reboot?.required ? ', restart needed' : ''}${result.error ? `; ${result.error}` : ''}`);
+  return result;
+}
+
+async function checkLoop() {
+  await sleep(FAKE_PACKAGES ? 1000 : 20000);
+  while (!stopping) {
+    let wait = checkHours * 3600000;
+    try { await sendCheck(); } catch (e) { log.warn(`update check failed: ${e.message}`); wait = e.status === 401 || e.status === 403 ? 3600000 : 600000; }
+    await new Promise((resolve) => { const t = setTimeout(resolve, wait); checkNow = () => { clearTimeout(t); resolve(); }; });
+    checkNow = null;
+  }
+}
+
+// ---- running an update -------------------------------------------------------------------------------
+// The update runs apart from the agent (its own systemd unit, or a detached process), so restarting
+// services, or the agent itself, mid-update can't stop the package manager. Its output goes to a log
+// file the agent sends to BmhDrives every few seconds; the exit code lands in a file next to it.
+const PKG_NAME = /^[A-Za-z0-9][A-Za-z0-9+._:@-]{0,200}$/;
+const runFile = () => path.join(updatesDir(), 'current.json');
+// Writes its output and, at the end, its exit code. $1: log, $2: exit file; the rest is the command.
+const WRAP = 'log="$1"; ex="$2"; shift 2; echo "== $(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >>"$log"; "$@" >>"$log" 2>&1; echo $? >"$ex.tmp"; mv "$ex.tmp" "$ex"';
+
+// The fixed command for this package manager and mode. `pkgs`: names from this machine's own check.
+export function updateCommand(det, mode, pkgs = []) {
+  const safe = pkgs.filter((p) => PKG_NAME.test(p));
+  const APT_OPTS = '-y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold';
+  if (det.manager === 'apt') {
+    if (mode === 'security') {
+      if (!safe.length) return null;
+      return ['sh', '-c', `apt-get update -q -o DPkg::Lock::Timeout=300 && apt-get ${APT_OPTS} install --only-upgrade "$@"`, 'sh', ...safe];
+    }
+    return ['sh', '-c', `apt-get update -q -o DPkg::Lock::Timeout=300 && apt-get ${APT_OPTS} ${det.proxmox ? 'dist-upgrade' : 'upgrade --with-new-pkgs'}`];
+  }
+  if (det.manager === 'dnf' || det.manager === 'yum') return [det.manager, '-y', 'upgrade', ...(mode === 'security' ? ['--security'] : [])];
+  if (det.manager === 'apk') return ['sh', '-c', 'apk update && apk upgrade --no-interactive'];
+  if (det.manager === 'softwareupdate') {
+    const labels = pkgs.filter((p) => /^[^-\0\n][^\0\n]{0,200}$/.test(p)); // Apple's labels have spaces
+    return labels.length ? ['/usr/sbin/softwareupdate', '--install', ...labels] : null;
+  }
+  return null;
+}
+
+async function startRun(a) {
+  if (!UPDATES_ALLOWED) throw new Error('Updates from BmhDrives aren’t allowed on this machine. To allow them, set BMHDRIVES_UPDATES=allow in the agent’s settings on this machine (or run the install command again with “Allow updates from BmhDrives” on), then restart the agent.');
+  // Like new agent code, this runs as root: only over a connection whose identity the install command set up.
+  if (!conn.trusted || !conn.url.startsWith('https:')) throw new Error('Updates run only over HTTPS set up by the install command. Install the agent again with the HTTPS command from Agents in BmhDrives.');
+  const mode = a.mode === 'security' ? 'security' : a.mode === 'all' ? 'all' : null;
+  const reboot = a.reboot === 'if-needed' && REBOOTS_ALLOWED ? 'if-needed' : 'never';
+  const id = String(a.run || '');
+  if (!mode || !/^[A-Za-z0-9_-]{4,60}$/.test(id)) throw new Error('The update request isn’t valid.');
+  if (!ALLOWED_MODES.includes(mode)) throw new Error('This machine allows only security updates from BmhDrives (BMHDRIVES_UPDATES=security).');
+  let cur = null; try { cur = JSON.parse(fs.readFileSync(runFile(), 'utf8')); } catch { /* none */ }
+  if (cur && !cur.sent_done) throw new Error('An update is already running on this machine.');
+  fs.mkdirSync(updatesDir(), { recursive: true, mode: 0o700 });
+  const logFile = path.join(updatesDir(), `${id}.log`); const exitFile = path.join(updatesDir(), `${id}.exit`);
+  fs.rmSync(exitFile, { force: true }); fs.writeFileSync(logFile, '', { mode: 0o600 });
+  const run = { id, mode, reboot, log: logFile, exit: exitFile, started_at: Date.now(), offset: 0, sent_done: false };
+  if (FAKE_PACKAGES) {
+    const f = fakeData() || {};
+    const lines = f.log || ['Reading package lists...', 'Setting up openssl ...', 'Done'];
+    lines.forEach((l, i) => setTimeout(() => fs.appendFileSync(logFile, `${l}\n`), 200 * (i + 1)));
+    setTimeout(() => {
+      try { fs.writeFileSync(FAKE_PACKAGES, JSON.stringify({ ...f, updated: (f.exit ?? 0) === 0 })); } catch { /* read-only fake */ }
+      fs.writeFileSync(exitFile, String(f.exit ?? 0));
+    }, 200 * (lines.length + 2));
+    fs.writeFileSync(runFile(), JSON.stringify({ ...run, manager: 'fake' }), { mode: 0o600 });
+    watchRun(run);
+    return `Started ${mode === 'security' ? 'security updates' : 'all updates'}`;
+  }
+  const { result } = await checkUpdates({ refresh: false });
+  if (!result.supported || !result.installs) throw new Error(result.manager === 'truenas' ? 'TrueNAS updates itself: update it in TrueNAS (System → Update).' : result.manager === 'unraid' ? 'Unraid updates itself: update it in Unraid (Tools → Update OS).' : 'BmhDrives can’t install updates on this system; it only reports them.');
+  if (!result.modes.includes(mode)) throw new Error(`This system has no separate security updates: choose all updates.`);
+  const pkgs = mode === 'security' ? result.pending.filter((p) => p.security).map((p) => p.name) : result.manager === 'softwareupdate' ? result.pending.filter((p) => !p.restart).map((p) => p.label) : [];
+  if (result.manager === 'windows') {
+    const script = path.join(updatesDir(), 'install.ps1');
+    fs.writeFileSync(script, WIN_INSTALL, { mode: 0o600 });
+    // cmd writes the exit code once PowerShell is done; the detached cmd outlives an agent restart.
+    const ps = `"${POWERSHELL()}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}" -Mode ${mode} >> "${logFile}" 2>&1 & call echo %^ERRORLEVEL% > "${exitFile}"`;
+    spawn('cmd.exe', ['/d', '/s', '/c', `"${ps}"`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+  } else {
+    const cmd = updateCommand(result, mode, pkgs);
+    if (!cmd && mode === 'security' && result.manager === 'apt') {
+      // Nothing to install: a run that finishes at once, so a schedule doesn't read as failed.
+      fs.appendFileSync(logFile, 'No security updates are waiting.\n'); fs.writeFileSync(exitFile, '0');
+      fs.writeFileSync(runFile(), JSON.stringify({ ...run, manager: result.manager }), { mode: 0o600 });
+      watchRun(run);
+      return 'Nothing to install';
+    }
+    if (!cmd) throw new Error('Nothing here can be installed from BmhDrives.');
+    const env = ['DEBIAN_FRONTEND=noninteractive', 'NEEDRESTART_MODE=a', 'APT_LISTCHANGES_FRONTEND=none', 'LC_ALL=C'];
+    if (has('/run/systemd/system') && hasCmd('systemd-run')) {
+      // Its own transient unit: outside the agent's service (and its sandbox), so nothing it restarts can stop it.
+      const r = await sh('systemd-run', ['--unit', `bmhdrives-update-${id.slice(-12).toLowerCase().replace(/[^a-z0-9]/g, '')}`, '--collect', '--quiet', '--no-block', ...env.flatMap((e) => ['--setenv', e]), '/bin/sh', '-c', WRAP, 'sh', logFile, exitFile, ...cmd], { timeout: 30000 });
+      if (r.code !== 0) throw new Error(`Couldn’t start the update: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+    } else {
+      spawn('/bin/sh', ['-c', WRAP, 'sh', logFile, exitFile, ...cmd], { detached: true, stdio: 'ignore', env: { ...process.env, ...Object.fromEntries(env.map((e) => e.split('='))) } }).unref();
+    }
+  }
+  fs.writeFileSync(runFile(), JSON.stringify({ ...run, manager: result.manager, guests: result.guests || 0 }), { mode: 0o600 });
+  watchRun(run);
+  return `Started ${mode === 'security' ? 'security updates' : 'all updates'}`;
+}
+
+// Sends the run's output as it grows, then its result; then checks again and, if asked, restarts.
+let watching = null;
+function watchRun(run) {
+  if (watching === run.id) return;
+  watching = run.id;
+  (async () => {
+    let quietSince = Date.now();
+    for (;;) {
+      await sleep(FAKE_PACKAGES ? 300 : 3000);
+      let chunk = '';
+      try {
+        const size = fs.statSync(run.log).size;
+        if (size > run.offset) {
+          const fd = fs.openSync(run.log, 'r'); const len = Math.min(size - run.offset, 256 * 1024); const b = Buffer.alloc(len);
+          fs.readSync(fd, b, 0, len, run.offset); fs.closeSync(fd);
+          chunk = b.toString('utf8'); quietSince = Date.now();
+        }
+      } catch { /* not there yet */ }
+      const exitText = read(run.exit);
+      const done = exitText !== '' && run.offset + Buffer.byteLength(chunk) >= (fs.statSync(run.log, { throwIfNoEntry: false })?.size || 0);
+      if (chunk || done) {
+        try {
+          const body = { run: run.id, offset: run.offset, log: chunk };
+          if (done) {
+            const exit = Number(exitText.trim());
+            const after = await sendCheck({ refresh: false }).catch(() => null);
+            Object.assign(body, { done: true, exit, ok: exit === 0, pending: after?.pending.length ?? null, security: after?.security ?? null, reboot_required: Boolean(after?.reboot?.required) });
+            const guests = run.guests || 0;
+            if (run.reboot === 'if-needed' && after?.reboot?.required) {
+              if (guests) body.reboot = `skipped: ${guests} guest${guests === 1 ? ' is' : 's are'} running`;
+              else body.reboot = 'in a minute';
+            }
+          }
+          const out = await call('/api/agent/os-update', { method: 'POST', body, timeout: 60000 });
+          run.offset += Buffer.byteLength(chunk);
+          if (done) {
+            run.sent_done = true;
+            fs.writeFileSync(runFile(), JSON.stringify(run), { mode: 0o600 });
+            for (const f of fs.readdirSync(updatesDir())) if (/\.(log|exit)$/.test(f) && !f.startsWith(run.id)) fs.rmSync(path.join(updatesDir(), f), { force: true });
+            watching = null;
+            if (body.reboot === 'in a minute' && out?.reboot !== false) scheduleReboot();
+            return;
+          }
+          fs.writeFileSync(runFile(), JSON.stringify(run), { mode: 0o600 });
+        } catch (e) { log.warn(`sending update progress failed: ${e.message}`); }
+      }
+      // Some systems never write the exit code (killed by a reboot): after six quiet hours, give up watching.
+      if (Date.now() - quietSince > 6 * 3600000) { watching = null; return; }
+    }
+  })();
+}
+
+function scheduleReboot() {
+  log.info('restarting this machine in a minute to finish the updates');
+  if (FAKE_PACKAGES) return;
+  if (process.platform === 'win32') { spawn('shutdown.exe', ['/r', '/t', '60', '/c', 'BmhDrives: restarting to finish updates'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); return; }
+  if (has('/run/systemd/system') && hasCmd('systemd-run')) { spawn('systemd-run', ['--on-active=60', '--collect', '--quiet', 'systemctl', 'reboot'], { detached: true, stdio: 'ignore' }).unref(); return; }
+  spawn('shutdown', ['-r', '+1'], { detached: true, stdio: 'ignore' }).unref();
+}
+
+// After a restart: go on sending a run that was still going.
+function resumeRun() {
+  try {
+    const run = JSON.parse(fs.readFileSync(runFile(), 'utf8'));
+    if (run && !run.sent_done && run.id) watchRun(run);
+  } catch { /* none */ }
+}
+
 async function run(c) {
   const a = c.args || {};
   if (c.action === 'update') return update(a);
   if (c.action === 'test') { await startTest(a.device, a.kind); return `Started a ${a.kind} self-test on ${a.device?.name}`; }
   if (c.action === 'abort') { await abortTest(a.device); return `Stopped the self-test on ${a.device?.name}`; }
   if (c.action === 'report') { if (a.fresh !== false) freshScan = true; return 'Reading now'; }
+  if (c.action === 'updates_check') {
+    if (CHECKS_OFF) throw new Error('Update checks are turned off on this machine.');
+    if (checkNow) checkNow(); else sendCheck().catch((e) => log.warn(`update check failed: ${e.message}`));
+    return 'Checking for updates';
+  }
+  if (c.action === 'os_update') return startRun(a);
   if (c.action === 'power') {
     // Which of the listed drives are spun down, without waking any: their positions, as "0,3".
     const asleep = [];
@@ -446,12 +1160,16 @@ async function pollLoop() {
 async function main() {
   fromEnroll = !cfg.key;
   await ensureKey();
-  const v = await smartctlVersion().catch(() => null);
+  const v = DRIVES_OFF ? null : await smartctlVersion().catch(() => null);
   const how = conn.url.startsWith('https:') ? (conn.pin ? 'encrypted, pinned key' : 'encrypted') : 'not encrypted';
   log.info(`BmhDrives agent ${VERSION} reporting to ${conn.url} (${how})${v ? `, smartctl ${v}` : ''}`);
   if (!conn.url.startsWith('https:')) log.warn('the connection isn’t encrypted: use the HTTPS command from Agents in BmhDrives, or Update on the Agents page');
-  if (!v) log.warn('smartctl wasn’t found. Install smartmontools 7 or newer, or set SMARTCTL to its path.');
-  await Promise.all([reportLoop(), pollLoop()]);
+  if (!v && !DRIVES_OFF) log.warn('smartctl wasn’t found. Install smartmontools 7 or newer, or set SMARTCTL to its path.');
+  if (DRIVES_OFF) log.info('drives are off on this machine (BMHDRIVES_DRIVES=off): it reports its updates only');
+  log.info(UPDATES_ALLOWED ? `updates from BmhDrives are allowed on this machine (${ALLOWED_MODES.length === 1 ? 'security updates only' : 'security and all updates'}${REBOOTS_ALLOWED ? '' : ', never restarting'})` : 'updates from BmhDrives aren’t allowed on this machine (BMHDRIVES_UPDATES=allow allows them): it only reports them');
+  resumeRun();
+  await learnVirt();
+  await Promise.all([reportLoop(), pollLoop(), CHECKS_OFF ? null : checkLoop()]);
 }
 
 // BMHDRIVES_IMPORT_ONLY: loaded by the tests, which call checkMove without starting the agent.

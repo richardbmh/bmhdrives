@@ -12,6 +12,7 @@ import { useApp, useLoad, Field, Text, CodeBlock, Pill, toast, confirmAsk, dateS
 export const SYSTEMS = [
   { id: 'linux', label: 'Linux', sub: 'Debian, Ubuntu, Fedora, Arch', brand: 'linux' },
   { id: 'proxmox', label: 'Proxmox VE', sub: 'In the node’s Shell', brand: 'proxmox' },
+  { id: 'vm', label: 'VM, CT Or VPS', sub: 'Updates only, no drives', brand: 'linux' },
   { id: 'macos', label: 'macOS', sub: 'Apple silicon and Intel', brand: 'apple' },
   { id: 'windows', label: 'Windows', sub: '10, 11, Server 2019+', brand: 'windows' },
   { id: 'docker', label: 'Docker', sub: 'Any Linux with Docker', brand: 'docker' },
@@ -101,14 +102,23 @@ export function RemoveSteps({ system }) {
   );
 }
 
-export function InstallSteps({ system, conn, token }) {
+// Which systems can take updates from BmhDrives (the switch adds BMHDRIVES_UPDATES=allow to the command).
+export const UPDATABLE_SYSTEMS = new Set(['linux', 'proxmox', 'vm', 'windows', 'macos']);
+export function InstallSteps({ system, conn, token, allowUpdates = false }) {
   const { url, pin, cert } = conn;
+  const extra = `${system === 'vm' ? ' BMHDRIVES_DRIVES=off' : ''}${allowUpdates && UPDATABLE_SYSTEMS.has(system) ? ' BMHDRIVES_UPDATES=allow' : ''}`;
   const IMAGE = 'ghcr.io/richardbmh/bmhdrives-agent:latest';
   const curl = pin ? `curl -fsSLk --pinnedpubkey ${pin}` : 'curl -fsSL';
-  const envs = `BMHDRIVES_URL=${url}${pin ? ` BMHDRIVES_PIN=${pin}` : ''} BMHDRIVES_ENROLL=${token}`;
+  const envs = `BMHDRIVES_URL=${url}${pin ? ` BMHDRIVES_PIN=${pin}` : ''} BMHDRIVES_ENROLL=${token}${extra}`;
   const docker = `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged \\\n  -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/hostname:/etc/host-hostname:ro \\\n  -v /etc/os-release:/etc/host-os-release:ro -v bmhdrives-agent:/state \\\n  -e BMHDRIVES_URL=${url} \\\n${pin ? `  -e BMHDRIVES_PIN=${pin} \\\n` : ''}  -e BMHDRIVES_ENROLL=${token} \\\n  ${IMAGE}`;
   const compose = `services:\n  bmhdrives-agent:\n    image: ${IMAGE}\n    container_name: bmhdrives-agent\n    restart: unless-stopped\n    privileged: true\n    volumes:\n      - /dev:/dev:ro\n      - /run/udev:/run/udev:ro\n      - /etc/hostname:/etc/host-hostname:ro\n      - /etc/os-release:/etc/host-os-release:ro\n      - bmhdrives-agent:/state\n    environment:\n      BMHDRIVES_URL: ${url}\n${pin ? `      BMHDRIVES_PIN: "${pin}"\n` : ''}      BMHDRIVES_ENROLL: ${token}\nvolumes:\n  bmhdrives-agent:`;
   const step = (n, body) => <li key={n}>{body}</li>;
+  if (system === 'vm') return (
+    <ol class="steps">
+      {step(1, <><p>In the VM, container or VPS, as root, paste (on a Proxmox CT: select it, then <strong>Console</strong>, or run <code>pct enter</code> with its ID on the node):</p><CodeBlock code={`${curl} ${url}/agent/install.sh | ${envs} sh`} /></>)}
+      {step(2, <p class="muted">It skips smartmontools (virtual disks have no SMART data), uses Node.js 22+ or downloads its own copy, and runs as the <code>bmhdrives-agent</code> service. It reports its OS and package updates and known vulnerabilities. Not root? Put <code>sudo</code> right after the <code>|</code>.{allowUpdates ? ' Updates can be installed from BmhDrives once you also allow them on its Updates page.' : ''}</p>)}
+    </ol>
+  );
   if (system === 'linux' || system === 'proxmox') return (
     <ol class="steps">
       {step(1, <><p>{system === 'proxmox' ? <>On the Proxmox node, open <strong>Shell</strong> (select the node, then Shell) and paste:</> : <>On the host, as root, paste:</>}</p><CodeBlock code={`${curl} ${url}/agent/install.sh | ${envs} sh`} /></>)}
@@ -125,7 +135,7 @@ export function InstallSteps({ system, conn, token }) {
     const trust = pin ? `$env:BMHDRIVES_PIN='${pin}'; $env:BMHDRIVES_CERT='${cert}'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; if(-not('BmhPin' -as [type])){Add-Type 'using System.Net;using System.Net.Security;using System.Security.Cryptography.X509Certificates;public static class BmhPin{public static string Cert;public static void Use(string c){Cert=c;ServicePointManager.ServerCertificateValidationCallback=Check;}static bool Check(object s,X509Certificate c,X509Chain h,SslPolicyErrors e){return System.BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(c.GetRawCertData())).Replace("-","")==Cert;}}'}; [BmhPin]::Use($env:BMHDRIVES_CERT); ` : '';
     return (
       <ol class="steps">
-        {step(1, <><p>Open <strong>Windows PowerShell as administrator</strong> (right-click Start → Terminal (Admin)) and paste:</p><CodeBlock code={`$env:BMHDRIVES_URL='${url}'; $env:BMHDRIVES_ENROLL='${token}'; ${trust}irm ${url}/agent/install.ps1 | iex`} /></>)}
+        {step(1, <><p>Open <strong>Windows PowerShell as administrator</strong> (right-click Start → Terminal (Admin)) and paste:</p><CodeBlock code={`$env:BMHDRIVES_URL='${url}'; $env:BMHDRIVES_ENROLL='${token}'; ${allowUpdates ? "$env:BMHDRIVES_UPDATES='allow'; " : ''}${trust}irm ${url}/agent/install.ps1 | iex`} /></>)}
         {step(2, <p class="muted">It installs smartmontools and Node.js with winget if they’re missing, and runs the agent at startup as the task “BmhDrives Agent”.{pin ? ' The download is accepted only from the server with this certificate.' : ''}</p>)}
       </ol>
     );
@@ -362,6 +372,7 @@ export function AddAgent() {
   const [url, setUrlState] = useState(() => localStorage.getItem('bmhdrives.agentUrl') || serverGuess(meta));
   const setUrl = (v) => { setUrlState(v); localStorage.setItem('bmhdrives.agentUrl', v); };
   const [encrypt, setEncrypt] = useState(true);
+  const [allowUpdates, setAllowUpdates] = useState(false);
   // Machines that appear (or come back) while this page is open.
   const since = useRef(Date.now());
   const hosts = useLoad(() => api('api/hosts'), [], { every: 4000, live: ['drives'] });
@@ -408,10 +419,11 @@ export function AddAgent() {
             {t.tls?.enabled && <SwitchRow title="Encrypt With HTTPS" desc={encrypt ? <>The agent connects to <code>{conn.url}</code> and accepts only this server’s key. Recommended.</> : 'The agent connects over plain HTTP: anyone on the network could read its reports. Use only if port ' + t.tls.port + ' can’t be reached.'} checked={encrypt} onChange={setEncrypt} />}
             {localhost && <div class="notice warning"><strong>localhost</strong> only works for an agent on this same computer. For any other machine, put this computer’s network address here, such as <code>http://192.168.1.10:8097</code>.</div>}
             {!conn.secure && t.tls?.only && <div class="notice warning">This server only accepts agents over HTTPS, so this command won’t work. Turn on Encrypt With HTTPS.</div>}
-            <InstallSteps system={system} conn={conn} token={t.token} />
+            {UPDATABLE_SYSTEMS.has(system) && <SwitchRow title="Allow Updates From BmhDrives" desc={allowUpdates ? <>Administrators can install this machine’s OS updates from BmhDrives, once they also allow them on its Updates page. Updates run only over HTTPS{conn.secure ? '' : ', so turn on Encrypt With HTTPS'}.</> : 'Off: this machine reports its updates and vulnerabilities, but never installs anything for BmhDrives. You can allow it later by running the command again.'} checked={allowUpdates} onChange={setAllowUpdates} />}
+            <InstallSteps system={system} conn={conn} token={t.token} allowUpdates={allowUpdates} />
             <details class="remove-agent">
               <summary>Remove an agent</summary>
-              <RemoveSteps system={system === 'proxmox' ? 'linux' : system} />
+              <RemoveSteps system={system === 'proxmox' || system === 'vm' ? 'linux' : system} />
             </details>
           </>
         )}

@@ -26,6 +26,9 @@ One name for each thing, used the same way in the web app, notifications, Home A
 | Channel | Where notifications are sent: Home Assistant, email, Discord, Telegram, webhook | destination, target |
 | Schedule | A self-test that runs on a timetable | job, task |
 | Bay | A slot in a host's case that holds a drive | slot, tray |
+| Updates · Security Updates | OS and package updates waiting on a host, and the ones its system marks as security fixes | patches, upgrades |
+| Vulnerability | A known security flaw (a CVE) in software a host runs. Vulnerable: one attackers use, or a critical or high one with a fix out | CVE (in prose), exploit |
+| Update All · Automatic Updates | Updating chosen hosts in turn; a host's own update timetable | bulk update, auto-patching |
 
 ## The four secrets
 
@@ -65,5 +68,8 @@ Entity IDs never change when a name changes, so automations keep working.
 | Drive sensor | Life used | % of rated writes (SSDs) |
 | Host binary sensor | Agent connection | Connected or Disconnected |
 | Host sensor | Drives on host | Count |
+| Host sensor | Updates waiting | Count, with the security ones |
+| Host sensor | Urgent vulnerabilities | Count: exploited, or critical or high with a fix |
+| Host binary sensor | Restart needed | On or off |
 | BmhDrives sensor | Total drives | Count |
 | BmhDrives sensor | Drives needing attention | Count |

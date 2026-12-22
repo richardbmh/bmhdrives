@@ -31,7 +31,7 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
         return out
 
     track_new(coordinator, async_add_entities, "drives_by_id", drive_entities)
-    track_new(coordinator, async_add_entities, "hosts_by_id", lambda host_id: [HostDrivesSensor(coordinator, host_id)])
+    track_new(coordinator, async_add_entities, "hosts_by_id", lambda host_id: [HostDrivesSensor(coordinator, host_id), HostUpdatesSensor(coordinator, host_id), HostVulnerabilitiesSensor(coordinator, host_id), HostSecurityScoreSensor(coordinator, host_id)])
 
 
 class HealthSensor(DriveEntity, SensorEntity):
@@ -188,6 +188,63 @@ class HostDrivesSensor(HostEntity, SensorEntity):
     @property
     def native_value(self) -> int | None:
         return self.host.get("drive_count")
+
+
+class HostUpdatesSensor(HostEntity, SensorEntity):
+    """OS and package updates waiting on the host, with the security ones and its state as attributes."""
+
+    _attr_icon = "mdi:package-up"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, host_id: str) -> None:
+        super().__init__(coordinator, host_id, "host_updates")
+
+    @property
+    def native_value(self) -> int | None:
+        return (self.host.get("updates") or {}).get("pending")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        u = self.host.get("updates") or {}
+        return {"security": u.get("security"), "state": u.get("state"), "restart_needed": u.get("reboot"), "checked_at": u.get("checked_at")}
+
+
+class HostVulnerabilitiesSensor(HostEntity, SensorEntity):
+    """Urgent known vulnerabilities: exploited in the wild, or critical or high with a fix out."""
+
+    _attr_icon = "mdi:shield-alert"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, host_id: str) -> None:
+        super().__init__(coordinator, host_id, "host_vulnerabilities")
+
+    @property
+    def native_value(self) -> int | None:
+        return (self.host.get("updates") or {}).get("urgent")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        u = self.host.get("updates") or {}
+        return {"known": u.get("vulns"), "exploited": u.get("exploited")}
+
+
+class HostSecurityScoreSensor(HostEntity, SensorEntity):
+    """The host's security score, 0 to 100, from its updates, vulnerabilities and security checks."""
+
+    _attr_icon = "mdi:shield-check"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "points"
+
+    def __init__(self, coordinator, host_id: str) -> None:
+        super().__init__(coordinator, host_id, "host_security_score")
+
+    @property
+    def native_value(self) -> int | None:
+        return (self.host.get("updates") or {}).get("score")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"grade": (self.host.get("updates") or {}).get("grade")}
 
 
 class CountSensor(HubEntity, SensorEntity):

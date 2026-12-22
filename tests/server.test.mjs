@@ -66,7 +66,7 @@ test('HTTPS: a browser on plain HTTP from another machine moves to HTTPS; script
   assert.equal((await login.json()).https, `https://127.0.0.1:${httpsPort}`);
   assert.equal((await fetch(`${base}/api/me`, { headers: { ...remote, Authorization: `Bearer ${admin}` } })).status, 403, 'no session over plain HTTP');
   assert.equal((await fetch(`${base}/health`, { headers: remote })).status, 200);
-  const key = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'script', scope: 'read' } })).data.key;
+  const key = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'script', scope: 'read', confirm_password: 'a-good-password' } })).data.key;
   assert.equal((await fetch(`${base}/api/integration/state`, { headers: { ...remote, Authorization: `Bearer ${key}` } })).status, 200, 'API keys still work over HTTP');
   assert.equal((await fetch(`${base}/api/tls/certificate`, { headers: remote })).status, 403, 'the certificate only over HTTPS');
   const cert = await fetch(`${base}/api/tls/certificate`);
@@ -103,6 +103,26 @@ test('backups without a password leave out the HTTPS key and saved tokens', asyn
   assert.ok(!sqlite.includes(Buffer.from(enroll)), 'no setup token, not even in free pages');
   assert.ok(!sqlite.includes(Buffer.from('ha-secret-token-for-test')), 'no Home Assistant token');
   await call('/api/settings/ha', { method: 'PUT', token: admin, body: { url: '', clear_token: true } });
+});
+
+test('saved secrets go only where they were saved for: a new Home Assistant or mail server address needs them typed again', async () => {
+  const ha = (body) => call('/api/settings/ha', { method: 'PUT', token: admin, body });
+  assert.equal((await ha({ url: 'http://ha.local:8123', token: 'ha-token-one' })).status, 200);
+  assert.equal((await ha({ url: 'http://ha.local:8123' })).status, 200, 'same address, saved token kept');
+  const moved = await ha({ url: 'http://elsewhere.example:8123' });
+  assert.equal(moved.status, 400); assert.match(moved.data.error, /token again/);
+  assert.equal((await ha({ url: 'http://elsewhere.example:8123', token: 'ha-token-two' })).status, 200);
+  await ha({ url: '', clear_token: true });
+  const made = await call('/api/channels', { method: 'POST', token: admin, body: { kind: 'email', name: 'Mail', config: { host: 'smtp.example.com', port: 587, username: 'me', password: 'smtp-pass-1', from: 'a@example.com', to: 'b@example.com' } } });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const id = made.data.channel?.id || made.data.id || (await call('/api/channels', { token: admin })).data.channels.find((c) => c.name === 'Mail').id;
+  const masked = (await call('/api/channels', { token: admin })).data.channels.find((c) => c.id === id).config;
+  const put = (cfg) => call(`/api/channels/${id}`, { method: 'PUT', token: admin, body: { name: 'Mail', config: { ...masked, ...cfg } } });
+  assert.equal((await put({ to: 'c@example.com' })).status, 200, 'other changes keep the password');
+  const r = await put({ host: 'smtp.attacker.example' });
+  assert.equal(r.status, 400); assert.match(r.data.error, /password again/);
+  assert.equal((await put({ host: 'smtp.other.example', password: 'smtp-pass-2' })).status, 200);
+  await call(`/api/channels/${id}`, { method: 'DELETE', token: admin });
 });
 
 test('an agent can report at most 256 drives', async () => {
@@ -175,8 +195,8 @@ test('agent: report, pick up a command by long poll, send the result', async () 
 });
 
 test('API keys: read keys cannot run tests; control keys can, through the integration API', async () => {
-  const readKey = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'r', scope: 'read' } })).data.key;
-  const ctlKey = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'c', scope: 'control' } })).data.key;
+  const readKey = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'r', scope: 'read', confirm_password: 'a-good-password' } })).data.key;
+  const ctlKey = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'c', scope: 'control', confirm_password: 'a-good-password' } })).data.key;
   const state = await call('/api/integration/state', { token: readKey });
   assert.equal(state.status, 200);
   const sdb = state.data.drives.find((d) => d.device === '/dev/sdb');
@@ -334,7 +354,7 @@ test('HTTPS: an agent with the pin connects encrypted; a wrong pin is refused; H
   assert.equal(en.tls.enabled, true);
   assert.match(en.tls.pin, /^sha256\/\/[A-Za-z0-9+/]{43}=$/);
   const agentEnv = (dir, pin) => ({ ...process.env, BMHDRIVES_URL: `https://127.0.0.1:${httpsPort}`, BMHDRIVES_PIN: pin, BMHDRIVES_ENROLL: en.token, BMHDRIVES_NAME: path.basename(dir),
-    BMHDRIVES_STATE: dir, SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(dir, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'info', INVOCATION_ID: '' });
+    BMHDRIVES_STATE: dir, SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(dir, 'fake.json'), FAKE_DRIVES: '/dev/sda', LOG_LEVEL: 'info', INVOCATION_ID: '', BMHDRIVES_UPDATES_CHECK: 'off' });
   const good = path.join(tmp, 'secure-box'); const bad = path.join(tmp, 'impostor-box');
   fs.mkdirSync(good); fs.mkdirSync(bad);
   const a = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], { env: agentEnv(good, en.tls.pin), stdio: 'ignore' });
@@ -382,7 +402,7 @@ test('backup and restore: a password-protected backup brings the data back; bad 
   const hostsBefore = (await call('/api/hosts', { token: admin })).data.hosts.length;
   assert.equal((await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Made After Backup' } })).status, 200);
 
-  const up = (buf, pw) => raw('/api/restore', { body: buf, headers: { 'Content-Type': 'application/octet-stream', ...(pw ? { 'X-Backup-Password': pw } : {}) } });
+  const up = (buf, pw) => raw('/api/restore', { body: buf, headers: { 'Content-Type': 'application/octet-stream', 'X-Confirm-Password': 'a-good-password', ...(pw ? { 'X-Backup-Password': pw } : {}) } });
   assert.equal((await up(dl.buf, 'wrong-password')).status, 400);
   assert.equal((await up(dl.buf)).status, 400);
   assert.equal((await up(Buffer.from('not a backup'))).status, 400);
@@ -400,7 +420,7 @@ test('backup and restore: a password-protected backup brings the data back; bad 
   assert.ok(saved.some((b) => b.reason === 'before-restore'), 'the data before the restore was saved');
   assert.equal(saved.find((b) => b.reason === 'before-restore').secrets, true, 'the safety copy keeps the HTTPS key and tokens');
   // The safety copy restores the host made after the backup.
-  const back = await call(`/api/backups/${saved.find((b) => b.reason === 'before-restore').name}/restore`, { method: 'POST', token: admin, body: {} });
+  const back = await call(`/api/backups/${saved.find((b) => b.reason === 'before-restore').name}/restore`, { method: 'POST', token: admin, body: { confirm_password: 'a-good-password' } });
   assert.equal(back.status, 200, JSON.stringify(back.data));
   assert.ok((await call('/api/hosts', { token: admin })).data.hosts.some((h) => h.name === 'Made After Backup'));
   assert.equal((await call('/api/backups/..%2Fbmhdrives.db', { token: admin })).status, 404);
@@ -496,14 +516,14 @@ test('schedules: every 3 months; a scheduled self-test on a sleeping hard drive 
 });
 
 test('API keys stop working when the administrator who made them is no longer an administrator', async () => {
-  const u = await call('/api/users', { method: 'POST', token: admin, body: { username: 'admin2', name: 'Second Admin', password: 'second-admin-pw', role: 'admin', must_change: false } });
+  const u = await call('/api/users', { method: 'POST', token: admin, body: { username: 'admin2', name: 'Second Admin', password: 'second-admin-pw', confirm_password: 'a-good-password', role: 'admin', must_change: false } });
   assert.equal(u.status, 200, JSON.stringify(u.data));
   const t2 = (await call('/api/auth/login', { method: 'POST', body: { username: 'admin2', password: 'second-admin-pw' } })).data.token;
-  const k = (await call('/api/keys', { method: 'POST', token: t2, body: { name: 'admin2 key', scope: 'read' } })).data.key;
+  const k = (await call('/api/keys', { method: 'POST', token: t2, body: { name: 'admin2 key', scope: 'read', confirm_password: 'second-admin-pw' } })).data.key;
   assert.equal((await call('/api/integration/state', { token: k })).status, 200);
   assert.equal((await call(`/api/users/${u.data.user.id}`, { method: 'PUT', token: admin, body: { role: 'viewer' } })).status, 200);
   assert.equal((await call('/api/integration/state', { token: k })).status, 401, 'demoted: the key stops');
-  assert.equal((await call(`/api/users/${u.data.user.id}`, { method: 'PUT', token: admin, body: { role: 'admin' } })).status, 200);
+  assert.equal((await call(`/api/users/${u.data.user.id}`, { method: 'PUT', token: admin, body: { role: 'admin', confirm_password: 'a-good-password' } })).status, 200);
   assert.equal((await call('/api/integration/state', { token: k })).status, 200, 'an administrator again: the key works again');
   await call(`/api/users/${u.data.user.id}`, { method: 'DELETE', token: admin });
   assert.equal((await call('/api/integration/state', { token: k })).status, 401, 'deleted: the key stops');
@@ -558,7 +578,7 @@ test('backups without a password hold no password hashes, sessions or channel se
   assert.ok(!sqlite.includes(Buffer.from('telegram-secret-token-abc')), 'no channel secret');
   assert.ok(!sqlite.includes(Buffer.from('webhook-url-token-xyz')), 'no webhook address, which can hold a token');
   assert.ok(!sqlite.includes(Buffer.from('webhook-signing-secret')), 'no webhook secret');
-  const r = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream' }, body: buf });
+  const r = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream', 'X-Confirm-Password': 'a-good-password' }, body: buf });
   assert.equal(r.status, 200, await r.text());
   assert.equal((await call('/api/me', { token: admin })).status, 401, 'sessions weren’t in the backup');
   const back = await call('/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'a-good-password' } });

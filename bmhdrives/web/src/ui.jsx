@@ -511,3 +511,62 @@ export function BusyButton({ onClick, children, disabled, class: cls = 'btn', ..
     </button>
   );
 }
+
+// ---- host types: a machine of its own, a VM, or a container (a Proxmox CT, LXC) ------------------------
+export const KIND = { machine: 'Machine', vm: 'VM', container: 'Container' };
+const VIRT_NAME = { kvm: 'KVM', qemu: 'KVM', lxc: 'LXC', 'lxc-libvirt': 'LXC', openvz: 'OpenVZ', vmware: 'VMware', microsoft: 'Hyper-V', oracle: 'VirtualBox', xen: 'Xen', 'systemd-nspawn': 'nspawn', wsl: 'WSL', amazon: 'EC2', google: 'GCE' };
+// "Container (LXC)", "VM (KVM)", "Machine", or null when the agent is too old to say.
+export function kindLabel(kind, type) {
+  if (!kind) return null;
+  const t = type ? VIRT_NAME[type] || type.toUpperCase() : null;
+  return kind === 'machine' ? KIND.machine : `${KIND[kind]}${t ? ` (${t})` : ''}`;
+}
+// A filter for host types, with how many of each: All Types, Machines, VMs, Containers.
+export function KindSeg({ value, onChange, hosts }) {
+  const n = (k) => hosts.filter((h) => h.kind === k).length;
+  const opts = [{ value: 'all', label: 'All Types' }, ...['machine', 'vm', 'container'].filter((k) => n(k)).map((k) => ({ value: k, label: `${k === 'machine' ? 'Machines' : k === 'vm' ? 'VMs' : 'Containers'} ${n(k)}` }))];
+  return <Seg value={value} onChange={onChange} label="Host type" options={opts} />;
+}
+
+// ---- sortable tables -----------------------------------------------------------------------------------
+// cols: { id: { label, key(row), dir: 1 (A to Z, smallest first) or -1, right } }. A third press goes
+// back to the list's own order. The choice is kept in this browser under storeKey.
+export function useSort(storeKey, cols) {
+  const [sort, setSort] = useState(() => { try { const v = JSON.parse(localStorage.getItem(storeKey)); return v && cols[v.by] ? v : null; } catch { return null; } });
+  const onSort = (by) => {
+    const c = cols[by];
+    const next = sort?.by !== by ? { by, dir: c.dir } : sort.dir === c.dir ? { by, dir: -c.dir } : null;
+    setSort(next);
+    try { if (next) localStorage.setItem(storeKey, JSON.stringify(next)); else localStorage.removeItem(storeKey); } catch { /* private mode */ }
+  };
+  const apply = (rows) => {
+    if (!sort) return rows;
+    const { key } = cols[sort.by];
+    return [...rows].sort((a, b) => {
+      const x = key(a); const y = key(b);
+      if (x == null || y == null) return (x == null) - (y == null);
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+    });
+  };
+  const Head = ({ by, class: cls = '' }) => {
+    const c = cols[by];
+    const on = sort?.by === by;
+    const down = (on ? sort.dir : c.dir) < 0;
+    return (
+      <th class={`${c.right ? 'right' : ''} ${cls}`} aria-sort={on ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
+        <button type="button" class={`sort ${on ? 'on' : ''} ${down ? 'down' : 'up'}`} onClick={() => onSort(by)} title={`Sort by ${c.label}`}>{c.label}<Icon name="down" size={13} /></button>
+      </th>
+    );
+  };
+  return { sort, apply, Head };
+}
+
+// Your own password again, for steps a stolen session shouldn't take alone. Someone signed in through Home
+// Assistant has no BmhDrives password, so they get no field. `on` false hides it when the step doesn't need it.
+export function useConfirmPassword(help, on = true) {
+  const { user } = useApp();
+  const [password, setPassword] = useState('');
+  const need = Boolean(user?.has_password) && on;
+  const field = need ? <Field label="Your Password" help={help}>{(id) => <Text id={id} type="password" value={password} onInput={setPassword} autoComplete="current-password" />}</Field> : null;
+  return { password: need ? password : '', ok: !need || password.length > 0, field, clear: () => setPassword('') };
+}

@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Num, Select, SwitchRow, toast, confirmAsk, ago } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Num, Select, SwitchRow, toast, confirmAsk, ago, BusyButton } from '../ui.jsx';
 import { EventRow } from './overview.jsx';
 
 const KIND = {
@@ -13,11 +13,13 @@ const KIND = {
   webhook: { label: 'Webhook', icon: 'link' },
 };
 
-export function Alerts() {
+// The updates alerts, for "Get Alerts" on the Updates page: Telegram with every update notification on.
+export const UPDATE_EVENTS = ['update_run', 'updates_available', 'updates_security', 'vuln_found', 'reboot_needed'];
+export function Alerts({ preset }) {
   const { can } = useApp();
   const ev = useLoad(() => api('api/events?limit=200'), [], { live: ['events'] });
   const ch = useLoad(() => (can('admin') ? api('api/channels') : Promise.resolve({ channels: [] })), []);
-  const [edit, setEdit] = useState(null);
+  const [edit, setEdit] = useState(preset === 'telegram-updates' && can('admin') ? { preset: 'telegram' } : null);
   const channels = ch.data?.channels || [];
   const events = ev.data?.events || [];
   return (
@@ -51,15 +53,18 @@ export function Alerts() {
       )}
       <div class="section-row"><h2>History</h2></div>
       <div class="panel">{events.length ? events.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Notifications Yet">Notifications appear here as they happen.</Empty>}</div>
-      {edit && <EditChannel c={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={ch.reload} />}
+      {edit && <EditChannel c={edit === 'new' || edit.preset ? null : edit} preset={edit.preset} onClose={() => { setEdit(null); if (preset) location.hash = '#/alerts'; }} onSaved={ch.reload} />}
     </>
   );
 }
 
-function EditChannel({ c, onClose, onSaved }) {
+function EditChannel({ c, preset, onClose, onSaved }) {
   const { meta } = useApp();
   const kinds = Object.entries(meta?.event_kinds || {}).filter(([, v]) => !v.hidden);
-  const [f, setF] = useState(c ? { ...c } : { kind: 'homeassistant', name: '', enabled: true, config: { service: 'persistent_notification', port: 587, security: 'starttls' }, events: kinds.filter(([, v]) => v.default).map(([k]) => k) });
+  const defaults = kinds.filter(([, v]) => v.default).map(([k]) => k);
+  const [f, setF] = useState(c ? { ...c } : preset === 'telegram'
+    ? { kind: 'telegram', name: 'Telegram', enabled: true, config: {}, events: [...new Set([...defaults, ...UPDATE_EVENTS.filter((k) => kinds.some(([x]) => x === k))])] }
+    : { kind: 'homeassistant', name: '', enabled: true, config: { service: 'persistent_notification', port: 587, security: 'starttls' }, events: defaults });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const cfg = f.config || {};
@@ -97,24 +102,49 @@ function EditChannel({ c, onClose, onSaved }) {
         <Field label="Port">{(id) => <Num id={id} value={cfg.port} onInput={setC('port')} />}</Field>
         <Field label="Security" class="full">{(id) => <Select id={id} value={cfg.security} onChange={setC('security')} options={[{ value: 'starttls', label: 'STARTTLS (usually port 587)' }, { value: 'tls', label: 'TLS (usually port 465)' }, { value: 'none', label: 'None (local relay only)' }]} />}</Field>
         <Field label="Username">{(id) => <Text id={id} value={cfg.username} onInput={setC('username')} autoComplete="off" />}</Field>
-        <Field label="Password" help="For Gmail, use an app password">{(id) => <Text id={id} type="password" value={cfg.password} onInput={setC('password')} autoComplete="new-password" />}</Field>
+        <Field label="Password" help="For Gmail, use an app password. Enter it again if you change the server or the username">{(id) => <Text id={id} type="password" value={cfg.password} onInput={setC('password')} autoComplete="new-password" />}</Field>
         <Field label="From">{(id) => <Text id={id} value={cfg.from} onInput={setC('from')} placeholder="BmhDrives <nas@example.com>" />}</Field>
         <Field label="To" help="Separate addresses with commas">{(id) => <Text id={id} value={cfg.to} onInput={setC('to')} />}</Field>
       </div>}
       {f.kind === 'discord' && <Field label="Webhook URL" help="Discord channel → Edit Channel → Integrations → Webhooks → New Webhook → Copy Webhook URL">{(id) => <Text id={id} value={cfg.webhook_url} onInput={setC('webhook_url')} placeholder="https://discord.com/api/webhooks/…" />}</Field>}
-      {f.kind === 'telegram' && <div class="form-grid">
-        <Field label="Bot Token" help="From @BotFather">{(id) => <Text id={id} value={cfg.bot_token} onInput={setC('bot_token')} autoComplete="off" />}</Field>
-        <Field label="Chat ID" help="Message your bot, then open api.telegram.org/bot<token>/getUpdates">{(id) => <Text id={id} value={cfg.chat_id} onInput={setC('chat_id')} />}</Field>
-      </div>}
+      {f.kind === 'telegram' && <>
+        <ol class="steps">
+          <li>In Telegram, message <strong>@BotFather</strong>, send <code>/newbot</code> and copy the token it gives you.</li>
+          <li>Send your new bot any message (or add it to a group and say hello there).</li>
+          <li>Press <strong>Find My Chat</strong> and pick yourself or the group.</li>
+        </ol>
+        <div class="form-grid">
+          <Field label="Bot Token" help="From @BotFather">{(id) => <Text id={id} value={cfg.bot_token} onInput={setC('bot_token')} autoComplete="off" />}</Field>
+          <Field label="Chat ID" help="Filled in by Find My Chat, or a number or @channel">{(id) => <Text id={id} value={cfg.chat_id} onInput={setC('chat_id')} />}</Field>
+        </div>
+        <TelegramChats token={cfg.bot_token} channel={c?.id} onPick={setC('chat_id')} picked={cfg.chat_id} />
+      </>}
       {f.kind === 'webhook' && <>
         <Field label="Web Address" help="Receives a POST with the notifications as JSON">{(id) => <Text id={id} value={cfg.url} onInput={setC('url')} placeholder="https://example.com/hooks/drives" />}</Field>
         <Field label="Signing Secret (Optional)" help="Signs each request: X-BmhDrives-Signature: sha256=<HMAC of the body>">{(id) => <Text id={id} type="password" value={cfg.secret} onInput={setC('secret')} autoComplete="new-password" />}</Field>
       </>}
-      <div class="field"><span class="label">Send When</span>
-        <div class="check-list">{kinds.map(([k, v]) => <label key={k}><input type="checkbox" checked={f.events.includes(k)} onChange={() => toggleEvent(k)} />{v.label}</label>)}</div>
-      </div>
+      {[['Updates And Security', kinds.filter(([k]) => UPDATE_EVENTS.includes(k))], ['Drives And Hosts', kinds.filter(([k]) => !UPDATE_EVENTS.includes(k))]].filter(([, l]) => l.length).map(([label, list]) => (
+        <div class="field" key={label}><span class="label">Send When: {label}</span>
+          <div class="check-list">{list.map(([k, v]) => <label key={k}><input type="checkbox" checked={f.events.includes(k)} onChange={() => toggleEvent(k)} />{v.label}</label>)}</div>
+        </div>
+      ))}
       <SwitchRow title="Send Notifications" desc="Off pauses this channel" checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} />
       {c?.last_error && <div class="notice warning">Last attempt failed: {c.last_error}</div>}
     </Modal>
+  );
+}
+
+function TelegramChats({ token, channel, onPick, picked }) {
+  const [chats, setChats] = useState(null);
+  const find = async () => {
+    try { const r = await api('api/channels/telegram-chats', { method: 'POST', body: { bot_token: token, channel } }); setChats(r.chats); if (r.chats.length === 1) onPick(r.chats[0].id); }
+    catch (e) { toast(e.message, 'negative'); }
+  };
+  return (
+    <div class="tg-chats">
+      <BusyButton class="btn small" disabled={!token} onClick={find}><Icon name="search" size={15} />Find My Chat</BusyButton>
+      {chats && !chats.length && <span class="muted">No messages yet. Send your bot a message, then press Find My Chat again.</span>}
+      {chats && chats.length > 0 && chats.map((c) => <button type="button" key={c.id} class={`btn small ${picked === c.id ? 'primary' : 'quiet'}`} onClick={() => onPick(c.id)}>{c.name}{c.type !== 'private' ? ` (${c.type})` : ''}</button>)}
+    </div>
   );
 }

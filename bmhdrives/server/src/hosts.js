@@ -18,10 +18,20 @@ const log = logger('hosts');
 const MAX_DRIVES = 256; // per report: more is a broken or hostile agent, not a machine
 const SAFE_DEV = /^(?!-)[\w./:,+\-\\[\]]{1,200}$/; // no leading dash: it would be a smartctl option
 
+// Machine, VM or container (a Proxmox CT, LXC): from the agent (0.6.0 or newer), or its last update check.
+export function hostKind(h) {
+  const info = parseJson(h.agent_info, null) || {};
+  const v = info.virt || parseJson(h.updates, null)?.virt;
+  if (v?.kind === 'vm' || v?.kind === 'container') return { kind: v.kind, type: v.type || null };
+  if (h.local || v || info.caps?.includes('packages') || ['proxmox', 'truenas', 'unraid', 'windows', 'macos'].includes(h.platform)) return { kind: 'machine', type: null };
+  return { kind: null, type: null };
+}
+
 export function publicHost(h, extra = {}) {
   if (!h) return null;
-  const { key_hash, ...rest } = h;
+  const { key_hash, updates, update_policy, ...rest } = h;
   return {
+    kind: hostKind(h).kind, virt: hostKind(h).type,
     ...rest, local: Boolean(h.local), offline: Boolean(h.offline), disabled: Boolean(h.disabled),
     system: parseJson(h.system, null), storage: parseJson(h.storage, null), options: hostOptions(h), layout: parseJson(h.layout, null),
     secure: h.secure == null ? null : Boolean(h.secure), agent: parseJson(h.agent_info, null), ...extra,
@@ -145,6 +155,9 @@ export async function receiveReport(host, report, ip = null, secure = null) {
     version: String(a.version || '').slice(0, 20), caps: Array.isArray(a.caps) ? a.caps.slice(0, 20).map((c) => String(c).slice(0, 20)) : [],
     url: String(a.url || '').slice(0, 200), pinned: Boolean(a.pinned), trusted: typeof a.trusted === 'boolean' ? a.trusted : null, node: String(a.node || '').slice(0, 20), started_at: Number(a.started_at) || null,
     rss: Number(a.rss) || null, managed: a.managed ? String(a.managed).slice(0, 20) : null, report_ms: Number(report.took_ms) || null,
+    updates_allowed: Boolean(a.updates_allowed), drives: a.drives !== false, checks: a.checks !== false,
+    allowed_modes: Array.isArray(a.allowed_modes) ? a.allowed_modes.filter((m) => ['security', 'all'].includes(m)) : null, reboots: a.reboots !== false,
+    virt: a.virt && typeof a.virt === 'object' && ['machine', 'vm', 'container'].includes(a.virt.kind) ? { kind: a.virt.kind, type: a.virt.type ? String(a.virt.type).slice(0, 30) : null } : null,
   }) : null;
   await db.run('UPDATE hosts SET secure = COALESCE(?, secure), agent_info = COALESCE(?, agent_info) WHERE id = ?', [secure == null ? null : secure ? 1 : 0, info, host.id]);
   const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);
@@ -207,6 +220,8 @@ export async function commandResult(host, id, { ok, message }) {
   const waiting = resultWaiters.get(id);
   if (waiting) { resultWaiters.delete(id); waiting({ ok, message: String(message || '') }); }
   if (c.action === 'power') return;
+  bus.emit('command_result', { host, command: c, ok, message: String(message || '') });
+  if (c.action === 'os_update' || c.action === 'updates_check') return;
   if (c.test_id) {
     if (ok && c.action === 'test') await db.run("UPDATE tests SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'", [Date.now(), c.test_id]);
     else if (ok && c.action === 'abort') await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Stopped from BmhDrives.' WHERE id = ? AND status IN ('queued','running')", [Date.now(), c.test_id]);
@@ -444,6 +459,7 @@ export async function offlineCheck() {
   const p = await prefs();
   for (const h of await db.all('SELECT * FROM hosts WHERE offline = 0 AND disabled = 0 AND last_seen IS NOT NULL')) {
     if (h.local && !config.localDrives) continue;
+    if (h.away_until && Date.now() < h.away_until) continue; // restarting after updates
     const interval = await intervalFor(h);
     const limit = (p.offlineAfterMin || interval * 3 + 5) * 60000;
     if (Date.now() - h.last_seen < limit) continue;

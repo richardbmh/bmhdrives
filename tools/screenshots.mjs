@@ -34,7 +34,8 @@ for (const r of routes) {
   const width = Number(w) || 1360;
   await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 600 });
   await send('Page.navigate', { url: `${base}/?r=${Math.random()}#${route}` }); await sleep(1800);
-  if (click) { await send('Runtime.evaluate', { expression: `[...document.querySelectorAll('button,a')].find((b) => b.textContent.trim() === ${JSON.stringify(click)})?.click()` }); await sleep(700); }
+  // A button or link with exactly that text, or else a table row that holds it (an update run, say).
+  if (click) { await send('Runtime.evaluate', { expression: `([...document.querySelectorAll('button,a')].find((b) => b.textContent.trim() === ${JSON.stringify(click)}) || [...document.querySelectorAll('tr.link')].find((r) => r.textContent.includes(${JSON.stringify(click)})))?.click()` }); await sleep(1200); }
   const { result } = await send('Page.getLayoutMetrics');
   const h = Number(process.env.MAXH) || Math.min(4000, Math.ceil(result.cssContentSize?.height || 1000));
   const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height: h, scale: 1 }, captureBeyondViewport: true });

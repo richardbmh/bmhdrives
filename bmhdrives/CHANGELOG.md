@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.0 (2026-12-21)
+
+- **New: Updates.** One page shows every host's operating system and package updates: which hosts are up to date, which are behind and by how many updates, which have security updates waiting, which need a restart, and which run software with known vulnerabilities (CVEs). Agents check every 6 hours (adjustable) with the system's own tools: APT on Debian, Ubuntu and Proxmox VE, DNF on Fedora, RHEL, Rocky and Alma, APK on Alpine, Windows Update, and Software Update on macOS. TrueNAS and Unraid show their own system updates; Arch and openSUSE show theirs, report only.
+- **Known vulnerabilities**, with severity, the package, the version that fixes it and whether that fix is in the updates waiting. They come from osv.dev for Debian, Ubuntu and Alpine (only package names and versions are sent, never host names; turn it off in Settings), and from Windows Update and DNF's security advisories. CISA's list of vulnerabilities used in attacks marks the ones to fix first: a host with one, or with a critical or high one that has a fix, shows as Vulnerable.
+- **Update a host from BmhDrives**: security updates only, or all updates, with or without a restart if needed. It's off until it is allowed twice: on the machine itself (Allow Updates From BmhDrives in the install command, or `BMHDRIVES_UPDATES=allow`) and on the host's Updates page. BmhDrives sends only which updates and whether to restart, never a command; the agent runs a fixed command for its package manager, from the repositories the machine already uses, keeping its configuration files. Updates run only over HTTPS that the install command set up. You type the host's name to confirm, and the Activity log records who started it. The output streams to the host's Update History.
+- **Update All**: the hosts you pick (all, or only machines, VMs or containers), one at a time (or a few), stopping at the first failure if you like. You type the number of hosts to confirm.
+- **Every dialog says what will happen** before it runs: how many updates on which hosts, in what order, and whether any host restarts.
+- **Security**: installing updates, Update All, and turning on remote updates or a wider schedule ask for your password again (five wrong tries pause it); API keys can't do any of it; viewers don't see the Updates page; scheduled runs and wrong passwords are in the Activity log; agent progress is rate limited. On the machine, `BMHDRIVES_UPDATES=security` allows security updates only and `BMHDRIVES_REBOOT=never` blocks restarts, whatever BmhDrives asks.
+- **Security score** for every host and for all of them, from 0 to 100 with a grade: updates and vulnerabilities, plus 23 read-only checks of how each machine is set up (SSH root sign-in and passwords, accounts without a password, a second root, firewall, AppArmor or SELinux, memory address randomization, time sync, automatic updates; Defender, SMBv1, UAC and BitLocker on Windows; SIP, Gatekeeper, FileVault and the firewall on macOS). Each check says why it matters and how to fix it.
+- **Biggest Wins** on the Updates page: the hosts whose waiting updates would raise the score most, with Install, the score a full patch would reach, a 30-day trend and a fully-patched streak.
+- **The new versions are checked before installing**: what an update fixes, and whether the new versions still carry or bring a known vulnerability, in the update dialog and each run's output. Scheduled updates hold back when they would bring in a known exploited vulnerability.
+- **Telegram for updates**: a new notification for new updates available, and on the Updates page a one-step Telegram channel with every update notification on; **Find My Chat** fills in the chat id.
+- Home Assistant: a **Security score** sensor per host.
+- Web build tools updated so `npm audit` reports nothing.
+- **Your password again** also for adding an administrator, giving someone more access, resetting a password, making an API key and restoring a backup, so a stolen sign-in can't make itself a way around the update password.
+- **Saved secrets stay with their address**: changing Home Assistant's address needs its token typed again, and changing an email channel's server, port, security or username needs its password again, so a changed address can't be used to collect a saved secret.
+- **Restoring a backup** no longer starts updates that were only waiting when the backup was made.
+- A host's vulnerability scan asks osv.dev about at most 5,000 new packages at a time.
+- **Hosts by type**: machines, VMs and containers (LXC, Docker hosts excluded) are told apart on Updates and Hosts, with a filter by type and sortable columns.
+- **Menu order**: Drives, then Updates, then the rest.
+- **Automatic Updates** per host: security or all updates, daily, weekly or monthly at a set time, restarting if needed or not.
+- **Restarts** happen only when asked for and needed, a minute after the updates; the host shows as restarting, not as not reporting. A Proxmox host with running VMs or containers isn't restarted.
+- **VMs, containers and VPSes** join as hosts with no drives (**VM, CT Or VPS** on Add Agent, or `BMHDRIVES_DRIVES=off`): no smartmontools, updates only. Proxmox CTs cloned from one template join as separate hosts.
+- **New notifications**: security updates waiting (and a reminder after 7 days), a new critical or known exploited vulnerability, updates finished or failed, a host needing a restart.
+- Agent 0.6.0.
+
 ## 0.6.3 (2026-12-16)
 
 - **Host page: Pools And Arrays and Volumes show how much is used out of the whole, then the share**, such as "15.2 GB of 247 GB (6%)", in place of "6% of 247 GB". A RAID array still shows its size alone, since how full it is isn't known.

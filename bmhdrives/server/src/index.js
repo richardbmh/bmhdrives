@@ -116,6 +116,8 @@ announceToHomeAssistant();
 const every = (ms, fn, first = ms) => { setTimeout(() => { fn(); setInterval(fn, ms); }, first); };
 every(Number(process.env.SCHEDULE_TICK_MS) || 60000, () => scheduleTick().catch((e) => log.warn(`schedules: ${e.message}`)), 20000);
 every(60000, () => hosts.offlineCheck().catch((e) => log.warn(`offline check: ${e.message}`)), 120000);
+const { updatesTick } = await import('./updates.js');
+every(Number(process.env.UPDATES_TICK_MS) || 60000, () => updatesTick().catch((e) => log.warn(`updates: ${e.message}`)), 30000);
 every(6 * 3600000, () => warrantyCheck().catch((e) => log.warn(`warranty check: ${e.message}`)), 5 * 60000);
 const { dailyBackup } = await import('./backup.js');
 const { emit } = await import('./events.js');

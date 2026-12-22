@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Field, Text, Select, Modal, Pill, toast, ago, confirmAsk, Avatar, SwitchRow, title, BusyButton } from '../ui.jsx';
+import { useApp, useLoad, Field, Text, Select, Modal, Pill, toast, ago, confirmAsk, Avatar, SwitchRow, title, BusyButton, useConfirmPassword } from '../ui.jsx';
 
 const ROLE_INFO = {
   viewer: 'Views drives, hosts, self-tests and notifications',
@@ -52,16 +52,21 @@ function UserModal({ user, me, onClose, onSaved }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (x) => setF({ ...f, [k]: x });
+  // The same test as the server: a new administrator, more access, a sign-in turned back on for an
+  // administrator, or a new password asks for your own password.
+  const RANK = { viewer: 0, operator: 1, admin: 2 };
+  const needs = user ? (RANK[f.role] > RANK[user.role] || Boolean(f.password) || (user.disabled && !f.disabled && f.role === 'admin')) : f.role === 'admin';
+  const pw = useConfirmPassword(user ? 'Giving more access or a new password asks for yours again' : 'Adding an administrator asks for your password again', needs);
   const save = async () => {
     setBusy(true); setErr('');
     try {
       if (user) {
-        const body = { name: f.name, email: f.email, role: f.role, disabled: f.disabled };
+        const body = { name: f.name, email: f.email, role: f.role, disabled: f.disabled, confirm_password: pw.password || undefined };
         if (f.password) body.password = f.password;
         await api(`api/users/${user.id}`, { method: 'PUT', body });
-      } else await api('api/users', { method: 'POST', body: f });
+      } else await api('api/users', { method: 'POST', body: { ...f, confirm_password: pw.password || undefined } });
       toast(user ? 'User saved' : 'User added', 'positive'); onSaved(); onClose();
-    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e) { pw.clear(); setErr(e.message); } finally { setBusy(false); }
   };
   const del = async () => {
     if (!confirmAsk(`Delete ${user.username}?\n\nTheir activity history is kept.`)) return;
@@ -72,7 +77,7 @@ function UserModal({ user, me, onClose, onSaved }) {
       {user && user.id !== me.id && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete User</button>}
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
       <button class="btn" onClick={onClose}>Cancel</button>
-      <BusyButton class="btn primary" disabled={busy || !f.username || (!user && f.password.length < 8)} onClick={save}>{user ? 'Save Changes' : 'Add User'}</BusyButton>
+      <BusyButton class="btn primary" disabled={busy || !f.username || (!user && f.password.length < 8) || !pw.ok} onClick={save}>{user ? 'Save Changes' : 'Add User'}</BusyButton>
     </>}>
       <div class="form-grid">
         <Field label="Username">{(id) => <Text id={id} value={f.username} onInput={set('username')} disabled={Boolean(user)} autoCapitalize="none" />}</Field>
@@ -84,6 +89,7 @@ function UserModal({ user, me, onClose, onSaved }) {
         </Field>
       </div>
       {user && user.id !== me.id && <SwitchRow title="Block Sign-In" desc="On: this user can’t sign in" checked={f.disabled} onChange={set('disabled')} />}
+      {pw.field}
     </Modal>
   );
 }

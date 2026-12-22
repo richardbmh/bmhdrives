@@ -6,6 +6,7 @@ import { db, newId, sha256, settings } from './db.js';
 import { config } from './config.js';
 import { listDrives, counts } from './drives.js';
 import { listHosts, bayName } from './hosts.js';
+import { hostSummary } from './updates.js';
 import { publicSchedule } from './schedules.js';
 import { logger } from './log.js';
 import { tlsState } from './tls.js';
@@ -32,7 +33,13 @@ export async function integrationState({ since = null } = {}) {
       bytes_written: d.bytes_written, test_running: d.test_running, tests_supported: d.tests_supported, test_remaining: d.test_remaining, test_kind: d.test_kind,
       last_test: d.last_test, warranty_until: d.warranty_until, missing: d.missing, asleep: d.asleep, last_seen: d.last_seen,
     })),
-    hosts: hosts.map((h) => ({ id: h.id, name: h.name, platform: h.platform, os: h.os, local: h.local, offline: h.offline, last_seen: h.last_seen, drive_count: h.drive_count, agent_version: h.agent_version })),
+    hosts: await Promise.all(hosts.map(async (h) => {
+      const u = h.local ? null : await hostSummary(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id]));
+      return {
+        id: h.id, name: h.name, platform: h.platform, os: h.os, local: h.local, offline: h.offline, last_seen: h.last_seen, drive_count: h.drive_count, agent_version: h.agent_version,
+        updates: u && u.pending != null ? { state: u.state, pending: u.pending, security: u.security, reboot: Boolean(u.reboot?.required), vulns: u.vulns.total, urgent: u.vulns.urgent, exploited: u.vulns.kev, checked_at: u.checked_at, score: u.posture?.score ?? null, grade: u.posture?.grade ?? null } : null,
+      };
+    })),
     schedules: schedules.map(publicSchedule).map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, wake_drives: s.wake_drives, wake_after_days: s.wake_after_days, kind: s.kind, frequency: s.frequency, time: s.time, next_run: s.next_run, last_run: s.last_run })),
     events: events.reverse(),
   };
