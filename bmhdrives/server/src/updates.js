@@ -15,6 +15,8 @@ import { emit, bus } from './events.js';
 import { logger } from './log.js';
 import { cleanChecks, hostPosture, fleetPosture, recordDay, history } from './posture.js';
 import { audit } from './auth.js';
+import { config } from './config.js';
+import * as local from './local-updates.js';
 
 const log = logger('updates');
 const OSV_URL = () => (process.env.OSV_URL || 'https://api.osv.dev').replace(/\/+$/, '');
@@ -326,7 +328,15 @@ export function cleanPolicy(b, old) {
 export function cannotUpdate(h, u, mode) {
   const info = parseJson(h.agent_info, null) || {};
   const policy = updatePolicy(h);
-  if (h.local) return 'This is the server itself: it reads its own drives and doesn’t update its system.';
+  if (h.local) {
+    if (!config.localUpdates) return 'BmhDrives can’t update the machine it runs on from inside its container or service. Run the updates-only agent on it: Add Host → VM, CT Or VPS.';
+    if (h.disabled) return 'This host is turned off in BmhDrives.';
+    if (!u) return 'It hasn’t checked for updates yet.';
+    if (!policy.allow) return 'Install From BmhDrives is off for this host: turn it on under Remote Updates on its Updates tab.';
+    if (!config.localUpdatesAllowed) return 'The BmhDrives app doesn’t allow updates yet: in Home Assistant, turn on Allow Updates in the app’s Configuration tab.';
+    if (mode === 'security') return 'Home Assistant has no separate security updates: choose all updates.';
+    return null;
+  }
   if (h.disabled) return 'This host is turned off in BmhDrives.';
   if (!info.caps?.includes('packages')) return 'Its agent is too old to check updates: update the agent first.';
   if (!u) return 'It hasn’t checked for updates yet.';
@@ -350,7 +360,9 @@ export async function hostSummary(h, runs = null) {
   const policy = updatePolicy(h);
   const stale = Boolean(h.updates_at && Date.now() - h.updates_at > p.updatesStaleDays * 86400000);
   let state;
-  if (h.local) state = 'unsupported';
+  if (h.local && !config.localUpdates) state = 'unsupported';
+  else if (h.local && !u) state = 'waiting';
+  else if (h.local) state = u.pending.length ? 'behind' : 'current';
   else if (!info.caps?.includes('packages')) state = 'agent_old';
   else if (!u) state = 'waiting';
   else if (!u.supported) state = 'unsupported';
@@ -369,7 +381,7 @@ export async function hostSummary(h, runs = null) {
     vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, modes: u?.modes || [], installs: Boolean(u?.installs),
     allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
     drives_off: info.drives === false, run: run || null, security_since: u?.security_since || null,
-    posture: (({ score, grade: g, gain, after, scored }) => ({ score, grade: g, gain, after, scored }))(hostPosture({ s: { state, stale }, v, u, policy, info, p })),
+    posture: (({ score, grade: g, gain, after, scored }) => ({ score, grade: g, gain, after, scored }))(hostPosture({ s: { state, stale, local: Boolean(h.local) }, v, u, policy, info, p })),
   };
 }
 
@@ -377,7 +389,7 @@ export async function overview() {
   const hosts = await db.all('SELECT * FROM hosts ORDER BY local DESC, name');
   const runs = await db.all(`SELECT id, host_id, status, mode, created_at, started_at, source FROM update_runs WHERE status IN ('waiting','queued','running')`);
   const list = [];
-  for (const h of hosts) if (!h.local) list.push(await hostSummary(h, runs));
+  for (const h of hosts) if (!h.local || showLocal(h, hosts)) list.push(await hostSummary(h, runs));
   const counts = { current: 0, behind: 0, security: 0, vulnerable: 0, reboot: 0, unchecked: 0, total: list.length };
   for (const s of list) {
     if (['agent_old', 'waiting', 'unsupported'].includes(s.state)) counts.unchecked++;
@@ -390,6 +402,15 @@ export async function overview() {
   const chans = await db.all('SELECT events FROM channels WHERE enabled = 1');
   const alerts = chans.filter((c) => (parseJson(c.events, []) || []).some((k) => ['update_run', 'updates_available'].includes(k))).length;
   return { hosts: list, counts, osv: p.osvLookups, kev: { on: p.kevLookups, updated_at: kev.at || null }, check_hours: p.updatesCheckHours, posture: { ...fleet, ...(await history(30)) }, alerts };
+}
+
+// The machine BmhDrives runs on is listed too: with its own updates in the Home Assistant app, and
+// elsewhere with how to add them, until an updates agent on that same machine (same name) reports them.
+function showLocal(h, hosts) {
+  if (config.localUpdates) return true;
+  if (!config.localDrives && !h.last_seen) return false;
+  const name = String(h.hostname || '').toLowerCase();
+  return !(name && hosts.some((x) => !x.local && String(x.hostname || '').toLowerCase() === name && String(x.agent_info || '').includes('packages')));
 }
 
 export async function hostDetail(h) {
@@ -630,7 +651,8 @@ export async function cancelRun(id) {
 export async function requestCheck(hostId) {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
-  if (h.local) throw new HttpError(400, 'This server doesn’t check its own system’s updates. Run the agent on that machine to see them.');
+  if (h.local && !config.localUpdates) throw new HttpError(400, 'BmhDrives can’t check the machine it runs on from inside its container or service. Run the updates-only agent on it (Add Host → VM, CT Or VPS).');
+  if (h.local) { await queueCommand(h.id, { action: 'updates_check' }); return; }
   const info = parseJson(h.agent_info, null);
   if (!info?.caps?.includes('packages')) throw new HttpError(409, `The agent on ${h.name} is too old to check updates. Update the agent first.`);
   await queueCommand(h.id, { action: 'updates_check' });
@@ -685,7 +707,66 @@ export async function updatesTick() {
   for (const h of await db.all("SELECT id FROM hosts WHERE local = 0 AND updates IS NOT NULL AND (vulns_at IS NULL OR vulns_at < ?) LIMIT 5", [now - 24 * 3600000])) {
     await scanHost(h.id).catch((e) => log.warn(`vulnerability scan: ${e.message}`));
   }
+  // Home Assistant's own updates (the app), as often as agents check.
+  if (config.localUpdates) {
+    const h = await local.localHostRow();
+    if (h && !h.disabled && (!h.updates_at || now - h.updates_at > p.updatesCheckHours * 3600000) && now - localTried > 10 * 60000) {
+      localTried = now;
+      await checkLocalUpdates(h).catch((e) => log.warn(`Home Assistant updates: ${e.message}`));
+    }
+  }
   // Old runs and cache entries.
   await db.run(`DELETE FROM update_runs WHERE status NOT IN ('waiting','queued','running') AND id NOT IN (SELECT id FROM update_runs u2 WHERE u2.host_id = update_runs.host_id ORDER BY created_at DESC LIMIT 100)`);
   await db.run('DELETE FROM vuln_cache WHERE ts < ?', [now - 7 * 86400000]);
+}
+
+// ---- the machine BmhDrives runs on (Home Assistant) ------------------------------------------------------------
+let localTried = 0;
+export async function checkLocalUpdates(h) {
+  let body;
+  try { body = await local.localCheck(); } catch (e) {
+    const old = parseJson(h.updates, null);
+    if (old) { await db.run('UPDATE hosts SET updates = ? WHERE id = ?', [JSON.stringify({ ...old, error: clip(e.message, 300) }), h.id]); bus.emit('changed', { kinds: ['updates'], host: h.id }); return null; }
+    body = { manager: 'homeassistant', supported: true, installs: true, modes: ['all'], allowed: config.localUpdatesAllowed, pending: [], error: e.message, checks: [] };
+  }
+  return receiveCheck(h, body);
+}
+
+// The local host's commands: a check, or a run that installs Home Assistant's updates one by one.
+export async function runLocalCommand(h, c, done) {
+  if (c.action === 'updates_check') { await checkLocalUpdates(h); return done({ ok: true, message: 'Checked' }); }
+  const a = parseJson(c.args, {});
+  const run = await db.get('SELECT * FROM update_runs WHERE id = ? AND host_id = ?', [String(a.run || ''), h.id]);
+  if (!run) return done({ ok: false, message: 'That update run wasn’t found.' });
+  if (!config.localUpdatesAllowed) return done({ ok: false, message: 'The BmhDrives app doesn’t allow updates: turn on Allow Updates in its Configuration tab in Home Assistant.' });
+  await done({ ok: true, message: 'Installing Home Assistant’s updates' });
+  let sent = 0;
+  const say = async (line) => { const chunk = `${line}\n`; await runProgress(h, { run: run.id, log: chunk, offset: sent }); sent += Buffer.byteLength(chunk); };
+  let ok = false;
+  try { ({ ok } = await local.installAll(say)); } catch (e) { await say(`Stopped: ${e.message}`); }
+  await finishLocalRun(h, run.id, ok);
+}
+
+async function finishLocalRun(h, runId, ok, note = null) {
+  await checkLocalUpdates(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])).catch(() => null);
+  const u = parseJson((await db.get('SELECT updates FROM hosts WHERE id = ?', [h.id]))?.updates, null);
+  const run = await db.get('SELECT * FROM update_runs WHERE id = ?', [runId]);
+  if (!run || !ACTIVE.includes(run.status)) return;
+  if (note) await runProgress(h, { run: run.id, log: `${note}\n`, offset: run.log_offset || 0 });
+  await runProgress(h, { run: run.id, done: true, ok, exit: ok ? 0 : 1, pending: u?.pending.length ?? null, security: 0, reboot_required: false });
+}
+
+// After BmhDrives restarts (its own update, or the OS's), a run that was installing ends from what's still waiting.
+export async function resumeLocalRuns() {
+  if (!config.localUpdates) return;
+  const h = await local.localHostRow();
+  if (!h) return;
+  for (const r of await db.all("SELECT * FROM update_runs WHERE host_id = ? AND status = 'running'", [h.id])) {
+    await new Promise((res) => setTimeout(res, 60000)); // Home Assistant may still be starting
+    const before = r.before_pending ?? 0;
+    await checkLocalUpdates(h).catch(() => null);
+    const u = parseJson((await db.get('SELECT updates FROM hosts WHERE id = ?', [h.id]))?.updates, null);
+    const ok = u ? u.pending.length < before || !u.pending.length : false;
+    await finishLocalRun(h, r.id, ok, ok ? 'BmhDrives restarted during the update and is back.' : 'BmhDrives restarted during the update, and the updates are still waiting.');
+  }
 }

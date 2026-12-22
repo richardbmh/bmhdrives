@@ -39,7 +39,7 @@ if [ -f "$ENV_FILE" ]; then
   [ -n "$UPDATES" ] || UPDATES=$(sed -n 's/^BMHDRIVES_UPDATES=//p' "$ENV_FILE")
   [ -n "$DRIVES" ] || DRIVES=$(sed -n 's/^BMHDRIVES_DRIVES=//p' "$ENV_FILE")
 fi
-case "$UPDATES" in ''|allow|off) ;; *) die "BMHDRIVES_UPDATES is allow or off." ;; esac
+case "$UPDATES" in ''|allow|security|off) ;; *) die "BMHDRIVES_UPDATES is allow, security or off." ;; esac
 case "$DRIVES" in ''|on|off) ;; *) die "BMHDRIVES_DRIVES is on or off." ;; esac
 URL=${URL%/}
 case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac

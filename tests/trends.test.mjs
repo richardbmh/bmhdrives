@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { analyze, unhealthyAt, duration } from '../bmhdrives/server/src/trends.js';
-import { makeCertificate } from '../bmhdrives/server/src/tls.js';
+import { makeCertificate, int } from '../bmhdrives/server/src/tls.js';
 
 const DAY = 86400000;
 const now = Date.UTC(2026, 11, 13);
@@ -98,6 +98,14 @@ test('certificate: strict DER that Windows accepts', () => {
   // Key Usage (digitalSignature, keyCertSign) with its 2 unused bits declared, as DER requires.
   assert.ok(der.includes(Buffer.from('0603551d0f0101ff040403020284', 'hex')));
   try { execFileSync('openssl', ['x509', '-noout', '-ext', 'keyUsage'], { input: cert }); } catch { /* openssl not installed: the bytes check above is enough */ }
+  // Serial numbers (and every integer) are minimal, whatever bytes come out of the random source.
+  const hex = (h) => int(Buffer.from(h, 'hex')).toString('hex');
+  assert.equal(hex('00007f01'), '02027f01');
+  assert.equal(hex('0000ff01'), '020300ff01');
+  assert.equal(hex('7f'), '02017f');
+  assert.equal(hex('80'), '02020080');
+  assert.equal(hex('0000'), '020100');
+  for (let i = 0; i < 400; i++) new crypto.X509Certificate(makeCertificate().cert);
 });
 
 test('trends: a wear jump of whole percents over a few days is not a pace', () => {

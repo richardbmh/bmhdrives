@@ -1,5 +1,5 @@
 name: BmhDrives
-version: "1.0.1"
+version: "1.0.2"
 slug: bmhdrives
 description: Drive health for every machine. SMART readings, self-tests and schedules, warranty, alerts, and Home Assistant sensors.
 url: https://github.com/richardbmh/bmhdrives
@@ -36,11 +36,13 @@ privileged:
 options:
   ingress_sso: true
   local_drives: true
+  allow_updates: false
   extra_devices: []
   log_level: info
 schema:
   ingress_sso: bool
   local_drives: bool
+  allow_updates: bool?
   extra_devices:
     - str
   admin_password: password?

@@ -652,9 +652,17 @@ Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's o
 | Windows 10, 11, Server | Windows Update (no drivers, no feature upgrades) | Windows' security updates | Windows Update's CVEs | Yes |
 | macOS | Software Update | Apple's security responses and macOS updates | | Only the ones that need no restart; macOS itself installs from System Settings |
 | TrueNAS SCALE, Unraid | Their own system updates | | | No: they update themselves |
-| Home Assistant, the Docker agent | Not checked: Home Assistant updates itself, and a container can't see its host's packages | | | No |
+| Home Assistant, with the BmhDrives app | Home Assistant's own: Core, OS, Supervisor and apps | | | Yes, once allowed in the app (see below) |
+| Home Assistant with only the agent app, the Docker agent | Not checked: a container can't see its host's packages | | | No |
 
 **Vulnerabilities** come from [osv.dev](https://osv.dev) for Debian, Ubuntu and Alpine: BmhDrives sends the names and versions of the installed packages, never a host name, and keeps the answers a day so a fleet of similar hosts asks once. Turn it off with **Look Up Vulnerabilities On osv.dev** in Settings. CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) list, fetched once a day, marks the ones attackers use. Each vulnerability shows whether a fix is out, and whether that fix is among the updates waiting: most arrive with the system's own updates.
+
+### The machine BmhDrives runs on
+
+The server's own machine is on **Updates** too, marked **This Server**.
+
+- **Home Assistant app:** BmhDrives reads Home Assistant's own updates (Core, OS, Supervisor and each app) and installs them in a safe order: apps first, then Supervisor, Core, BmhDrives itself and, last, the OS. Each one makes a backup first where Home Assistant offers it. Installing needs two yeses, like any host: turn on **Allow Updates** in the BmhDrives app's **Configuration** tab in Home Assistant, then **Install From BmhDrives** under its Remote Updates. Home Assistant's updates install by hand from BmhDrives, never on a schedule. Home Assistant restarts while Core or the OS updates; BmhDrives checks again when it's back and finishes the run.
+- **Docker or Node.js:** the server can't install its machine's updates from inside a container or service. The row says so, with **Set Up Updates**: install the updates-only agent on that machine (**Add Host → VM, CT Or VPS**). Once it reports, the agent's host takes the row's place.
 
 ### The security score and security checks
 

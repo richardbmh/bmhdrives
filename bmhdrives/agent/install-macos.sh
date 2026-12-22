@@ -145,7 +145,7 @@ rm -rf "$tmp"
   [ -n "$ENROLL" ] && printf 'export BMHDRIVES_ENROLL=%s\n' "$ENROLL"
   [ -n "$NAME" ] && printf "export BMHDRIVES_NAME='%s'\n" "$NAME" # quoted: a name may hold spaces
   [ -n "$PIN" ] && printf 'export BMHDRIVES_PIN=%s\n' "$PIN"
-  case "$UPDATES" in allow|off) printf 'export BMHDRIVES_UPDATES=%s\n' "$UPDATES" ;; esac
+  case "$UPDATES" in allow|security|off) printf 'export BMHDRIVES_UPDATES=%s\n' "$UPDATES" ;; esac
   true
 } | sudo tee "$ENV_FILE" >/dev/null
 sudo chmod 600 "$ENV_FILE"

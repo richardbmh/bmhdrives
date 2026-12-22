@@ -22,11 +22,12 @@ export const UPDATE_STATE = {
   unsupported: ['', 'eye', 'Not Checked'],
 };
 export const UpdateState = ({ s }) => { const [tone, icon, label] = UPDATE_STATE[s.state] || UPDATE_STATE.unsupported; return <Pill tone={tone} icon={icon}>{label}</Pill>; };
-const MANAGER = { apt: 'APT', dnf: 'DNF', yum: 'YUM', apk: 'APK', pacman: 'pacman', zypper: 'zypper', windows: 'Windows Update', softwareupdate: 'Software Update', truenas: 'TrueNAS', unraid: 'Unraid' };
+const MANAGER = { apt: 'APT', dnf: 'DNF', yum: 'YUM', apk: 'APK', pacman: 'pacman', zypper: 'zypper', windows: 'Windows Update', softwareupdate: 'Software Update', truenas: 'TrueNAS', unraid: 'Unraid', homeassistant: 'Home Assistant' };
 const SEV = { critical: ['negative', 'Critical'], high: ['negative', 'High'], medium: ['warning', 'Medium'], low: ['', 'Low'] };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const virtLabel = (v) => (v?.kind === 'vm' || v?.kind === 'container' ? kindLabel(v.kind, v.type) : null);
-const notChecked = (s) => (s.state === 'agent_old' ? 'Update the agent to check' : s.reason === 'container' ? 'The agent runs in a container' : s.reason === 'homeassistant' ? 'Updated by Home Assistant' : s.state === 'waiting' ? 'Checks soon after the agent starts' : 'Not checked');
+const localSetup = (s) => s.local && s.state === 'unsupported';
+const notChecked = (s) => (localSetup(s) ? 'Add the updates agent on this machine' : s.state === 'agent_old' ? 'Update the agent to check' : s.reason === 'container' ? 'The agent runs in a container' : s.reason === 'homeassistant' ? 'Updated by Home Assistant' : s.state === 'waiting' ? 'Checks soon after the agent starts' : 'Not checked');
 export const autoLine = (a) => (a?.enabled ? `${a.mode === 'all' ? 'All' : 'Security'} updates ${a.frequency === 'daily' ? 'daily' : a.frequency === 'weekly' ? `on ${WEEKDAYS[a.weekday]}s` : a.monthday ? `on day ${a.monthday} monthly` : `on the first ${WEEKDAYS[a.weekday]} monthly`} at ${a.time}${a.reboot === 'if-needed' ? ', restarting if needed' : ''}` : null);
 
 // "1 exploited, 2 high": the urgent ones, worst first.
@@ -103,10 +104,10 @@ export function Updates() {
                         const note = whyNot(h);
                         return (
                           <tr key={h.id} class={`link ${open === h.id ? 'on' : ''}`} tabIndex={0} aria-label={`${h.name}: ${what}`} onClick={() => setOpen(h.id)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setOpen(h.id)}>
-                            <td><span class="drive-cell"><span class="device"><Icon name={deviceIcon(h)} size={22} /></span><span><span class="main">{h.name}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
+                            <td><span class="drive-cell"><span class="device"><Icon name={deviceIcon(h)} size={22} /></span><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
                             <td><GradeBadge p={h.posture} after /></td>
                             <td class="wrap"><span class={bad ? 'neg-text' : ''}>{what}</span>{more && <span class="sub">{more}</span>}</td>
-                            <td class="right">{h.run ? <Pill tone="info">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : canInstall(h) ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>Install</button> : note ? <span class="muted">{note}</span> : null}</td>
+                            <td class="right">{localSetup(h) && can('admin') ? <a class="btn small" href="#/hosts/add?system=vm" onClick={(e) => e.stopPropagation()}>Set Up Updates</a> : h.run ? <Pill tone="info">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : canInstall(h) ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>Install</button> : note ? <span class="muted">{note}</span> : null}</td>
                           </tr>
                         );
                       })}
@@ -160,11 +161,18 @@ export function HostUpdates({ id, host }) {
           <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="actions">
-          {can('operator') && s.state !== 'agent_old' && <BusyButton class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
+          {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
           {can('admin') && <button class="btn primary" disabled={!s.can_update || Boolean(active)} title={s.why_not || ''} onClick={() => setDialog(true)}><Icon name="download" size={16} />Install Updates…</button>}
         </div>
       </div>
       {s.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{s.error}</span></div>}
+      {/* A greyed-out button says nothing on a phone: say why it can't install, and where to change that. */}
+      {can('admin') && !active && !s.can_update && s.why_not && (s.pending > 0 || s.reboot?.required) && (
+        <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}>
+          <Icon name="lock" size={15} /><span class="grow">{s.why_not.replace(/ on its Updates tab/, '')}</span>
+          {/Remote Updates/.test(s.why_not) ? <button type="button" class="btn small" onClick={() => document.getElementById('remote-updates')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Go To Remote Updates</button> : null}
+        </div>
+      )}
       {active && <button type="button" class="notice warning run-notice" onClick={() => setRun(active.id)}><Icon name="refresh" size={15} />{active.status === 'running' ? 'Updating now.' : active.status === 'waiting' ? 'Waiting its turn in Update All.' : 'Waiting for the host to pick it up.'} <u>Show Output</u></button>}
       {s.pending != null && (
         <div class="strip" style={{ '--n': 4 }}>
@@ -174,9 +182,9 @@ export function HostUpdates({ id, host }) {
           <div><span>Restart</span><strong>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.reason}>{s.reboot.reason}</em> : null}</div>
         </div>
       )}
-      <HostPosture posture={d.posture} />
+      <HostPosture posture={d.posture} vulns={d.vulns} link={vulnLink} />
       <Pending d={d} />
-      <Vulns d={d} />
+      {s.manager !== 'homeassistant' && <Vulns d={d} />}
       <Runs runs={d.runs} onOpen={setRun} />
       {can('admin') && <Policy s={s} host={host} policy={d.policy} onChange={q.reload} />}
       {dialog && <UpdateDialog host={s} pending={d.pending} onClose={() => setDialog(false)} onDone={q.reload} />}
@@ -436,7 +444,15 @@ function AllowOnHost({ s, host }) {
   );
 }
 
-const Block = ({ title, children }) => <><div class="section-row"><h2>{title}</h2></div><div class="panel policy">{children}</div></>;
+// The Home Assistant app's side of the yes: an option in its Configuration tab.
+const AllowInApp = () => (
+  <div class="allow-host">
+    <strong><Icon name="lock" size={15} />The BmhDrives app hasn’t allowed it yet</strong>
+    <p class="muted">In Home Assistant, open Settings → Apps → BmhDrives → Configuration, turn on Allow Updates and select Save. The app restarts.</p>
+  </div>
+);
+
+const Block = ({ title, id, children }) => <><div class="section-row" id={id}><h2>{title}</h2></div><div class="panel policy">{children}</div></>;
 
 function Policy({ s, host, policy, onChange }) {
   const [allow, setAllow] = useState(policy.allow);
@@ -452,12 +468,13 @@ function Policy({ s, host, policy, onChange }) {
     try { await api(`api/hosts/${s.id}/update-policy`, { method: 'PUT', body: { allow, auto: { ...a, enabled: on }, password: wider ? pw.password : undefined } }); pw.clear(); toast('Saved', 'positive'); onChange(); } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const monthly = a.frequency === 'monthly';
+  if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or as a service here, so it can’t check or update this machine itself. Add the updates-only agent on it: its updates then show here in place of this row.</p><a class="btn" style={{ justifySelf: 'start' }} href="#/hosts/add?system=vm"><Icon name="plus" size={16} />Set Up Updates</a></Block>;
   if (s.manager && !s.installs) return <Block title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Block>;
   return (
-    <Block title="Remote Updates">
-      <SwitchRow title="Install From BmhDrives" desc={s.allowed_modes?.length === 1 ? 'Security updates only, as the machine allows.' : null} checked={allow} onChange={setAllow} />
-      {!s.allowed_there && s.state !== 'agent_old' && <AllowOnHost s={s} host={host} />}
-      {allow && <SwitchRow title="Automatic Updates" desc={a.enabled ? `${autoLine(a)}.` : null} checked={a.enabled} onChange={set('enabled')} />}
+    <Block title="Remote Updates" id="remote-updates">
+      <SwitchRow title="Install From BmhDrives" desc={s.allowed_modes?.length === 1 && s.allowed_modes[0] === 'security' ? 'Security updates only, as the machine allows.' : null} checked={allow} onChange={setAllow} />
+      {!s.allowed_there && s.state !== 'agent_old' && (s.local ? <AllowInApp /> : <AllowOnHost s={s} host={host} />)}
+      {allow && !s.local && <SwitchRow title="Automatic Updates" desc={a.enabled ? `${autoLine(a)}.` : null} checked={a.enabled} onChange={set('enabled')} />}
       {allow && a.enabled && (
         <>
           <div class="field"><span class="label">Install</span><Seg value={a.mode} onChange={set('mode')} label="Install" options={[...(s.modes.includes('security') || !s.modes.length ? [{ value: 'security', label: 'Security Updates' }] : []), ...(s.allowed_modes?.length === 1 ? [] : [{ value: 'all', label: 'All Updates' }])]} /></div>
