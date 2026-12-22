@@ -46,7 +46,7 @@ export function PostureHero({ posture: p, onInstall, alerts }) {
     return (
       <div class="panel posture">
         <ScoreRing score={null} />
-        <div class="posture-text"><h2>Security Score</h2><p class="muted">Each host gets a score once its agent (0.6.0 or newer) has checked its updates and its security settings.</p></div>
+        <div class="posture-text"><h2>Security Score</h2><p class="muted">Shows once the agents have checked their hosts.</p></div>
       </div>
     );
   }
@@ -55,8 +55,7 @@ export function PostureHero({ posture: p, onInstall, alerts }) {
     <div class="panel posture">
       <ScoreRing score={p.score} grade={p.grade} />
       <div class="posture-text">
-        <h2>Security Score</h2>
-        <p class="muted">Across {p.hosts} host{p.hosts === 1 ? '' : 's'}, from updates, vulnerabilities and each host’s security checks. The lowest host counts twice.</p>
+        <h2 title="From updates, vulnerabilities and each host’s security checks. The lowest host counts twice.">Security Score</h2>
         <Trend days={p.days} />
         <p class="posture-line">
           {p.days?.length > 1 && <span>{change > 0 ? `Up ${change} points` : change < 0 ? `Down ${-change} points` : 'No change'} in {p.days.length} days. </span>}
@@ -66,21 +65,21 @@ export function PostureHero({ posture: p, onInstall, alerts }) {
       </div>
       <div class="wins">
         <h3>Biggest Wins</h3>
-        {!p.wins.length ? <p class="muted" style={{ margin: 0 }}><Icon name="check" size={15} /> Nothing waiting would raise the score. The rest is in each host’s security checks.</p> : (
+        {!p.wins.length ? <p class="muted" style={{ margin: 0 }}><Icon name="check" size={15} /> No waiting update would raise it.</p> : (
           <>
             <ul>
               {p.wins.slice(0, 3).map((w) => (
                 <li key={w.id}>
-                  <a href={`#/updates/${w.id}`}><strong>{w.name}</strong><span class="muted">{w.security ? `${w.security} security update${w.security === 1 ? '' : 's'}` : `${w.pending} update${w.pending === 1 ? '' : 's'}`}, {w.score} → {w.after}</span></a>
+                  <a href={`#/h/${w.id}/updates`}><strong>{w.name}</strong><span class="muted">{w.security ? `${w.security} security` : `${w.pending} update${w.pending === 1 ? '' : 's'}`} · {w.score} → {w.after}</span></a>
                   <span class="gain">+{w.gain}</span>
-                  {can('admin') && w.can_update && onInstall ? <button class="btn small" onClick={() => onInstall(w.id)}>Install…</button> : null}
+                  {can('admin') && w.can_update && onInstall ? <button class="btn small" onClick={() => onInstall(w.id)}>Install</button> : null}
                 </li>
               ))}
             </ul>
-            {p.after > p.score && <p class="muted small-note">{p.wins.length > 3 ? `And ${p.wins.length - 3} more. ` : ''}Installing every waiting update takes the score from <strong>{p.score}</strong> to <strong>{p.after}</strong>.</p>}
+            {p.after > p.score && <p class="muted small-note">All waiting updates: <strong>{p.score}</strong> → <strong>{p.after}</strong>{p.wins.length > 3 ? `, from ${p.wins.length} hosts` : ''}.</p>}
           </>
         )}
-        {can('admin') && alerts != null && !alerts && <a class="btn small quiet alerts-link" href="#/alerts/telegram-updates"><Icon name="bell" size={15} />Get A Telegram Message When Updates Finish Or New Ones Arrive</a>}
+        {can('admin') && alerts != null && !alerts && <a class="btn small quiet alerts-link" href="#/alerts/telegram-updates"><Icon name="bell" size={15} />Telegram Alerts For Updates</a>}
       </div>
     </div>
   );
@@ -89,7 +88,7 @@ export function PostureHero({ posture: p, onInstall, alerts }) {
 const STATUS = { pass: ['check', 'Passed', 'positive'], warn: ['alert', 'Could Be Better', 'warning'], fail: ['alert', 'Failed', 'negative'], na: ['eye', 'Not Checked', ''] };
 
 // One host: its score and every check, failures first, each with why it matters and how to fix it.
-export function HostPosture({ posture: p, onInstall, canInstall }) {
+export function HostPosture({ posture: p }) {
   const [open, setOpen] = useState(null);
   const [all, setAll] = useState(false);
   if (!p?.scored) return null;
@@ -106,8 +105,7 @@ export function HostPosture({ posture: p, onInstall, canInstall }) {
           <ScoreRing score={p.score} grade={p.grade} size={96} />
           <div>
             <strong>{passed} of {list.length} checks passed</strong>
-            <p class="muted">{p.gain > 0 ? <>Installing the waiting updates would add <strong class="good-ink">+{p.gain}</strong>, to {p.after}.</> : bad.length ? 'What’s left is in how this host is set up: each line says how to fix it.' : 'Nothing to fix. Keep it that way with Automatic Updates.'}</p>
-            {p.gain > 0 && canInstall && <button class="btn small primary" onClick={onInstall}><Icon name="download" size={15} />Install Updates…</button>}
+            <p class="muted">{p.gain > 0 ? <>The waiting updates add <strong class="good-ink">+{p.gain}</strong>, to {p.after}.</> : bad.length ? 'Open a check to see how to fix it.' : 'Nothing to fix.'}</p>
           </div>
         </div>
         <ul class="checks">
@@ -143,7 +141,7 @@ export function Precheck({ hostId, mode, onResult }) {
   const kevIn = p.introduced.filter((v) => v.kev);
   return (
     <div class={`precheck ${kevIn.length ? 'danger' : p.introduced.length ? 'warn' : 'ok'}`}>
-      <strong>Vulnerability Check Of The New Versions</strong>
+      <strong>New Versions Checked</strong>
       <p>{f.total ? <>These updates fix <strong>{f.total}</strong> known vulnerabilit{f.total === 1 ? 'y' : 'ies'} on this host{f.kev || f.critical ? ` (${[f.kev && `${f.kev} exploited`, f.critical && `${f.critical} critical`, f.high && `${f.high} high`].filter(Boolean).join(', ')})` : ''}.</> : 'These updates fix no vulnerability BmhDrives knows of on this host.'}</p>
       {p.scanned ? (
         !p.remaining.length ? <p class="good-ink"><Icon name="check" size={14} /> The new versions of all {p.packages} package{p.packages === 1 ? '' : 's'} have no known vulnerabilities.</p> : (

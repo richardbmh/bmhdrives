@@ -127,7 +127,7 @@ function Overview({ d, host, detail }) {
         </div>
       </div>
       <div class="panel">
-        <div class="panel-head"><div><h2>Wear And Errors</h2><p>The readings that most often come before a failure. Flat lines are good.</p></div></div>
+        <div class="panel-head"><div><h2>Wear And Errors</h2><p>Flat lines are good.</p></div></div>
         <LineChart series={series.length ? series : [{ name: 'None', color: SERIES[0], points: [] }]} step area={false} yMin={0} yMax={Math.max(1, ...series.flatMap((x) => x.points.map((p) => p[1])))} from={Date.now() - days * 86400000} to={Date.now()} empty="No history yet for this period" />
       </div>
     </>
@@ -178,7 +178,7 @@ function Attributes({ d, detail, onChange }) {
   return (
     <>
       <div class="panel">
-        <div class="panel-head"><div><h2>SMART Attributes</h2><p>From the reading {ago(detail.ts)}. Select an attribute for its history and meaning.</p></div></div>
+        <div class="panel-head"><div><h2>SMART Attributes</h2><p>Read {ago(detail.ts)}. Select one for its history.</p></div></div>
         <div class="table-wrap">
           <table class="rows">
             <thead><tr><th>Attribute</th><th>Status</th><th class="right">Value</th>{ata && <th class="right hide-sm">Normalized</th>}{ata && <th class="right hide-sm">Worst</th>}<th class="right hide-sm">Threshold</th><th class="right hide-sm">Failure Rate</th></tr></thead>
@@ -231,7 +231,7 @@ function Tests({ d }) {
     <>
       {d.test_running && <RunningTest d={d} />}
       <div class="panel">
-        <div class="panel-head"><div><h2>Self-Tests</h2><p>Short: about 2 minutes. Long: reads the whole drive, several hours. The drive stays usable.</p></div></div>
+        <div class="panel-head"><div><h2>Self-Tests</h2><p>Short takes about 2 minutes, Long several hours. The drive stays usable.</p></div></div>
         {waiting && (
           <div class="notice toolbar" style={{ justifyContent: 'space-between' }}>
             <span>A scheduled {kind(waiting).toLowerCase()} self-test waits for this drive to spin up. It starts at the first reading that finds the drive spinning.</span>
@@ -344,7 +344,7 @@ function Raw({ d }) {
   if (!q.data) return null;
   return (
     <div class="panel">
-      <div class="panel-head"><div><h2>smartctl Output</h2><p>The full report from {ago(q.data.ts)}, as smartctl gave it.</p></div></div>
+      <div class="panel-head"><div><h2>smartctl Output</h2><p>From {ago(q.data.ts)}.</p></div></div>
       <pre class="raw">{JSON.stringify(q.data.smartctl, null, 2)}</pre>
     </div>
   );

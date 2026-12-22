@@ -45,12 +45,18 @@ if [ -z "$KEY" ] && [ -z "$ENROLL" ] && root_owned "$DIR" && root_owned "$ENV_FI
   [ -n "$PIN" ] || PIN=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_PIN=//p')
   [ -n "$UPDATES" ] || UPDATES=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_UPDATES=//p')
 fi
+# Remote updates: when the command doesn't say and nothing is kept, ask (no is the default, and no terminal means no).
+if [ -z "$UPDATES" ] && ( : </dev/tty ) 2>/dev/null; then
+  printf 'Let BmhDrives install this Mac'"'"'s updates that need no restart, when an administrator asks? [y/N] ' >/dev/tty
+  answer=$(head -n 1 </dev/tty 2>/dev/null || true)
+  case "$answer" in [yY]*) UPDATES=allow ;; *) UPDATES=off ;; esac
+fi
 URL=${URL%/}
 case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac
 case "$URL" in *[!A-Za-z0-9_.:/\[\]-]*) die "The address has characters that aren't allowed." ;; esac
 CURL="curl -fsSL"
 if [ -n "$PIN" ]; then
-  printf '%s' "$PIN" | grep -Eq '^sha256//[A-Za-z0-9+/]{43}=$' || die "BMHDRIVES_PIN isn't a valid pin. Copy the whole line again from Agents in BmhDrives."
+  printf '%s' "$PIN" | grep -Eq '^sha256//[A-Za-z0-9+/]{43}=$' || die "BMHDRIVES_PIN isn't a valid pin. Copy the whole line again from Add Host in BmhDrives."
   case "$URL" in https://*) ;; *) die "A pin needs an https:// address." ;; esac
   CURL="curl -fsSL -k --pinnedpubkey $PIN"
 fi
@@ -59,10 +65,10 @@ if ! $CURL -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
   case "$URL" in
     *://localhost*|*://127.*|*://\[::1\]*) die "Can't reach BmhDrives at $URL. localhost means this machine; use the address of the computer running BmhDrives instead (the address you open BmhDrives at from another device)." ;;
   esac
-  [ -n "$PIN" ] && curl -fsS -k -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null && die "The server at $URL doesn't hold the expected key, so nothing was installed. If BmhDrives was reinstalled, copy the line again from Agents."
+  [ -n "$PIN" ] && curl -fsS -k -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null && die "The server at $URL doesn't hold the expected key, so nothing was installed. If BmhDrives was reinstalled, copy the line again from Add Host."
   die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that its port isn't blocked."
 fi
-case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." ;; esac
+case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Host in BmhDrives)." ;; esac
 case "$KEY$ENROLL$NAME" in *[!A-Za-z0-9_.\ -]*) die "The key, token or name has characters that aren't allowed." ;; esac
 
 # ---- smartmontools ----

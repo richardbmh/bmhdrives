@@ -399,7 +399,7 @@ table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 va
 .facts strong .enc { font-size: 15px; }
 @media (prefers-reduced-motion: reduce) { .updating .dot { animation: none; } }
 .field + .switch-row { margin-top: 10px; }
-.agent-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.agent-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .agent-facts > div { box-shadow: -1px 0 0 var(--border), 0 -1px 0 var(--border); }
 .facts strong .pill { display: inline-flex; width: auto; vertical-align: middle; }
 @media (max-width: 700px) { .agent-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -415,3 +415,11 @@ table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 va
 
 /* Needs Attention: when a trend says the next grade comes */
 .att-row .eta { color: var(--warning); display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.more-fields { border-top: 1px solid var(--border); padding-top: 12px; display: grid; gap: 14px; }
+.more-fields > summary { cursor: pointer; color: var(--muted); font-size: 14px; width: fit-content; }
+.more-fields > summary:hover { color: var(--text); }
+.row-notice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.drives-cell { display: inline-flex; align-items: center; gap: 10px; }
+.drives-cell .num { min-width: 1.5em; text-align: right; }
+.switch-row + .field { margin-top: 10px; }
+.field + ol.steps { margin-top: 12px; }

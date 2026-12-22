@@ -5,7 +5,6 @@ import { Icon, driveIcon } from '../icons.jsx';
 import { Chassis } from '../bays.jsx';
 import { JoinRequests } from '../joins.jsx';
 import { HostLogo } from '../brands.jsx';
-import { agentState, AgentStatus, Encryption } from './agents.jsx';
 import { useApp, useLoad, Empty, GradePill, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton, Count } from '../ui.jsx';
 import { reducedMotion } from '../theme.js';
 
@@ -230,22 +229,21 @@ export function Overview() {
       <JoinRequests />
       <div class="title-row">
         <div>
-          <h1>Status</h1>
+          <h1>Drives</h1>
           {online < o.hosts.length && <p class="verdict unhealthy"><i aria-hidden="true" />{o.hosts.length - online} host{o.hosts.length - online === 1 ? '' : 's'} not reporting</p>}
         </div>
         {can('operator') && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
       </div>
-      <div class="strip" style={{ '--n': 5 }}>
-        <Cell show={show} label="Drives" value={c.total} to="all" hint="Show all drives">{c.missing ? <em>{c.missing} missing</em> : null}</Cell>
+      <div class="strip" style={{ '--n': 4 }}>
+        <Cell show={show} label="Drives" value={c.total} to="all" hint="Show all drives">{c.missing || c.running ? <em>{[c.missing && `${c.missing} missing`, c.running && `${c.running} self-test${c.running === 1 ? '' : 's'} running`].filter(Boolean).join(', ')}</em> : null}</Cell>
         <Cell label="Healthy" value={c.healthy} tone="healthy" />
         <Cell show={show} label="Replace Soon" value={c.replace_soon} tone="replace_soon" to="attention" hint="Show drives that need attention" />
         <Cell show={show} label="Unhealthy" value={c.unhealthy} tone="unhealthy" to="attention" hint="Show drives that need attention" />
-        <Cell label="Self-Tests Running" value={c.running} />
       </div>
 
       {attention.length > 0 && (
         <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
-          <div class="panel-head"><div><h2>Needs Attention</h2><p>Back up these drives and plan replacements.</p></div></div>
+          <div class="panel-head"><h2>Needs Attention</h2></div>
           <div class="attention">
             {attention.map((d) => (
               <a class="att-row" key={d.id} href={`#/d/${d.id}`}>
@@ -273,13 +271,11 @@ export function Overview() {
       </div>
       <div class="panel">
         {!o.drives.length ? (
-          <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/agents/add"><Icon name="plus" size={16} />Add Agent</a> : null}>
-            {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'No drives yet. Add Agent to connect your first host, or give this server access to its own drives.'}
+          <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a> : null}>
+            {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'Add a host, or give this server access to its own drives.'}
           </Empty>
         ) : list.length ? <DriveTable drives={list} /> : <Empty icon="search" title="No Matches">{s ? 'No drives match this search.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
       </div>
-
-      <Agents hosts={o.hosts.filter((h) => !h.local)} latest={o.agent_latest} />
 
       {o.hosts.some((h) => h.layout) && (
         <>
@@ -302,43 +298,10 @@ export function Overview() {
 
       {o.recent.length > 0 && (
         <>
-          <div class="section-row"><h2>Recent Activity</h2><a class="btn small" href="#/alerts">See All</a></div>
+          <div class="section-row"><h2>Recent Activity</h2><a class="btn small quiet" href="#/alerts">See All</a></div>
           <div class="panel">{o.recent.map((e) => <EventRow key={e.id} e={e} />)}</div>
         </>
       )}
-    </>
-  );
-}
-
-// The machines reporting drives: how many drives each has, whether its connection is encrypted,
-// its agent's version and whether it's connected. Details and updates are on the Agents page.
-function Agents({ hosts, latest }) {
-  if (!hosts.length) return null;
-  const go = (h) => { location.hash = `#/h/${h.id}`; };
-  return (
-    <>
-      <div class="section-row"><h2>Agents</h2><a class="btn small" href="#/agents">See All</a></div>
-      <div class="panel">
-        <div class="table-wrap">
-          <table class="rows">
-            <thead><tr><th>Host</th><th class="right">Drives</th><th>Connection</th><th class="hide-sm">Agent</th><th>Status</th></tr></thead>
-            <tbody>
-              {hosts.map((h) => {
-                const s = agentState(h, latest);
-                return (
-                  <tr class="link" key={h.id} tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && go(h)}>
-                    <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
-                    <td class="right num">{h.drive_count ?? 0}</td>
-                    <td><Encryption s={s} /></td>
-                    <td class="hide-sm"><span class={`num ${s.outdated ? 'warn-text' : ''}`} title={s.outdated ? `v${latest} is available` : undefined}>{s.version ? `v${s.version}` : '—'}</span></td>
-                    <td><AgentStatus s={s} />{s.status !== 'ok' && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </>
   );
 }

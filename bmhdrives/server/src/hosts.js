@@ -232,13 +232,13 @@ export async function commandResult(host, id, { ok, message }) {
     }
   }
   if (c.action === 'update') {
-    await emit('agent_update', { level: ok ? 'positive' : 'warning', host, title: ok ? `Agent on ${host.name}: ${message}` : `Agent update failed on ${host.name}`, message: ok ? '' : [String(message || ''), 'Reinstall it with the command on Agents → Add Agent.'].filter(Boolean).join('\n') });
+    await emit('agent_update', { level: ok ? 'positive' : 'warning', host, title: ok ? `Agent on ${host.name}: ${message}` : `Agent update failed on ${host.name}`, message: ok ? '' : [String(message || ''), 'Reinstall it with the command on Add Host.'].filter(Boolean).join('\n') });
     bus.emit('changed', { kinds: ['drives'], host: host.id });
   }
   bus.emit('changed', { kinds: ['tests'], host: host.id });
 }
 
-// The last update asked of each agent, for the Agents page.
+// The last update asked of each agent, for the Hosts page.
 export async function lastUpdates() {
   const rows = await db.all("SELECT host_id, status, result, created_at, done_at FROM commands WHERE action = 'update' AND id IN (SELECT id FROM commands c2 WHERE c2.action = 'update' AND c2.host_id = commands.host_id ORDER BY created_at DESC LIMIT 1)");
   return Object.fromEntries(rows.map((r) => [r.host_id, r]));
@@ -495,15 +495,15 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
   if (h.local) throw new HttpError(400, 'This server reads its own drives; it updates with BmhDrives itself.');
   const info = parseJson(h.agent_info, null);
-  if (!info?.caps?.includes('update')) throw new HttpError(409, `The agent on ${h.name} is too old to update itself. Run the install command from Agents on that machine once; after that, updates are one click.`);
+  if (!info?.caps?.includes('update')) throw new HttpError(409, `The agent on ${h.name} is too old to update itself. Run the install command from Add Host on that machine once; after that, updates are one click.`);
   const rel = agentRelease();
   const args = { version: rel.version };
   const container = info.managed === 'homeassistant' || info.managed === 'docker' || PLATFORM_APP.has(h.platform);
   if (!container && info.version !== rel.version) args.files = rel.files;
   let move = secure ? secureAddressFor(info.url) : null;
-  const reinstall = info.managed === 'homeassistant' ? `In Home Assistant, enter the HTTPS address and pin from Agents → Add Agent in the BmhDrives Agent app’s configuration.`
-    : info.managed === 'docker' ? `Recreate the agent’s container with the HTTPS address and pin from Agents → Add Agent.`
-      : `Run the HTTPS install command from Agents → Add Agent on ${h.name} once; after that, updates are one click.`;
+  const reinstall = info.managed === 'homeassistant' ? `In Home Assistant, enter the HTTPS address and pin from Add Host in the BmhDrives Agent app’s configuration.`
+    : info.managed === 'docker' ? `Recreate the agent’s container with the HTTPS address and pin from Add Host.`
+      : `Run the HTTPS install command from Add Host on ${h.name} once; after that, updates are one click.`;
   // A pin sent over plain HTTP proves nothing (anyone on the network could send their own), so agents
   // refuse it: a plain-HTTP agent moves to HTTPS only with a certificate the system trusts, or by reinstalling.
   if (move?.pin) {

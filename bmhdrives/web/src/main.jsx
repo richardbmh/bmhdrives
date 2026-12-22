@@ -18,8 +18,8 @@ import { About, SUPPORT_URL } from './pages/about.jsx';
 import { Settings } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
-import { AgentList, AddAgent } from './pages/agents.jsx';
-import { Updates, UpdatesHost } from './pages/updates.jsx';
+import { AddAgent } from './pages/agents.jsx';
+import { Updates } from './pages/updates.jsx';
 import { Account } from './pages/account.jsx';
 import { applyTheme, chooseTheme } from './theme.js';
 
@@ -68,18 +68,6 @@ function Login({ setup, needCode, inHa, onDone }) {
   );
 }
 
-function ThemeSwitch({ onTheme }) {
-  const [mode, setMode] = useState(document.documentElement.dataset.theme || 'dark');
-  useEffect(() => { const on = () => setMode(document.documentElement.dataset.theme); addEventListener('bmhdrives-theme', on); return () => removeEventListener('bmhdrives-theme', on); }, []);
-  const pick = (next) => { setMode(chooseTheme(next, { animate: true })); onTheme(next); };
-  return (
-    <div class="seg theme-seg" role="group" aria-label="Theme">
-      <button type="button" aria-pressed={mode === 'light'} onClick={() => pick('light')}><Icon name="sun" size={15} />Light</button>
-      <button type="button" aria-pressed={mode === 'dark'} onClick={() => pick('dark')}><Icon name="moon" size={15} />Dark</button>
-    </div>
-  );
-}
-
 function ProfileMenu({ user, onSignOut, onTheme }) {
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark');
@@ -109,7 +97,7 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
           {admin && <a role="menuitem" href="#/settings" onClick={close}><Icon name="cog" />Settings</a>}
           {admin && <a role="menuitem" href="#/users" onClick={close}><Icon name="users" />Users</a>}
           {admin && <a role="menuitem" href="#/activity" onClick={close}><Icon name="activity" />Activity</a>}
-          <a role="menuitem" href="#/about" onClick={close}><Icon name="drive" />About And Drive Care</a>
+          <a role="menuitem" href="#/about" onClick={close}><Icon name="drive" />About</a>
           <button role="menuitemcheckbox" aria-checked={dark} class="switch" onClick={flip}>
             <span><Icon name={dark ? 'moon' : 'sun'} />Dark Mode</span><span class="toggle" aria-checked={dark} aria-hidden="true" />
           </button>
@@ -133,8 +121,8 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, [menu]);
-  const nav = [['', 'Drives', attention], ...(sees ? [['updates', 'Updates', updatesAttention]] : []), ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
-  const current = route[0] === 'd' ? '' : route[0] === 'h' ? 'hosts' : route[0] || '';
+  const nav = [['', 'Drives', attention], ...(sees ? [['updates', 'Updates', updatesAttention]] : []), ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications']];
+  const current = route[0] === 'd' ? '' : route[0] === 'h' && route[2] === 'updates' && sees ? 'updates' : ['h', 'agents'].includes(route[0]) ? 'hosts' : route[0] || '';
   // The menu toggling rewrites the nav's class, so the indicator is placed again then too.
   const navRef = useIndicator(`${current}|${menu}`);
   const saveTheme = (theme) => { setUser({ ...user, theme }); api('api/me', { method: 'PUT', body: { theme } }).catch(() => {}); };
@@ -156,10 +144,9 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
       <footer class="foot col">
         <span class="foot-links">
           <span class="faint">BmhDrives {__VERSION__}</span>
-          <a href="#/about">About And Drive Care</a>
+          <a href="#/about">About</a>
           {SUPPORT_URL && <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={14} />Buy Me A Coffee</a>}
         </span>
-        <ThemeSwitch onTheme={saveTheme} />
       </footer>
     </>
   );
@@ -224,12 +211,11 @@ function App() {
   if (user.must_change) page = <Account />;
   else if (!a) page = <Overview />;
   else if (a === 'd' && b) page = <Drive id={b} tab={c || 'overview'} key={b} />;
-  else if (a === 'hosts') page = <Hosts />;
-  else if (a === 'agents' && String(b || '').split('?')[0] === 'add' && can('admin')) page = <AddAgent />;
-  else if (a === 'agents') page = <AgentList />;
-  else if (a === 'h' && b) page = <Host id={b} key={b} />;
+  else if ((a === 'hosts' || a === 'agents') && b === 'add' && can('admin')) page = <AddAgent />;
+  else if (a === 'hosts' || a === 'agents') page = <Hosts />;
+  else if (a === 'h' && b) page = <Host id={b} tab={c || 'drives'} key={b} />;
   else if (a === 'updates' && !can('operator')) page = <Overview />;
-  else if (a === 'updates' && b) page = <UpdatesHost id={b} key={b} />;
+  else if (a === 'updates' && b) page = <Host id={b} tab="updates" key={b} />;
   else if (a === 'updates') page = <Updates />;
   else if (a === 'schedules') page = <Schedules />;
   else if (a === 'alerts' || a === 'notifications') page = <Alerts preset={b} key={b || ''} />;

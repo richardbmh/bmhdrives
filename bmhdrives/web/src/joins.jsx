@@ -20,7 +20,7 @@ export function JoinRequests({ declined = false }) {
   if (!admin || (!waiting.length && !(declined && refused.length))) return null;
 
   const act = async (r, action) => {
-    if (action === 'decline' && !(await confirmAsk(`Decline ${r.name}? It won’t be able to join BmhDrives until you allow it again on the Agents page.`))) return;
+    if (action === 'decline' && !(await confirmAsk(`Decline ${r.name}? It won’t be able to join BmhDrives until you allow it again on the Hosts page.`))) return;
     setBusy(r.id + action);
     try {
       if (action === 'forget') await api(`api/joins/${r.id}`, { method: 'DELETE' });

@@ -548,7 +548,7 @@ test('live updates: one account can hold 10 open pages, not all 100', async () =
   }, 5000);
 });
 
-test('join requests: one address can have 5 waiting, so a setup token can’t flood the Agents page', async () => {
+test('join requests: one address can have 5 waiting, so a setup token can’t flood the Hosts page', async () => {
   const tok = (await call('/api/enroll', { token: admin })).data.token;
   const ask = (i) => call('/api/agent/enroll', { method: 'POST', body: { token: tok, machine_id: `flood${String(i).padStart(10, '0')}`, name: `Flood ${i}`, approval: true, request: 'f'.repeat(32) } });
   const before = (await call('/api/joins', { token: admin })).data.requests.filter((r) => r.status === 'pending').length;
