@@ -44,6 +44,8 @@ table.rows td.mono, .mono { font-family: var(--mono); font-size: 13px; }
 .check-ico.positive { color: var(--positive); } .check-ico.warning { color: var(--warning); } .check-ico.negative { color: var(--negative); }
 .check-more { padding: 0 18px 12px 56px; font-size: 13px; }
 .check-more p { margin: 0 0 6px; }
+.check-vulns { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
+.check-vulns a { text-decoration: underline; text-underline-offset: 2px; }
 .precheck { border-radius: 12px; padding: 12px 14px; background: var(--ground); border: 1px solid var(--border); font-size: 13px; }
 .precheck p { margin: 6px 0 0; }
 .precheck ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }

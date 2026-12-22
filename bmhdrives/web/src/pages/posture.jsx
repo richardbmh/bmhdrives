@@ -33,7 +33,27 @@ export function ScoreLine({ posture: p }) {
 const STATUS = { pass: ['check', 'Passed', 'positive'], warn: ['alert', 'Could Be Better', 'warning'], fail: ['alert', 'Failed', 'negative'], na: ['eye', 'Not Checked', ''] };
 
 // One host: its score and every check, failures first, each with why it matters and how to fix it.
-export function HostPosture({ posture: p }) {
+// Which known vulnerabilities a check is about, so it can name them and say what fixes each.
+const MATCH = { exploited: (v) => v.kev, critical: (v) => v.fixed && v.severity === 'critical', high: (v) => v.fixed && v.severity === 'high' };
+function fixFor(items, fallback) {
+  if (!items.length) return fallback;
+  if (items.every((v) => v.fix_pending)) return 'Install the updates waiting: they fix this.';
+  if (items.some((v) => v.fixed && !v.fix_pending)) return 'A fix is out, but this host’s repositories don’t offer it yet. Check that the host gets its system’s security updates (on Debian and Proxmox, the debian-security repository under /etc/apt/sources.list.d), then Check Now.';
+  return 'No fix is out yet. Limit who can reach this host until one is, and Check Now later.';
+}
+function VulnItems({ items, link }) {
+  return (
+    <ul class="check-vulns">
+      {items.slice(0, 5).map((v) => {
+        const name = vname({ ...v, id: v.vuln_id }); const href = link?.(v);
+        return <li key={`${v.vuln_id}|${v.package}`}><span class="mono">{href ? <a href={href} target="_blank" rel="noreferrer">{name}</a> : name}</span> in <span class="mono">{v.package}</span> {v.version ? <span class="muted mono">{v.version}</span> : null}: {v.fixed ? <>fixed in <span class="mono">{v.fixed}</span>, {v.fix_pending ? 'in the updates waiting' : 'not offered by this host yet'}</> : 'no fix yet'}</li>;
+      })}
+      {items.length > 5 && <li class="muted">and {items.length - 5} more under Known Vulnerabilities</li>}
+    </ul>
+  );
+}
+
+export function HostPosture({ posture: p, vulns = [], link }) {
   const [open, setOpen] = useState(null);
   const [all, setAll] = useState(false);
   if (!p?.scored) return null;
@@ -63,7 +83,7 @@ export function HostPosture({ posture: p }) {
                   <span class="check-title"><strong>{c.title}</strong><span class="muted">{c.group}{c.detail ? ` · ${c.detail}` : ''}</span></span>
                   <span class="check-end">{c.cost ? <span class="cost">−{c.cost}</span> : null}<Pill tone={tone}>{word}</Pill></span>
                 </button>
-                {isOpen && <div class="check-more"><p>{c.why}</p>{c.status !== 'pass' && c.status !== 'na' && <p><strong>How to fix:</strong> {c.fix}</p>}</div>}
+                {isOpen && (() => { const items = MATCH[c.id] && c.status !== 'pass' ? vulns.filter(MATCH[c.id]) : []; return <div class="check-more"><p>{c.why}</p>{items.length > 0 && <VulnItems items={items} link={link} />}{c.status !== 'pass' && c.status !== 'na' && <p><strong>How to fix:</strong> {fixFor(items, c.fix)}</p>}</div>; })()}
               </li>
             );
           })}

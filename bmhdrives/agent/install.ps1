@@ -65,7 +65,7 @@ if (-not $Url) { $Url = $old['url'] }
 if (-not $Key -and -not $Enroll) { $Key = $old['key']; $Enroll = $old['enroll'] }
 if (-not $Name) { $Name = $old['name'] }
 if (-not $Updates) { $Updates = $old['updates'] }
-if ($Updates -and $Updates -notin @('allow', 'off')) { Fail 'BMHDRIVES_UPDATES is allow or off.' }
+if ($Updates -and $Updates -notin @('allow', 'security', 'off')) { Fail 'BMHDRIVES_UPDATES is allow, security or off.' }
 # Remote updates: when the command doesn't say and nothing is kept, ask (no is the default, and no console means no).
 if (-not $Updates) {
   $answer = ''
