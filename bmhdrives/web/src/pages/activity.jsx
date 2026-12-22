@@ -27,7 +27,7 @@ export function Activity() {
       <div class="title-row"><h1>Activity</h1></div>
       <div class="panel">
         <div class="toolbar" style={{ marginBottom: 14 }}>
-          <input class="input" style={{ maxWidth: 260 }} placeholder="Search activity" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Search Activity" />
+          <input class="input" style={{ maxWidth: 260 }} placeholder="Search Activity" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Search Activity" />
         </div>
         {!items.length ? <p class="faint">No activity yet.</p> : items.map((r) => {
           const changes = r.changes && Object.entries(r.changes);

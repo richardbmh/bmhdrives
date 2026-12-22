@@ -77,11 +77,11 @@ export function Updates() {
       <div class="title-row">
         <div><h1>Updates</h1><p class="lede">{headline(hosts)}</p></div>
         <div class="actions">
-          {can('operator') && <BusyButton class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
+          {can('operator') && hosts.length > 0 && <BusyButton class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
           {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install On {ready} Host{ready === 1 ? '' : 's'}…</button>}
         </div>
       </div>
-      <ScoreLine posture={q.data.posture} />
+      {hosts.length > 0 && <ScoreLine posture={q.data.posture} />}
       {!hosts.length ? <Empty icon="download" title="No Hosts Yet" action={can('admin') ? <a class="btn" href="#/hosts/add">Add Host</a> : null}>Each host’s updates show here once it has the agent.</Empty> : (
         <>
           <div class="filters">
