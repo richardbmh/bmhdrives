@@ -202,12 +202,14 @@ function Backups() {
   const [restore, setRestore] = useState(null); // 'file' or a saved backup
   const [done, setDone] = useState(null);
   const [bpw, setBpw] = useState(''); // a new password for saved backups
+  const [clearing, setClearing] = useState(false);
+  const me = useConfirmPassword('Changing this password asks for yours again', Boolean(bpw) || clearing);
   if (!q.data) return null;
   const list = q.data.backups;
   const k = keep ?? q.data.keep;
   const saveKeep = async () => { try { await api('api/settings/prefs', { method: 'PUT', body: { backupKeep: k } }); toast('Saved', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   const savePw = async (clear) => {
-    try { await api('api/settings/backup-password', { method: 'PUT', body: { password: clear ? '' : bpw } }); setBpw(''); toast(clear ? 'Saved backups no longer have a password' : 'Saved backups now have a password', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
+    try { await api('api/settings/backup-password', { method: 'PUT', body: { password: clear ? '' : bpw, confirm_password: me.password || undefined } }); setBpw(''); setClearing(false); me.clear(); toast(clear ? 'Saved backups no longer have a password' : 'Saved backups now have a password', 'positive'); q.reload(); } catch (e) { me.clear(); toast(e.message, 'negative'); }
   };
   const saveNow = async () => { try { await api('api/backups', { method: 'POST' }); toast('Backup saved on this server', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   const get = async (b) => { try { await download(`api/backups/${encodeURIComponent(b.name)}`, b.name); } catch (e) { toast(e.message, 'negative'); } };
@@ -227,10 +229,12 @@ function Backups() {
         <Field label="Keep Daily Backups" help="Saved each night on this server. 0: off">{(id) => <Num id={id} value={k} onInput={setKeep} unit="days" />}</Field>
         <Field label="Password For Saved Backups" help={q.data.password_set ? 'Set: saved backups hold everything, encrypted' : 'Optional. Without one, secrets are left out'}>{(id) => <Text id={id} type="password" value={bpw} onInput={setBpw} autoComplete="new-password" placeholder={q.data.password_set ? '••••••••' : ''} />}</Field>
       </div>
+      {(bpw || clearing) && me.field}
       {(k !== q.data.keep || bpw || q.data.password_set) && (
         <div class="toolbar">
-          {(k !== q.data.keep || bpw) && <BusyButton class="btn small primary" disabled={bpw.length > 0 && bpw.length < 8} onClick={async () => { if (k !== q.data.keep) await saveKeep(); if (bpw) await savePw(false); }}>Save</BusyButton>}
-          {q.data.password_set && !bpw && <button class="btn small quiet" onClick={() => savePw(true)}>Remove Password</button>}
+          {(k !== q.data.keep || bpw) && <BusyButton class="btn small primary" disabled={(bpw.length > 0 && bpw.length < 8) || (Boolean(bpw) && !me.ok)} onClick={async () => { if (k !== q.data.keep) await saveKeep(); if (bpw) await savePw(false); }}>Save</BusyButton>}
+          {q.data.password_set && !bpw && !clearing && <button class="btn small quiet" onClick={() => setClearing(true)}>Remove Password…</button>}
+          {clearing && <><BusyButton class="btn small" disabled={!me.ok} onClick={() => savePw(true)}>Remove Password</BusyButton><button class="btn small quiet" onClick={() => { setClearing(false); me.clear(); }}>Cancel</button></>}
         </div>
       )}
       {list.length > 0 && <p class="faint" style={{ margin: 0 }}>Saved backups share this server’s disk: download one now and then.</p>}
@@ -267,23 +271,25 @@ function Backups() {
 }
 
 function DownloadBackup({ onClose }) {
+  const me = useConfirmPassword('A backup holds every account, so BmhDrives asks again');
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const go = async () => {
     setBusy(true); setErr('');
-    try { await download('api/backups/download', 'bmhdrives.bmhbak', { method: 'POST', body: { password: pw } }); toast('Backup downloaded', 'positive'); onClose(); }
-    catch (e) { setErr(e.message); } finally { setBusy(false); }
+    try { await download('api/backups/download', 'bmhdrives.bmhbak', { method: 'POST', body: { password: pw, confirm_password: me.password || undefined } }); toast('Backup downloaded', 'positive'); onClose(); }
+    catch (e) { me.clear(); setErr(e.message); } finally { setBusy(false); }
   };
   return (
     <Modal title="Download Backup" onClose={onClose} foot={<>
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
       <button class="btn" onClick={onClose}>Cancel</button>
-      <button class="btn primary" disabled={busy || (pw.length > 0 && pw.length < 8)} onClick={go}>{busy ? 'Making Backup…' : 'Download Backup'}</button>
+      <button class="btn primary" disabled={busy || (pw.length > 0 && pw.length < 8) || !me.ok} onClick={go}>{busy ? 'Making Backup…' : 'Download Backup'}</button>
     </>}>
       <Field label="Password (Optional)" help="At least 8 characters, and it can’t be recovered. Without one, the HTTPS key and saved secrets are left out">
         {(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="new-password" />}
       </Field>
+      {me.field}
     </Modal>
   );
 }

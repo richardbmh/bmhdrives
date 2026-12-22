@@ -167,7 +167,10 @@ test('two-factor sign-in: an app code after the password, recovery codes once ea
 test('backups without a password leave out the HTTPS key and saved tokens', async () => {
   const enroll = (await call('/api/enroll', { token: admin })).data.token;
   await call('/api/settings/ha', { method: 'PUT', token: admin, body: { url: 'http://ha.local:8123', token: 'ha-secret-token-for-test' } });
-  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: '' }) });
+  // A backup holds every account, so a session alone can't take one: the password again.
+  assert.equal((await call('/api/backups/download', { method: 'POST', token: admin, body: { password: '' } })).status, 400);
+  assert.equal((await call('/api/settings/backup-password', { method: 'PUT', token: admin, body: { password: 'some-backup-pw' } })).status, 400);
+  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: '', confirm_password: 'a-good-password' }) });
   assert.equal(res.status, 200);
   const buf = Buffer.from(await res.arrayBuffer());
   const hl = buf.readUInt32BE(8);
@@ -473,7 +476,7 @@ test('backup and restore: a password-protected backup brings the data back; bad 
     const res = await fetch(base + p, { method, headers: { Authorization: `Bearer ${admin}`, ...headers }, body });
     return { status: res.status, buf: Buffer.from(await res.arrayBuffer()) };
   };
-  const dl = await raw('/api/backups/download', { body: JSON.stringify({ password: 'backup-pass-1' }), headers: { 'Content-Type': 'application/json' } });
+  const dl = await raw('/api/backups/download', { body: JSON.stringify({ password: 'backup-pass-1', confirm_password: 'a-good-password' }), headers: { 'Content-Type': 'application/json' } });
   assert.equal(dl.status, 200);
   assert.equal(dl.buf.subarray(0, 8).toString(), 'BMHDBAK1');
   assert.ok(!dl.buf.includes(Buffer.from('BEGIN PRIVATE KEY')), 'the HTTPS key is encrypted inside the file');
@@ -647,7 +650,7 @@ test('backups without a password hold no password hashes, sessions or channel se
   const live = new DatabaseSync(path.join(tmp, 'data', 'bmhdrives.db'));
   const hash = live.prepare("SELECT pw_hash FROM users WHERE username = 'admin'").get().pw_hash;
   live.close();
-  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: '' }) });
+  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: '', confirm_password: 'a-good-password' }) });
   const buf = Buffer.from(await res.arrayBuffer());
   const hl = buf.readUInt32BE(8);
   const all = (await import('node:zlib')).gunzipSync(buf.subarray(12 + hl));

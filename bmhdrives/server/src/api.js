@@ -5,7 +5,7 @@ import { config } from './config.js';
 import {
   authenticate, requireRole, login, ingressLogin, endSession, startSession, createUser, userCount,
   publicUser, passwordFields, verifyPassword, audit, diff, ROLES, rank, createApiKey, clientIp, throttled, fail, overLimit, isEmail, isSecure,
-  setupCodeRequired, setupAllowed, haCanSetUp, clearSetupCode, loginSecondStep, useSecondFactor, hasTwoFactor,
+  setupCodeRequired, setupAllowed, haCanSetUp, clearSetupCode, loginSecondStep, useSecondFactor, hasTwoFactor, atLeast,
 } from './auth.js';
 import { newSecret, otpauthUri, matchStep, newRecoveryCodes, hashRecovery } from './totp.js';
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
@@ -206,7 +206,7 @@ router.post('/api/me/two-factor/off', auth, async (req) => {
 // updates, adding or raising an administrator, resetting a password, making an API key, restoring a backup.
 // Throttled like a sign-in; wrong tries go in the Activity log. People signed in through Home Assistant have
 // no BmhDrives password: for them the step's own confirmation stands alone.
-const STEP_WHAT = { updates: 'confirming updates', users: 'changing a user', two_factor: 'changing two-factor sign-in', keys: 'making an API key', restore: 'restoring a backup' };
+const STEP_WHAT = { updates: 'confirming updates', users: 'changing a user', two_factor: 'changing two-factor sign-in', backup: 'downloading a backup or changing its password', keys: 'making an API key', restore: 'restoring a backup' };
 async function stepUp(req, password, what) {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t do this. Sign in as an administrator.');
   const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
@@ -253,6 +253,7 @@ router.put('/api/users/:id', role('admin'), async (req) => {
   if (b.password) Object.assign(next, await passwordFields(b.password, u.username), { must_change: 1 });
   // For someone who lost their phone and their recovery codes: an administrator turns it off for them.
   const resetTwoFactor = b.two_factor === false && hasTwoFactor(u);
+  if (resetTwoFactor && u.id === req.user.id) throw new HttpError(400, 'Turn off your own two-factor sign-in under Account, with a code from your app.');
   if (resetTwoFactor) Object.assign(next, { totp_secret: null, totp_pending: null, totp_on_at: null, totp_last_step: null, totp_recovery: null });
   if (!Object.keys(next).length) return { user: publicUser(u) };
   // More access for an account, or a password someone else now knows, takes the password again.
@@ -277,9 +278,15 @@ router.delete('/api/users/:id', role('admin'), async (req) => {
 // ---- overview -----------------------------------------------------------------------------------
 router.get('/api/meta', auth, async () => ({ prefs: await prefs(), version: config.version, addon: config.isAddon, event_kinds: EVENT_KINDS, channel_kinds: CHANNEL_KINDS }));
 
-router.get('/api/overview', auth, async () => {
+// Viewers don't see which hosts are vulnerable or behind on updates, so their notification lists leave
+// those kinds out (the Updates pages are for operators and administrators).
+const UPDATE_EVENTS = ['updates_security', 'vuln_found', 'update_run', 'updates_available', 'reboot_needed'];
+const eventFilter = (req) => (atLeast(req.user, 'operator') ? { sql: '', p: [] } : { sql: `kind NOT IN (${UPDATE_EVENTS.map(() => '?').join(',')})`, p: UPDATE_EVENTS });
+
+router.get('/api/overview', auth, async (req) => {
   const [drives, hosts, c] = await Promise.all([listDrives(), listHosts(), counts()]);
-  const recent = await db.all('SELECT * FROM events ORDER BY ts DESC LIMIT 8');
+  const ef = eventFilter(req);
+  const recent = await db.all(`SELECT * FROM events ${ef.sql ? `WHERE ${ef.sql}` : ''} ORDER BY ts DESC LIMIT 8`, ef.p);
   const nextRun = await db.get('SELECT * FROM schedules WHERE enabled = 1 AND next_run IS NOT NULL ORDER BY next_run LIMIT 1');
   return { drives, hosts, counts: c, recent, next_schedule: nextRun ? publicSchedule(nextRun) : null, agent_latest: agentRelease().version };
 });
@@ -722,6 +729,8 @@ router.get('/api/events', auth, async (req) => {
   const where = ['ts < ?']; const p = [before];
   if (req.query.get('drive')) { where.push('drive_id = ?'); p.push(req.query.get('drive')); }
   if (req.query.get('host')) { where.push('host_id = ?'); p.push(req.query.get('host')); }
+  const ef = eventFilter(req);
+  if (ef.sql) { where.push(ef.sql); p.push(...ef.p); }
   return { events: (await db.all(`SELECT * FROM events WHERE ${where.join(' AND ')} ORDER BY ts DESC LIMIT ?`, [...p, limit])).map((e) => ({ ...e, sent: parseJson(e.sent, {}) })) };
 });
 router.get('/api/channels', role('admin'), async () => ({ channels: (await db.all('SELECT * FROM channels ORDER BY created_at')).map(publicChannel) }));
@@ -791,6 +800,8 @@ router.put('/api/settings/backup-password', role('admin'), async (req) => {
   const b = await readJson(req);
   const pw = String(b.password || '');
   if (pw && pw.length < 8) throw new HttpError(400, 'Use a password of at least 8 characters, or leave it empty.');
+  // Whoever sets this password can read every saved backup with their secrets in it.
+  await stepUp(req, b.confirm_password, 'backup');
   await settings.set('backup_password', pw);
   await audit({ req, action: 'backup.password', summary: pw ? 'Set the password for saved backups' : 'Removed the password for saved backups' });
   return { password_set: Boolean(pw) };
@@ -800,6 +811,8 @@ router.post('/api/backups/download', role('admin'), async (req, res) => {
   const b = await readJson(req);
   const password = String(b.password || '');
   if (password && password.length < 8) throw new HttpError(400, 'Use a password of at least 8 characters, or leave it empty.');
+  // A backup holds every account, and with a password every secret too: a stolen session can't take it alone.
+  await stepUp(req, b.confirm_password, 'backup');
   const out = await manualBackup(password);
   await audit({ req, action: 'backup.download', summary: `Downloaded a backup${password ? ' with a password' : ''}` });
   sendBackup(res, out.name, out.file);
