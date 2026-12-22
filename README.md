@@ -14,7 +14,7 @@ The server runs in Docker (recommended), with Node.js, or as a Home Assistant ap
 - Windows and macOS
 - Docker and Home Assistant
 
-<p align="center"><img src="docs/screenshot-drives.png" alt="The Drives page: 14 drives on 5 hosts, two of them needing attention" width="900"></p>
+<p align="center"><img src="docs/screenshot-drives.png" alt="The Drives page: 14 drives on 5 hosts, two of them needing attention, with the NAS bays and recent activity below" width="900"></p>
 
 <p align="center"><sub>Every screenshot comes from the demo in <code>tools/demo.mjs</code>. Its hosts, drives, people and serial numbers are made up.</sub></p>
 
@@ -253,7 +253,7 @@ Administrators add people under **Settings → Users**. Each person gets one of 
 | **Operator** | Everything a viewer can, plus run and stop self-tests, read drives now, and edit drive details and schedules. |
 | **Administrator** | Everything, including hosts, agents, bays, notification channels, settings, API keys, backups and users. |
 
-<p align="center"><img src="docs/screenshot-users.png" alt="Users: an administrator, an operator and a viewer, with what each role can do" width="900"></p>
+<p align="center"><img src="docs/screenshot-users.png" alt="Users: an administrator, an operator with two-factor sign-in on and a viewer, their last sign-ins, and what each role can do" width="900"></p>
 
 To add someone:
 
@@ -364,7 +364,7 @@ Search by name or system, pick a type and press any grades: they combine, and th
 
 ### Schedules
 
-<p align="center"><img src="docs/screenshot-schedules.png" alt="Three self-test schedules: weekly short, quarterly long, and a daily one turned off" width="900"></p>
+<p align="center"><img src="docs/screenshot-schedules.png" alt="Three self-test schedules: weekly short, quarterly long, and a daily one turned off, with their next and last runs" width="900"></p>
 
 Each schedule shows its kind, how often it runs, its drives, its next and last run, a **Run Now** button and an on/off switch. The switch is also a Home Assistant switch. Select a schedule to change or delete it.
 
@@ -382,7 +382,7 @@ Administrators manage people under **Settings → Users**. See [Add users](#6-ad
 
 ### Activity
 
-<p align="center"><img src="docs/screenshot-activity.png" alt="Activity: sign-ins, self-tests started and changes, with who and from where" width="900"></p>
+<p align="center"><img src="docs/screenshot-activity.png" alt="Activity: a week of sign-ins, self-tests started and changes, with who did each and from which address" width="900"></p>
 
 **Activity** (administrators) is the log of everything people did in BmhDrives: sign-ins, failed sign-ins, self-tests started, and every change to a setting, host, drive, schedule, channel or user. Each line says who, from which address and when. Select a line to see exactly what changed. **Search Activity** finds lines by user or action. **Activity Log** under **Settings → General → Keep History** sets how long it's kept (forever by default).
 
@@ -430,7 +430,7 @@ From then on, signing in asks for the password and then the code. Five wrong cod
 - **Backups**: see [Backup and restore](#backup-and-restore).
 - **Users**: see [Add users](#6-add-users).
 
-<p align="center"><img src="docs/screenshot-connections.png" alt="Settings, Connections: HTTPS with the key pin and agents on plain HTTP, Home Assistant, and API keys" width="900"></p>
+<p align="center"><img src="docs/screenshot-connections.png" alt="Settings, Connections: HTTPS with the key pin and agents on plain HTTP, Home Assistant, and a view-only API key for Home Assistant" width="900"></p>
 
 Every setting is listed under [In the app (Settings)](#in-the-app-settings).
 
@@ -815,7 +815,7 @@ actions:
 
 Administrators find these under **Settings → Backups**:
 
-<p align="center"><img src="docs/screenshot-backups.png" alt="Settings, Backups: Download Backup, daily backups on the server, and Restore" width="900"></p>
+<p align="center"><img src="docs/screenshot-backups.png" alt="Settings, Backups: Download Backup, a week of nightly backups on the server, and Restore" width="900"></p>
 
 - **Download Backup** (it asks for your password again) saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
   - A password (at least 8 characters) encrypts the file with AES-256-GCM.

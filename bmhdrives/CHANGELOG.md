@@ -15,6 +15,7 @@ The first stable release: every screen cleaned up, with fewer words and fewer pl
 - **Shorter wording on every page:** page subtitles that repeated the title are gone.
 - **Your password again** to download a backup or change the password for saved backups, since a backup holds every account's password hash and secrets. Viewers no longer see update and vulnerability notifications.
 - **New installs look finished:** Drives and Updates show only Add Host until there's something to list.
+- The agent's **Update To** button and an update run's title follow Title Case like the rest of the app.
 - **Fixed:** Download Backup failed with an error before it started.
 - Agent 1.0.0.
 

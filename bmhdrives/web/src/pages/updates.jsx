@@ -302,7 +302,7 @@ export function RunLog({ id, onClose }) {
   useEffect(() => { if (pre.current && r?.status === 'running') pre.current.scrollTop = pre.current.scrollHeight; }, [r?.log]);
   const cancel = async () => { try { await api(`api/update-runs/${id}/cancel`, { method: 'POST' }); toast('Update cancelled'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   return (
-    <Modal title={r ? `${r.mode === 'all' ? 'All Updates' : 'Security Updates'} on ${r.host_name}` : 'Update'} onClose={onClose} wide
+    <Modal title={r ? `${r.mode === 'all' ? 'All Updates' : 'Security Updates'} On ${r.host_name}` : 'Update'} onClose={onClose} wide
       foot={<>{r && ['waiting', 'queued'].includes(r.status) && <BusyButton class="btn danger" onClick={cancel}>Cancel Update</BusyButton>}<span class="grow" /><button class="btn" onClick={onClose}>Close</button></>}>
       {!r ? <Skeleton tiles={0} rows={3} title={false} /> : (
         <>
