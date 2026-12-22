@@ -1,12 +1,16 @@
 # Changelog
 
-## 1.0.2 (2026-12-22)
+## 1.0.3 (2026-12-22)
 
 - **New hosts take updates from BmhDrives by default.** Add Host's Remote Updates starts on **Allow**, the installers allow updates when nothing is set (asked in a terminal, yes is the default), and a new host starts with **Install From BmhDrives** on. Installing still needs an administrator, the host's name typed and the password; Automatic Updates stay off until turned on. Choose **Don't Allow**, or `BMHDRIVES_UPDATES=off`, for a machine that should only report. Hosts added before keep their settings.
-- **The machine BmhDrives runs on is on Updates,** marked This Server. With the Home Assistant app, BmhDrives shows Home Assistant's own updates (Core, OS, Supervisor and apps) and installs them in a safe order, each with a backup where Home Assistant offers one, once **Allow Updates** is on in the app's Configuration tab and **Install From BmhDrives** is on. With Docker or Node.js, the row explains that the updates-only agent is needed on that machine, with **Set Up Updates**, and steps aside once that agent reports.
 - The Home Assistant app's **Allow Updates** is on by default.
 - **Activity reads on a phone:** each entry shows when and who on one line and what happened below, instead of a squeezed column.
 - Tests run once per pull request, not twice.
+- Agent 1.0.0, unchanged.
+
+## 1.0.2 (2026-12-22)
+
+- **The machine BmhDrives runs on is on Updates,** marked This Server. With the Home Assistant app, BmhDrives shows Home Assistant's own updates (Core, OS, Supervisor and apps) and installs them in a safe order, each with a backup where Home Assistant offers one, once **Allow Updates** is on in the app's Configuration tab and **Install From BmhDrives** is on. With Docker or Node.js, the row explains that the updates-only agent is needed on that machine, with **Set Up Updates**, and steps aside once that agent reports.
 - **Fixed: about 1 in 300 new HTTPS certificates was refused** by strict checkers (OpenSSL 3, Windows) when its random serial number began with a zero byte. A certificate that already works is unaffected.
 - **Fixed: the server's own host asked for an agent update.** Since 1.0.1 its host page said "Agent v1.0.1 is out of date: v1.0.0 is out", and its Update button could only fail: the server reads its own drives and has no agent. The notice and the button are gone.
 - **Fixed: an agent newer than the server was offered an update to the older version.** Update To now shows only when the agent is older than the one this server ships, and the server never sends an older agent.
