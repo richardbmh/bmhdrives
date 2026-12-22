@@ -166,6 +166,13 @@ export function HostUpdates({ id, host }) {
         </div>
       </div>
       {s.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{s.error}</span></div>}
+      {/* A greyed-out button says nothing on a phone: say why it can't install, and where to change that. */}
+      {can('admin') && !active && !s.can_update && s.why_not && (s.pending > 0 || s.reboot?.required) && (
+        <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}>
+          <Icon name="lock" size={15} /><span class="grow">{s.why_not.replace(/ on its Updates tab/, '')}</span>
+          {/Remote Updates/.test(s.why_not) ? <button type="button" class="btn small" onClick={() => document.getElementById('remote-updates')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Go To Remote Updates</button> : null}
+        </div>
+      )}
       {active && <button type="button" class="notice warning run-notice" onClick={() => setRun(active.id)}><Icon name="refresh" size={15} />{active.status === 'running' ? 'Updating now.' : active.status === 'waiting' ? 'Waiting its turn in Update All.' : 'Waiting for the host to pick it up.'} <u>Show Output</u></button>}
       {s.pending != null && (
         <div class="strip" style={{ '--n': 4 }}>
@@ -175,7 +182,7 @@ export function HostUpdates({ id, host }) {
           <div><span>Restart</span><strong>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.reason}>{s.reboot.reason}</em> : null}</div>
         </div>
       )}
-      <HostPosture posture={d.posture} />
+      <HostPosture posture={d.posture} vulns={d.vulns} link={vulnLink} />
       <Pending d={d} />
       {s.manager !== 'homeassistant' && <Vulns d={d} />}
       <Runs runs={d.runs} onOpen={setRun} />
@@ -445,7 +452,7 @@ const AllowInApp = () => (
   </div>
 );
 
-const Block = ({ title, children }) => <><div class="section-row"><h2>{title}</h2></div><div class="panel policy">{children}</div></>;
+const Block = ({ title, id, children }) => <><div class="section-row" id={id}><h2>{title}</h2></div><div class="panel policy">{children}</div></>;
 
 function Policy({ s, host, policy, onChange }) {
   const [allow, setAllow] = useState(policy.allow);
@@ -464,7 +471,7 @@ function Policy({ s, host, policy, onChange }) {
   if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or as a service here, so it can’t check or update this machine itself. Add the updates-only agent on it: its updates then show here in place of this row.</p><a class="btn" style={{ justifySelf: 'start' }} href="#/hosts/add?system=vm"><Icon name="plus" size={16} />Set Up Updates</a></Block>;
   if (s.manager && !s.installs) return <Block title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Block>;
   return (
-    <Block title="Remote Updates">
+    <Block title="Remote Updates" id="remote-updates">
       <SwitchRow title="Install From BmhDrives" desc={s.allowed_modes?.length === 1 && s.allowed_modes[0] === 'security' ? 'Security updates only, as the machine allows.' : null} checked={allow} onChange={setAllow} />
       {!s.allowed_there && s.state !== 'agent_old' && (s.local ? <AllowInApp /> : <AllowOnHost s={s} host={host} />)}
       {allow && !s.local && <SwitchRow title="Automatic Updates" desc={a.enabled ? `${autoLine(a)}.` : null} checked={a.enabled} onChange={set('enabled')} />}

@@ -9,6 +9,9 @@
 - **Fixed: about 1 in 300 new HTTPS certificates was refused** by strict checkers (OpenSSL 3, Windows) when its random serial number began with a zero byte. A certificate that already works is unaffected.
 - **Fixed: the server's own host asked for an agent update.** Since 1.0.1 its host page said "Agent v1.0.1 is out of date: v1.0.0 is out", and its Update button could only fail: the server reads its own drives and has no agent. The notice and the button are gone.
 - **Fixed: an agent newer than the server was offered an update to the older version.** Update To now shows only when the agent is older than the one this server ships, and the server never sends an older agent.
+- **A host's Install Updates… button says why it's greyed out.** When a host can't install from BmhDrives yet (Install From BmhDrives off, or the machine itself hasn't allowed it), its Updates tab now says so in a line above the numbers, with **Go To Remote Updates**. Before, the reason showed only on hover, so on a phone the button just didn't work.
+- **The vulnerability checks name what they found.** Opening No Known Exploited Vulnerabilities, No Critical Vulnerabilities With A Fix or No High Vulnerabilities With A Fix lists each one (its CVE, package and version) and whether a fix is in the updates waiting, out but not offered by the host's repositories, or not out yet, and How To Fix says what to do for that case.
+- **Fixed: the install commands refused `BMHDRIVES_UPDATES=security`**, which the agent and this README support (security updates only).
 - Agent 1.0.0, unchanged.
 
 ## 1.0.1 (2026-12-22)
