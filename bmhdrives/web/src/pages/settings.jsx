@@ -1,22 +1,64 @@
-// Settings (admin): health rules, readings, updates, retention, agent connections, Home Assistant, API keys, backups.
+// Settings, in tabs: Appearance (everyone), then General, Connections and Backups (admin). Notifications, Users
+// and About are pages of their own, shown as tabs here too.
 import { useState } from 'preact/hooks';
 import { api, download } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { HttpsSection } from './agents.jsx';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword } from '../ui.jsx';
+import { THEMES, DEFAULT_THEME } from '../themes.js';
+import { chooseTheme, storedTheme, themeFor } from '../theme.js';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator } from '../ui.jsx';
 
-export function Settings() {
-  const { reloadMeta } = useApp();
-  const q = useLoad(() => api('api/settings'), []);
-  if (!q.data) return <Skeleton tiles={0} rows={5} />;
+export function SettingsFrame({ at, children }) {
+  const { can } = useApp();
+  const ref = useIndicator(at);
+  const tabs = [['appearance', 'Appearance', '#/settings'],
+    ...(can('admin') ? [['general', 'General', '#/settings/general'], ['connections', 'Connections', '#/settings/connections'], ['backups', 'Backups', '#/settings/backups']] : []),
+    ['alerts', 'Notifications', '#/alerts'], ...(can('admin') ? [['users', 'Users', '#/users']] : []), ['about', 'About', '#/about']];
   return (
     <>
       <div class="title-row"><h1>Settings</h1></div>
-      <Prefs s={q.data} onSaved={() => { q.reload(); reloadMeta(); }} />
-      <HttpsSection />
-      <HomeAssistant s={q.data} onSaved={q.reload} />
-      <ApiKeys />
-      <Backups />
+      <nav class="tabs" aria-label="Settings" ref={ref}>{tabs.map(([k, label, href]) => <a key={k} href={href} aria-current={at === k ? 'page' : undefined}>{label}</a>)}</nav>
+      <div class="settings-body">{children}</div>
+    </>
+  );
+}
+
+export function Settings({ tab }) {
+  const { reloadMeta } = useApp();
+  const q = useLoad(() => api('api/settings'), []);
+  if (!q.data) return <Skeleton tiles={0} rows={5} title={false} />;
+  if (tab === 'backups') return <Backups />;
+  if (tab === 'connections') return <><HttpsSection /><HomeAssistant s={q.data} onSaved={q.reload} /><ApiKeys /></>;
+  return <Prefs s={q.data} onSaved={() => { q.reload(); reloadMeta(); }} />;
+}
+
+// A theme as a small picture of the app, drawn with that theme's own colours.
+const ThemeCard = ({ t, on, onPick }) => (
+  <label class={`theme-card ${on ? 'on' : ''}`}>
+    <input class="sr-only" type="radio" name="theme" value={t.id} checked={on} onChange={() => onPick(t.id)} />
+    <span class={`theme-pic theme-${t.id}`} aria-hidden="true">
+      <span class="tp-side"><i /><b /><s /><s /></span>
+      <span class="tp-main"><span class="tp-top"><b /><i /></span>{['f', 'c', 'a'].map((g) => <span class="tp-row" key={g}><i style={{ background: `var(--grade-${g})` }} /><b /></span>)}</span>
+    </span>
+    <span class="theme-name">{t.name}{on && <Icon name="check" size={18} />}</span>
+    <span class="theme-note">{t.note}</span>
+  </label>
+);
+
+export function Appearance() {
+  const { user, setUser } = useApp();
+  const pref = user.theme || storedTheme() || DEFAULT_THEME;
+  const save = async (theme) => {
+    chooseTheme(theme, { animate: true });
+    setUser({ ...user, theme });
+    try { await api('api/me', { method: 'PUT', body: { theme } }); } catch { toast('Couldn’t save your theme. Try again.', 'negative'); }
+  };
+  const shown = themeFor(pref).id;
+  return (
+    <>
+      <div class="section-row"><div><h2 id="theme-title">Theme</h2><p class="muted">Changes right away, and only for your account.</p></div></div>
+      <div class="theme-grid" role="radiogroup" aria-labelledby="theme-title">{THEMES.map((t) => <ThemeCard key={t.id} t={t} on={shown === t.id} onPick={save} />)}</div>
+      <div class="theme-auto"><SwitchRow title="Match This Device" desc="Petrol when your device is dark, Daylight when it’s light" checked={pref === 'system'} onChange={(on) => save(on ? 'system' : shown)} /></div>
     </>
   );
 }
@@ -160,12 +202,14 @@ function Backups() {
   const [restore, setRestore] = useState(null); // 'file' or a saved backup
   const [done, setDone] = useState(null);
   const [bpw, setBpw] = useState(''); // a new password for saved backups
+  const [clearing, setClearing] = useState(false);
+  const me = useConfirmPassword('Changing this password asks for yours again', Boolean(bpw) || clearing);
   if (!q.data) return null;
   const list = q.data.backups;
   const k = keep ?? q.data.keep;
   const saveKeep = async () => { try { await api('api/settings/prefs', { method: 'PUT', body: { backupKeep: k } }); toast('Saved', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   const savePw = async (clear) => {
-    try { await api('api/settings/backup-password', { method: 'PUT', body: { password: clear ? '' : bpw } }); setBpw(''); toast(clear ? 'Saved backups no longer have a password' : 'Saved backups now have a password', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
+    try { await api('api/settings/backup-password', { method: 'PUT', body: { password: clear ? '' : bpw, confirm_password: me.password || undefined } }); setBpw(''); setClearing(false); me.clear(); toast(clear ? 'Saved backups no longer have a password' : 'Saved backups now have a password', 'positive'); q.reload(); } catch (e) { me.clear(); toast(e.message, 'negative'); }
   };
   const saveNow = async () => { try { await api('api/backups', { method: 'POST' }); toast('Backup saved on this server', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   const get = async (b) => { try { await download(`api/backups/${encodeURIComponent(b.name)}`, b.name); } catch (e) { toast(e.message, 'negative'); } };
@@ -185,10 +229,12 @@ function Backups() {
         <Field label="Keep Daily Backups" help="Saved each night on this server. 0: off">{(id) => <Num id={id} value={k} onInput={setKeep} unit="days" />}</Field>
         <Field label="Password For Saved Backups" help={q.data.password_set ? 'Set: saved backups hold everything, encrypted' : 'Optional. Without one, secrets are left out'}>{(id) => <Text id={id} type="password" value={bpw} onInput={setBpw} autoComplete="new-password" placeholder={q.data.password_set ? '••••••••' : ''} />}</Field>
       </div>
+      {(bpw || clearing) && me.field}
       {(k !== q.data.keep || bpw || q.data.password_set) && (
         <div class="toolbar">
-          {(k !== q.data.keep || bpw) && <BusyButton class="btn small primary" disabled={bpw.length > 0 && bpw.length < 8} onClick={async () => { if (k !== q.data.keep) await saveKeep(); if (bpw) await savePw(false); }}>Save</BusyButton>}
-          {q.data.password_set && !bpw && <button class="btn small quiet" onClick={() => savePw(true)}>Remove Password</button>}
+          {(k !== q.data.keep || bpw) && <BusyButton class="btn small primary" disabled={(bpw.length > 0 && bpw.length < 8) || (Boolean(bpw) && !me.ok)} onClick={async () => { if (k !== q.data.keep) await saveKeep(); if (bpw) await savePw(false); }}>Save</BusyButton>}
+          {q.data.password_set && !bpw && !clearing && <button class="btn small quiet" onClick={() => setClearing(true)}>Remove Password…</button>}
+          {clearing && <><BusyButton class="btn small" disabled={!me.ok} onClick={() => savePw(true)}>Remove Password</BusyButton><button class="btn small quiet" onClick={() => { setClearing(false); me.clear(); }}>Cancel</button></>}
         </div>
       )}
       {list.length > 0 && <p class="faint" style={{ margin: 0 }}>Saved backups share this server’s disk: download one now and then.</p>}
@@ -225,23 +271,25 @@ function Backups() {
 }
 
 function DownloadBackup({ onClose }) {
+  const me = useConfirmPassword('A backup holds every account, so BmhDrives asks again');
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const go = async () => {
     setBusy(true); setErr('');
-    try { await download('api/backups/download', 'bmhdrives.bmhbak', { method: 'POST', body: { password: pw } }); toast('Backup downloaded', 'positive'); onClose(); }
-    catch (e) { setErr(e.message); } finally { setBusy(false); }
+    try { await download('api/backups/download', 'bmhdrives.bmhbak', { method: 'POST', body: { password: pw, confirm_password: me.password || undefined } }); toast('Backup downloaded', 'positive'); onClose(); }
+    catch (e) { me.clear(); setErr(e.message); } finally { setBusy(false); }
   };
   return (
     <Modal title="Download Backup" onClose={onClose} foot={<>
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
       <button class="btn" onClick={onClose}>Cancel</button>
-      <button class="btn primary" disabled={busy || (pw.length > 0 && pw.length < 8)} onClick={go}>{busy ? 'Making Backup…' : 'Download Backup'}</button>
+      <button class="btn primary" disabled={busy || (pw.length > 0 && pw.length < 8) || !me.ok} onClick={go}>{busy ? 'Making Backup…' : 'Download Backup'}</button>
     </>}>
       <Field label="Password (Optional)" help="At least 8 characters, and it can’t be recovered. Without one, the HTTPS key and saved secrets are left out">
         {(id) => <Text id={id} type="password" value={pw} onInput={setPw} autoComplete="new-password" />}
       </Field>
+      {me.field}
     </Modal>
   );
 }

@@ -123,7 +123,7 @@ function Overview({ d, host, detail }) {
           <Seg value={days} onChange={setDays} label="Period" options={[{ value: 1, label: 'Day' }, { value: 7, label: 'Week' }, { value: 30, label: 'Month' }, { value: 365, label: 'Year' }]} />
         </div>
         <div class={h.loading && h.data ? 'chart-stale' : ''}>
-          <LineChart series={[{ name: 'Temperature', color: 'var(--s2)', points: (h.data?.temps || []).map((t) => [t.ts, unit === 'F' ? t.temp * 9 / 5 + 32 : t.temp]) }]} fmtVal={(v) => `${fmt(v)}°`} from={Date.now() - days * 86400000} to={Date.now()} />
+          <LineChart series={[{ name: 'Temperature', color: 'var(--s1)', points: (h.data?.temps || []).map((t) => [t.ts, unit === 'F' ? t.temp * 9 / 5 + 32 : t.temp]) }]} fmtVal={(v) => `${fmt(v)}°`} from={Date.now() - days * 86400000} to={Date.now()} />
         </div>
       </div>
       <div class="panel">

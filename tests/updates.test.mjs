@@ -301,6 +301,15 @@ test('installing updates asks for the password, refuses API keys, and keeps view
   const vw = (await call('/api/auth/login', { method: 'POST', body: { username: 'vw', password: 'viewer-pass-1' } })).data.token;
   assert.equal((await call('/api/updates', { token: vw })).status, 403);
   assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: vw })).status, 403);
+  // Nor in the notification lists: the update and vulnerability notifications are left out for viewers.
+  const kinds = (list) => new Set(list.map((e) => e.kind));
+  const UPDATE_KINDS = ['updates_security', 'vuln_found', 'update_run', 'updates_available', 'reboot_needed'];
+  const adminKinds = kinds((await call('/api/events?limit=500', { token: admin })).data.events);
+  assert.ok(UPDATE_KINDS.some((k) => adminKinds.has(k)), 'operators and administrators see them');
+  const viewerKinds = kinds((await call('/api/events?limit=500', { token: vw })).data.events);
+  assert.ok(!UPDATE_KINDS.some((k) => viewerKinds.has(k)), [...viewerKinds].join(','));
+  const recentKinds = kinds((await call('/api/overview', { token: vw })).data.recent);
+  assert.ok(!UPDATE_KINDS.some((k) => recentKinds.has(k)));
   const audit = (await call('/api/audit?limit=50', { token: admin })).data;
   assert.ok(JSON.stringify(audit).includes('Wrong password when confirming updates'));
 });
@@ -382,7 +391,7 @@ test('a restore cancels updates that were only waiting when the backup was made'
   await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
   const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'restore-vm' } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'backup-pass-1' }) });
+  const res = await fetch(`${base}/api/backups/download`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'backup-pass-1', confirm_password: 'fresh-secret-pw-2' }) });
   const buf = Buffer.from(await res.arrayBuffer());
   const back = await fetch(`${base}/api/restore`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/octet-stream', 'X-Backup-Password': 'backup-pass-1', 'X-Confirm-Password': PW }, body: buf });
   assert.equal(back.status, 200, await back.text());

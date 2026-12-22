@@ -6,6 +6,8 @@ import './app.css';
 import './drives.css';
 import './updates.css';
 import './calm.css';
+import './themes.css';
+import './look.css';
 import { Icon, Mark } from './icons.jsx';
 import { api, session, setAuthLost, AuthError } from './api.js';
 import { AppCtx, Field, Toasts, Asks, toast, Avatar } from './ui.jsx';
@@ -15,14 +17,14 @@ import { Drive } from './pages/drive.jsx';
 import { Hosts, Host } from './pages/hosts.jsx';
 import { Schedules } from './pages/schedules.jsx';
 import { Alerts } from './pages/alerts.jsx';
-import { About, SUPPORT_URL } from './pages/about.jsx';
-import { Settings } from './pages/settings.jsx';
+import { About } from './pages/about.jsx';
+import { Settings, SettingsFrame, Appearance } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
 import { AddAgent } from './pages/agents.jsx';
 import { Updates } from './pages/updates.jsx';
 import { Account } from './pages/account.jsx';
-import { applyTheme, chooseTheme } from './theme.js';
+import { applyTheme, chooseTheme, storedTheme } from './theme.js';
 
 function useRoute() {
   const [hash, setHash] = useState(location.hash.slice(1) || '/');
@@ -37,6 +39,8 @@ function useRoute() {
 // ---- sign in / first run (as in BmhTalk and BmhFleet) -------------------------------------------------
 function Login({ setup, needCode, inHa, onDone }) {
   const [f, setF] = useState({ username: '', name: '', password: '', password2: '', code: '' });
+  const [ticket, setTicket] = useState(null); // after the password, when the account has two-factor sign-in
+  const [second, setSecond] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.currentTarget.value });
@@ -45,12 +49,31 @@ function Login({ setup, needCode, inHa, onDone }) {
     if (setup && f.password !== f.password2) return setErr('Passwords don’t match. Type the same password twice.');
     setBusy(true);
     try {
-      const out = await api(setup ? 'api/auth/setup' : 'api/auth/login', { method: 'POST', body: { username: f.username, name: f.name, password: f.password, setup_code: f.code } });
+      const out = ticket
+        ? await api('api/auth/two-factor', { method: 'POST', body: { ticket, code: second } })
+        : await api(setup ? 'api/auth/setup' : 'api/auth/login', { method: 'POST', body: { username: f.username, name: f.name, password: f.password, setup_code: f.code } });
+      if (out.two_factor) { setTicket(out.ticket); setSecond(''); return; }
       session.set(out.token); onDone(out.user);
-    } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+    } catch (e2) {
+      setErr(e2.message);
+      if (ticket && /password again/.test(e2.message)) { setTicket(null); setF({ ...f, password: '' }); }
+    } finally { setBusy(false); }
   };
   // The Home Assistant app makes its first administrator from Home Assistant's own panel only.
   if (setup && inHa) return <div class="login"><form><Mark size={44} /><h1>Set Up BmhDrives</h1><p>Open BmhDrives from Home Assistant’s sidebar to create the administrator. You can sign in here afterwards.</p></form></div>;
+  if (ticket) return (
+    <div class="login">
+      <form onSubmit={submit}>
+        <Mark size={44} />
+        <h1>Two-Factor Sign-In</h1>
+        <p>Enter the 6-digit code your authenticator app shows for BmhDrives, or one of your recovery codes.</p>
+        <Field label="Code">{(id) => <input id={id} class="input code-input" autoFocus inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" spellcheck={false} value={second} onInput={(e) => setSecond(e.currentTarget.value)} />}</Field>
+        {err && <p class="error-text" role="alert">{err}</p>}
+        <button class="btn primary" disabled={busy || second.replace(/[\s-]/g, '').length < 6}>Sign In</button>
+        <button type="button" class="btn quiet" onClick={() => { setTicket(null); setErr(''); setF({ ...f, password: '' }); }}>Back</button>
+      </form>
+    </div>
+  );
   return (
     <div class="login">
       <form onSubmit={submit}>
@@ -65,22 +88,6 @@ function Login({ setup, needCode, inHa, onDone }) {
         {err && <p class="error-text" role="alert">{err}</p>}
         <button class="btn primary" disabled={busy || !f.username || f.password.length < (setup ? 8 : 1) || (setup && needCode && f.code.trim().length !== 8)}>{setup ? 'Create Account' : 'Sign In'}</button>
       </form>
-    </div>
-  );
-}
-
-const storedTheme = () => { try { return localStorage.getItem('bmhdrives.theme') || 'system'; } catch { return 'system'; } };
-
-// Light, dark or the device's own setting, always in view at the foot of the sidebar.
-function ThemeToggle({ value, onChange }) {
-  const opts = [['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', 'monitor', 'Match System']];
-  return (
-    <div class="theme-toggle" role="radiogroup" aria-label="Theme">
-      {opts.map(([v, icon, label]) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} title={label} aria-label={label} onClick={() => onChange(v)}>
-          <Icon name={icon} size={15} /><span>{v === 'system' ? 'Auto' : label}</span>
-        </button>
-      ))}
     </div>
   );
 }
@@ -127,11 +134,11 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, [menu]);
-  const nav = [['', 'Drives', 'drive', attention], ...(sees ? [['updates', 'Updates', 'shield', updatesAttention]] : []), ['hosts', 'Hosts', 'server'], ['schedules', 'Schedules', 'calendar'], ['alerts', 'Notifications', 'bell']];
-  const more = [...(admin ? [['settings', 'Settings', 'cog'], ['users', 'Users', 'users'], ['activity', 'Activity', 'activity']] : []), ['about', 'About', 'eye']];
-  const current = route[0] === 'd' ? '' : route[0] === 'h' && route[2] === 'updates' && sees ? 'updates' : ['h', 'agents'].includes(route[0]) ? 'hosts' : route[0] || '';
-  const saveTheme = (theme) => { chooseTheme(theme, { animate: true }); setUser({ ...user, theme }); api('api/me', { method: 'PUT', body: { theme } }).catch(() => {}); };
-  const link = ([p, label, icon, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}><Icon name={icon} size={17} /><span>{label}</span>{n ? <span class="n">{n}</span> : null}</a>;
+  // Notifications, users and About are sections of Settings, so its link stays lit on them.
+  const inSettings = ['settings', 'alerts', 'notifications', 'users', 'about'];
+  const nav = [['', 'Drives', 'drive', attention], ...(sees ? [['updates', 'Updates', 'download', updatesAttention]] : []), ['hosts', 'Hosts', 'server'], ['schedules', 'Schedules', 'calendar'], ...(admin ? [['activity', 'Activity', 'activity']] : [])];
+  const current = route[0] === 'd' ? '' : route[0] === 'h' && route[2] === 'updates' && sees ? 'updates' : ['h', 'agents'].includes(route[0]) ? 'hosts' : inSettings.includes(route[0]) ? 'settings' : route[0] || '';
+  const link = ([p, label, icon, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}><Icon name={icon} size={18} /><span>{label}</span>{n ? <span class="n" title={`${n} need attention`}>{n}</span> : null}</a>;
   return (
     <div class={`app ${menu ? 'menu-open' : ''}`}>
       <aside class="side">
@@ -142,12 +149,10 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
         <nav class="side-nav" aria-label="Main" onClick={() => setMenu(false)}>
           {nav.map(link)}
           <div class="side-gap" />
-          {more.map(link)}
+          {link(['settings', 'Settings', 'cog'])}
         </nav>
         <div class="side-foot">
-          <ThemeToggle value={user.theme || storedTheme()} onChange={saveTheme} />
           <ProfileMenu user={user} onSignOut={onSignOut} />
-          <span class="faint side-version">{__VERSION__}{SUPPORT_URL ? <> · <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">Buy Me A Coffee</a></> : null}</span>
         </div>
       </aside>
       <main class="page">{children}</main>
@@ -184,7 +189,7 @@ function App() {
       setStatus(st);
     })();
     const mq = matchMedia('(prefers-color-scheme: dark)');
-    const onSys = () => { let p = 'system'; try { p = localStorage.getItem('bmhdrives.theme') || 'system'; } catch { /* ignore */ } if (p === 'system') applyTheme('system'); };
+    const onSys = () => { if (storedTheme() === 'system') applyTheme('system'); };
     mq.addEventListener('change', onSys);
     return () => mq.removeEventListener('change', onSys);
   }, []);
@@ -221,10 +226,11 @@ function App() {
   else if (a === 'updates' && b) page = <Host id={b} tab="updates" key={b} />;
   else if (a === 'updates') page = <Updates />;
   else if (a === 'schedules') page = <Schedules />;
-  else if (a === 'alerts' || a === 'notifications') page = <Alerts preset={b} key={b || ''} />;
-  else if (a === 'about') page = <About />;
-  else if (a === 'settings' && can('admin')) page = <Settings />;
-  else if (a === 'users' && can('admin')) page = <Users />;
+  else if (a === 'alerts' || a === 'notifications') page = <SettingsFrame at="alerts"><Alerts preset={b} key={b || ''} /></SettingsFrame>;
+  else if (a === 'about') page = <SettingsFrame at="about"><About /></SettingsFrame>;
+  else if (a === 'users' && can('admin')) page = <SettingsFrame at="users"><Users /></SettingsFrame>;
+  else if (a === 'settings' && ['general', 'connections', 'backups'].includes(b) && can('admin')) page = <SettingsFrame at={b}><Settings tab={b} key={b} /></SettingsFrame>;
+  else if (a === 'settings') page = <SettingsFrame at="appearance"><Appearance /></SettingsFrame>;
   else if (a === 'activity' && can('admin')) page = <Activity />;
   else if (a === 'account') page = <Account />;
   else page = <div class="empty"><strong>Page Not Found</strong><span>Check the link, or go back to your drives.</span><a class="btn" href="#/">Go To Drives</a></div>;

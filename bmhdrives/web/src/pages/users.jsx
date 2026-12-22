@@ -19,7 +19,7 @@ export function Users() {
   return (
     <>
       <div class="title-row">
-        <h1>Users</h1>
+        <h2>Users</h2>
         <div class="actions"><button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" />Add User</button></div>
       </div>
       <div class="panel">
@@ -30,7 +30,7 @@ export function Users() {
               {users.map((u) => (
                 <tr key={u.id} class="link" onClick={() => setEdit(u)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setEdit(u)}>
                   <td><span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Avatar name={u.name} photo={u.photo} size={34} /><span><span class="main">{u.name}{u.id === me.id ? <span class="faint"> (You)</span> : ''}</span><span class="sub">{u.username}{u.email ? ` · ${u.email}` : ''}</span></span></span></td>
-                  <td><Pill tone={ROLE_TONE[u.role]}>{title(u.role)}</Pill>{u.ha_linked && <> <Pill icon="ha">Home Assistant</Pill></>}</td>
+                  <td><Pill tone={ROLE_TONE[u.role]}>{title(u.role)}</Pill>{u.ha_linked && <> <Pill icon="ha">Home Assistant</Pill></>}{u.two_factor && <> <Pill icon="check">Two-Factor</Pill></>}</td>
                   <td class="muted">{u.last_login_at ? ago(u.last_login_at) : 'Never'}</td>
                   <td class="right">{u.disabled ? <Pill tone="negative">Disabled</Pill> : u.must_change ? <Pill tone="warning">Must Change Password</Pill> : <Pill tone="positive">Active</Pill>}</td>
                 </tr>
@@ -39,9 +39,8 @@ export function Users() {
           </table>
         </div>
       </div>
-      <div class="grid three" style={{ marginTop: 'var(--gap)' }}>
-        {Object.entries(ROLE_INFO).map(([r, d]) => <div class="panel" key={r} style={{ padding: 16 }}><Pill tone={ROLE_TONE[r]}>{title(r)}</Pill><p class="muted" style={{ margin: '8px 0 0' }}>{d}</p></div>)}
-      </div>
+      <div class="section-row"><h2>Roles</h2></div>
+      <dl class="kv roles">{Object.entries(ROLE_INFO).map(([r, d]) => <><dt>{title(r)}</dt><dd>{d}</dd></>)}</dl>
       {edit && <UserModal user={edit === 'new' ? null : edit} me={me} onClose={() => setEdit(null)} onSaved={q.reload} />}
     </>
   );
@@ -55,14 +54,16 @@ function UserModal({ user, me, onClose, onSaved }) {
   // The same test as the server: a new administrator, more access, a sign-in turned back on for an
   // administrator, or a new password asks for your own password.
   const RANK = { viewer: 0, operator: 1, admin: 2 };
-  const needs = user ? (RANK[f.role] > RANK[user.role] || Boolean(f.password) || (user.disabled && !f.disabled && f.role === 'admin')) : f.role === 'admin';
-  const pw = useConfirmPassword(user ? 'Giving more access or a new password asks for yours again' : 'Adding an administrator asks for your password again', needs);
+  const resetTwoFactor = Boolean(user?.two_factor && !f.two_factor);
+  const needs = user ? (RANK[f.role] > RANK[user.role] || Boolean(f.password) || resetTwoFactor || (user.disabled && !f.disabled && f.role === 'admin')) : f.role === 'admin';
+  const pw = useConfirmPassword(user ? 'Giving more access, a new password or turning off two-factor asks for yours again' : 'Adding an administrator asks for your password again', needs);
   const save = async () => {
     setBusy(true); setErr('');
     try {
       if (user) {
         const body = { name: f.name, email: f.email, role: f.role, disabled: f.disabled, confirm_password: pw.password || undefined };
         if (f.password) body.password = f.password;
+        if (resetTwoFactor) body.two_factor = false;
         await api(`api/users/${user.id}`, { method: 'PUT', body });
       } else await api('api/users', { method: 'POST', body: { ...f, confirm_password: pw.password || undefined } });
       toast(user ? 'User saved' : 'User added', 'positive'); onSaved(); onClose();
@@ -89,6 +90,7 @@ function UserModal({ user, me, onClose, onSaved }) {
         </Field>
       </div>
       {user && user.id !== me.id && <SwitchRow title="Block Sign-In" desc="On: this user can’t sign in" checked={f.disabled} onChange={set('disabled')} />}
+      {user?.two_factor && user.id !== me.id && <SwitchRow title="Two-Factor Sign-In" desc="Turn off for someone who lost their phone and recovery codes. They sign in with their password, and can turn it on again." checked={f.two_factor} onChange={set('two_factor')} />}
       {pw.field}
     </Modal>
   );

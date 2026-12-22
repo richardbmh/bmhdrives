@@ -5,7 +5,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import { openDb, db } from './db.js';
 import { json, serveStatic, sendFile } from './http.js';
-import { bootstrapAdmin, pruneSessions } from './auth.js';
+import { bootstrapAdmin, pruneSessions, resetTwoFactorAtStart } from './auth.js';
 import { logger } from './log.js';
 import { loadTls, tlsState } from './tls.js';
 import { prefs } from './db.js';
@@ -17,6 +17,7 @@ process.on('uncaughtException', (e) => { log.error(`uncaught: ${e?.stack || e}`)
 
 await openDb();
 await bootstrapAdmin();
+await resetTwoFactorAtStart();
 const { router } = await import('./api.js');
 const hosts = await import('./hosts.js');
 const { scheduleTick } = await import('./schedules.js');

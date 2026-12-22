@@ -51,11 +51,6 @@ export function About() {
   const good = rows.filter((r) => r[3]).length;
   return (
     <>
-      <div class="title-row">
-        <h1>About BmhDrives</h1>
-        {can('admin') && <div class="actions"><a class="btn" href="#/settings"><Icon name="cog" size={16} />Open Settings</a></div>}
-      </div>
-
       <Section title="Effect On Your Drives" desc="It watches drives; it doesn’t work them. This is all it asks of one.">
         <div class="table-wrap">
           <table class="rows">
@@ -82,6 +77,7 @@ export function About() {
           </table>
         </div>
         {!on('short') && can('operator') && <a class="btn small" style={{ justifySelf: 'start' }} href="#/schedules">Add Recommended Schedules</a>}
+        {can('admin') && <a class="btn small" href="#/settings/general"><Icon name="cog" size={16} />Open Settings</a>}
       </Section>
 
       <Section title="BmhDrives" desc={`Version ${meta?.version || __VERSION__}`}>

@@ -4,11 +4,12 @@
 // updates are the Updates tab of its page (HostUpdates).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { Icon } from '../icons.jsx';
+import { Icon, deviceIcon } from '../icons.jsx';
 import { HostLogo } from '../brands.jsx';
-import { PostureHero, HostPosture, Precheck, GradeBadge } from './posture.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Count, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useConfirmPassword, CodeBlock } from '../ui.jsx';
+import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
+import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -28,125 +29,112 @@ const virtLabel = (v) => (v?.kind === 'vm' || v?.kind === 'container' ? kindLabe
 const notChecked = (s) => (s.state === 'agent_old' ? 'Update the agent to check' : s.reason === 'container' ? 'The agent runs in a container' : s.reason === 'homeassistant' ? 'Updated by Home Assistant' : s.state === 'waiting' ? 'Checks soon after the agent starts' : 'Not checked');
 export const autoLine = (a) => (a?.enabled ? `${a.mode === 'all' ? 'All' : 'Security'} updates ${a.frequency === 'daily' ? 'daily' : a.frequency === 'weekly' ? `on ${WEEKDAYS[a.weekday]}s` : a.monthday ? `on day ${a.monthday} monthly` : `on the first ${WEEKDAYS[a.weekday]} monthly`} at ${a.time}${a.reboot === 'if-needed' ? ', restarting if needed' : ''}` : null);
 
-function VulnCell({ v }) {
-  if (!v?.total) return <span class="faint">None known</span>;
-  return (
-    <span class="vuln-cell">
-      {v.kev > 0 && <Pill tone="negative" icon="alert">{v.kev} Exploited</Pill>}
-      {v.critical > 0 && <Pill tone="negative">{v.critical} Critical</Pill>}
-      {v.high > 0 && <Pill tone="warning">{v.high} High</Pill>}
-      {!v.kev && !v.critical && !v.high && <span class="muted">{v.total} lower</span>}
-    </span>
-  );
+// "1 exploited, 2 high": the urgent ones, worst first.
+const vulnLine = (v) => [v?.kev && `${v.kev} exploited`, v?.critical && `${v.critical} critical`, v?.high && `${v.high} high`].filter(Boolean).join(', ');
+const updatesLine = (h) => (h.pending == null ? null : !h.pending ? 'Nothing waiting' : h.security ? `${h.security} security of ${h.pending} update${h.pending === 1 ? '' : 's'}` : `${h.pending} update${h.pending === 1 ? '' : 's'}, none for security`);
+const unchecked = (h) => ['waiting', 'agent_old', 'unsupported'].includes(h.state);
+
+// What's waiting on a host: the most serious thing first, then the rest in grey.
+function waitingFor(h) {
+  const restart = h.reboot?.required ? 'restart needed' : null;
+  const join = (...x) => x.filter(Boolean).join(', ');
+  if (unchecked(h)) return [h.state === 'agent_old' ? 'Agent too old to check' : 'Not checked', h.state === 'agent_old' ? 'Update the agent first' : notChecked(h)];
+  if (h.state === 'vulnerable') return [vulnLine(h.vulns) || 'Vulnerable', join(updatesLine(h), restart), h.vulns.kev > 0 || h.vulns.critical > 0];
+  if (h.pending) return [`${h.pending} update${h.pending === 1 ? '' : 's'}`, join(h.security ? `${h.security} for security` : 'None for security', restart)];
+  return h.reboot?.required ? ['Restart needed', 'Updates are installed'] : ['Up to date', h.checked_at ? `Checked ${ago(h.checked_at)}` : null];
 }
 
-function Cell({ label, value, tone, on, active, hint, children }) {
-  const go = on && value > 0;
-  return (
-    <div class={`${go ? 'go' : ''} ${active ? 'on' : ''}`} {...(go ? { role: 'button', tabIndex: 0, title: hint, 'aria-pressed': active, onClick: on, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on(); } } } : {})}>
-      <span>{label}</span><strong class={value ? tone || '' : 'zero'}><Count value={value} /></strong>{children}
-    </div>
-  );
-}
-
-// Worst first: what needs doing now sorts to the top.
-const STATE_RANK = { vulnerable: 0, security: 1, reboot: 2, behind: 3, current: 4, waiting: 5, agent_old: 6, unsupported: 7 };
-const KIND_RANK = { machine: 0, vm: 1, container: 2 };
-const COLS = {
-  host: { label: 'Host', key: (h) => h.name.toLowerCase(), dir: 1 },
-  status: { label: 'Status', key: (h) => STATE_RANK[h.state] ?? 9, dir: 1 },
-  updates: { label: 'Updates', key: (h) => (h.pending == null ? null : h.security * 10000 + h.pending), dir: -1, right: true },
-  vulns: { label: 'Vulnerabilities', key: (h) => (h.vulns?.total ? h.vulns.kev * 1e6 + h.vulns.critical * 1e4 + h.vulns.high * 100 + h.vulns.total / 1000 : 0), dir: -1 },
-  type: { label: 'Type', key: (h) => (h.kind ? KIND_RANK[h.kind] * 100 + (h.virt?.type ? h.virt.type.charCodeAt(0) / 1000 : 0) : null), dir: 1 },
-  score: { label: 'Score', key: (h) => (h.posture?.scored ? h.posture.score : null), dir: 1 },
-  remote: { label: 'Remote Updates', key: (h) => remoteRank(h), dir: 1 },
-};
-
-// Whether this host takes updates from here: it has to be allowed on the machine and in BmhDrives.
-const remoteRank = (h) => (h.auto?.enabled ? 0 : h.allowed_here && h.allowed_there ? 1 : h.allowed_here || h.allowed_there ? 2 : 3);
-function RemoteCell({ h }) {
-  const two = (main, sub, title, faint) => <span title={title}><span class={faint ? 'faint' : ''}>{main}</span>{sub && <span class="sub faint">{sub}</span>}</span>;
-  if (h.state === 'agent_old') return two('—', 'Agent too old', null, true);
-  if (h.manager && h.installs === false) return two('Report Only', h.manager === 'truenas' ? 'In TrueNAS' : h.manager === 'unraid' ? 'In Unraid' : null, h.why_not, true);
-  if (h.auto?.enabled) return two(<><Icon name="clock" size={14} /> Automatic</>, `${h.auto.mode === 'all' ? 'All' : 'Security'}, ${h.auto.frequency}`, autoLine(h.auto));
-  if (h.allowed_here && h.allowed_there) return two('Manual', h.allowed_modes?.length === 1 ? 'Security only' : null);
-  if (h.allowed_here) return two('Host Must Allow', 'Command on its page', 'Allowed here, but not yet on the machine', true);
-  return two('Off', null, null, true);
-}
+// Why a host has no Install button, in a few words.
+const whyNot = (h) => (h.state === 'agent_old' ? 'Update Agent' : unchecked(h) || !(h.pending || h.reboot?.required) ? null
+  : h.manager && h.installs === false ? `Install In ${MANAGER[h.manager] || 'Its Own App'}` : h.allowed_here && !h.allowed_there ? 'Allow On Host' : 'Remote Updates Off');
+const remoteLine = (h) => (h.auto?.enabled ? autoLine(h.auto) : h.manager && h.installs === false ? `Report only: install in ${MANAGER[h.manager] || 'its own app'}` : h.allowed_here && h.allowed_there ? `Manual${h.allowed_modes?.length === 1 ? ', security only' : ''}` : h.allowed_here ? 'Off until the host allows it' : 'Off');
 
 const usePassword = () => useConfirmPassword('Updates install as root, so BmhDrives asks again');
-
-const STRIP_LABEL = { current: 'Up To Date', behind: 'Updates Waiting', security: 'Security Updates', vulnerable: 'Vulnerable', reboot: 'Restart Needed', unchecked: 'Not Checked' };
-const FILTERS = { all: () => true, attention: (s) => ['vulnerable', 'security', 'reboot'].includes(s.state), behind: (s) => ['vulnerable', 'security', 'reboot', 'behind'].includes(s.state), current: (s) => s.state === 'current', unchecked: (s) => ['waiting', 'agent_old', 'unsupported'].includes(s.state), vulnerable: (s) => s.state === 'vulnerable', security: (s) => s.security > 0, reboot: (s) => s.reboot?.required, auto: (s) => s.auto?.enabled };
 
 export function Updates() {
   const { can } = useApp();
   const q = useLoad(() => api('api/updates'), [], { every: 30000, live: ['updates', 'drives'] });
-  const [filter, setFilter] = useState('all');
-  const [kind, setKind] = useState(() => localStorage.getItem('bmhdrives.updatesKind') || 'all');
-  const pickKind = (k) => { setKind(k); try { localStorage.setItem('bmhdrives.updatesKind', k); } catch { /* private mode */ } };
-  const [search, setSearch] = useState('');
+  // The filters live in the address (replaced, not added to the history), so a filtered list can be kept.
+  const [f, setF] = useState(() => readFilters(location.hash));
+  const setFilters = (next) => { const v = { ...f, ...next }; setF(v); try { history.replaceState(null, '', filtersHash(v)); } catch { /* sandboxed */ } };
+  useEffect(() => { const on = () => { if (location.hash.split('?')[0] === '#/updates') setF(readFilters(location.hash)); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
+  const { kind, grades, search } = f;
+  const [open, setOpen] = useState(null);
+  const [showCurrent, setShowCurrent] = useState(false);
   const [dialog, setDialog] = useState(null); // { host } or { all: true }
-  const { apply, Head } = useSort('bmhdrives.updatesSort', COLS);
-  if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton tiles={6} rows={6} />;
-  const { hosts, counts } = q.data;
-  const toggle = (f) => setFilter(filter === f ? 'all' : f);
-  const shown = apply(hosts.filter(FILTERS[filter] || FILTERS.all).filter((h) => kind === 'all' || h.kind === kind).filter((h) => !search || `${h.name} ${h.os} ${h.hostname}`.toLowerCase().includes(search.toLowerCase())));
+  if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton tiles={0} rows={6} />;
+  const { hosts } = q.data;
+  const filtering = isFiltering(f);
+  const clear = () => setFilters(NO_FILTERS);
+  const shown = hosts.filter((h) => matches(h, f));
+  const groups = groupHosts(shown);
   const checkAll = async () => { try { const r = await api('api/updates/check', { method: 'POST' }); toast(`Asked ${r.asked} host${r.asked === 1 ? '' : 's'} to check for updates`); } catch (e) { toast(e.message, 'negative'); } };
-  const go = (h) => { location.hash = `#/h/${h.id}/updates`; };
-  const anyCan = hosts.some((h) => h.can_update && (h.pending || h.security));
-  const nSec = hosts.filter((h) => h.security > 0).length;
-  const nReboot = hosts.filter((h) => h.reboot?.required).length;
-  const nUnchecked = hosts.filter(FILTERS.unchecked).length;
+  const ready = readyCount(hosts);
+  const sel = open && hosts.find((h) => h.id === open);
+  const canInstall = (h) => can('admin') && h.can_update && (h.pending || h.reboot?.required) && !h.run;
   return (
     <>
       <div class="title-row">
-        <h1>Updates</h1>
+        <div><h1>Updates</h1><p class="lede">{headline(hosts)}</p></div>
         <div class="actions">
-          {can('operator') && <BusyButton class="btn" onClick={checkAll}><Icon name="refresh" size={16} />Check All</BusyButton>}
-          {can('admin') && <button class="btn primary" disabled={!anyCan} title={anyCan ? '' : 'No host can be updated from here now'} onClick={() => setDialog({ all: true })}><Icon name="download" size={16} />Update All…</button>}
+          {can('operator') && <BusyButton class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
+          {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install On {ready} Host{ready === 1 ? '' : 's'}…</button>}
         </div>
       </div>
-      <PostureHero posture={q.data.posture} alerts={q.data.alerts} onInstall={(id) => { const h = hosts.find((x) => x.id === id); if (h) setDialog({ host: h }); }} />
-      <div class="strip" style={{ '--n': nUnchecked ? 6 : 5 }}>
-        <Cell label="Up To Date" value={counts.current} tone="healthy" on={() => toggle('current')} active={filter === 'current'} hint="Show hosts that are up to date" />
-        <Cell label="Updates Waiting" value={counts.behind + counts.security + counts.vulnerable} on={() => toggle('behind')} active={filter === 'behind'} hint="Show hosts with updates waiting" />
-        <Cell label="Security Updates" value={nSec} tone="replace_soon" on={() => toggle('security')} active={filter === 'security'} hint="Show hosts with security updates waiting" />
-        <Cell label="Vulnerable" value={counts.vulnerable} tone="unhealthy" on={() => toggle('vulnerable')} active={filter === 'vulnerable'} hint="Show hosts with urgent vulnerabilities" />
-        <Cell label="Restart Needed" value={nReboot} tone="replace_soon" on={() => toggle('reboot')} active={filter === 'reboot'} hint="Show hosts waiting for a restart" />
-        {nUnchecked > 0 && <Cell label="Not Checked" value={nUnchecked} on={() => toggle('unchecked')} active={filter === 'unchecked'} hint="Show hosts that aren’t checked" />}
-      </div>
-      <div class="panel">
-        <div class="panel-head">
-          <div class="search"><Icon name="search" size={16} /><input class="input" type="search" placeholder="Search hosts" aria-label="Search hosts" value={search} onInput={(e) => setSearch(e.currentTarget.value)} /></div>
-          {filter !== 'all' && <button class="btn small quiet" onClick={() => setFilter('all')}><Icon name="close" size={14} />{STRIP_LABEL[filter]}</button>}
-          <span class="grow" />
-          {new Set(hosts.map((h) => h.kind).filter(Boolean)).size > 1 && <KindSeg value={kind} onChange={pickKind} hosts={hosts} />}
-        </div>
-        {!hosts.length ? <Empty icon="download" title="No Hosts Yet" action={can('admin') ? <a class="btn" href="#/hosts/add">Add Host</a> : null}>Each host’s updates show here once it has the agent.</Empty>
-          : !shown.length ? <Empty icon="search" title="No Hosts Match" /> : (
+      <ScoreLine posture={q.data.posture} />
+      {!hosts.length ? <Empty icon="download" title="No Hosts Yet" action={can('admin') ? <a class="btn" href="#/hosts/add">Add Host</a> : null}>Each host’s updates show here once it has the agent.</Empty> : (
+        <>
+          <div class="filters">
+            <label class="search"><Icon name="search" size={16} /><input class="input" type="search" placeholder="Search Hosts" aria-label="Search Hosts" value={search} onInput={(e) => setFilters({ search: e.currentTarget.value })} /></label>
+            {new Set(hosts.map((h) => h.kind).filter(Boolean)).size > 1 && <KindSeg value={kind} onChange={(k) => setFilters({ kind: k })} hosts={hosts} />}
+            <div class="grade-filter" role="group" aria-label="Grade"><span>Grade</span>{['A', 'B', 'C', 'D', 'F'].map((g) => <button key={g} type="button" class={`grade g-${g.toLowerCase()}`} aria-label={`Grade ${g}`} aria-pressed={grades.includes(g)} onClick={() => setFilters({ grades: grades.includes(g) ? grades.filter((x) => x !== g) : [...grades, g] })}>{g}</button>)}</div>
+          </div>
+          {!shown.length ? <Empty icon="search" title="No Hosts Match" action={<button class="btn small" onClick={clear}>Clear Filters</button>} /> : (
             <div class="table-wrap">
-              <table class="rows updates-table">
-                <thead><tr><Head by="host" /><Head by="score" /><Head by="status" /><Head by="updates" /><Head by="vulns" /><Head by="type" class="hide-md" /><Head by="remote" class="hide-sm" />{can('admin') && <th class="right"><span class="sr">Action</span></th>}</tr></thead>
-                <tbody>
-                  {shown.map((h) => (
-                    <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
-                      <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}</span><span class="sub">{[h.kind && h.kind !== 'machine' && kindLabel(h.kind, h.virt?.type), osLine(h), h.manager && MANAGER[h.manager]].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
-                      <td><GradeBadge p={h.posture} /></td>
-                      <td>{h.run ? <Pill tone="warning" icon="refresh">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : <UpdateState s={h} />}{h.checked_at && <span class={`sub ${h.stale ? 'warn-ink' : 'faint'}`}>Checked {ago(h.checked_at)}</span>}</td>
-                      <td class="right num">{h.pending == null ? <span class="faint" title={notChecked(h)}>{h.state === 'agent_old' ? '—' : notChecked(h)}</span> : h.pending ? <><strong>{h.pending}</strong>{h.security ? <span class="sub warn-ink">{h.security} security</span> : null}</> : <span class="faint">0</span>}</td>
-                      <td><VulnCell v={h.vulns} /></td>
-                      <td class="hide-md muted">{kindLabel(h.kind, h.virt?.type) || <span class="faint">—</span>}</td>
-                      <td class="hide-sm muted"><RemoteCell h={h} /></td>
-                      {can('admin') && <td class="right">{h.can_update && (h.pending || h.reboot?.required) && !h.run ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>Install</button> : null}</td>}
-                    </tr>
-                  ))}
-                </tbody>
+              <table class="rows grouped updates-table">
+                <thead class="sr"><tr><th>Host</th><th>Grade</th><th>What’s Waiting</th><th>Action</th></tr></thead>
+                {groups.map((g) => {
+                  const folds = g.id === 'current' && !filtering;
+                  return (
+                    <tbody key={g.id}>
+                      <GroupHead g={g} cols={4} open={showCurrent} onToggle={folds ? () => setShowCurrent(!showCurrent) : null} />
+                      {(!folds || showCurrent) && g.rows.map((h) => {
+                        const [what, more, bad] = waitingFor(h);
+                        const note = whyNot(h);
+                        return (
+                          <tr key={h.id} class={`link ${open === h.id ? 'on' : ''}`} tabIndex={0} aria-label={`${h.name}: ${what}`} onClick={() => setOpen(h.id)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setOpen(h.id)}>
+                            <td><span class="drive-cell"><span class="device"><Icon name={deviceIcon(h)} size={22} /></span><span><span class="main">{h.name}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
+                            <td><GradeBadge p={h.posture} after /></td>
+                            <td class="wrap"><span class={bad ? 'neg-text' : ''}>{what}</span>{more && <span class="sub">{more}</span>}</td>
+                            <td class="right">{h.run ? <Pill tone="info">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : canInstall(h) ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>Install</button> : note ? <span class="muted">{note}</span> : null}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  );
+                })}
               </table>
             </div>
           )}
-      </div>
+        </>
+      )}
       {!q.data.osv && <p class="faint" style={{ marginTop: 12 }}>osv.dev lookups are off in Settings, so only Windows Update and DNF name vulnerabilities.</p>}
+      {sel && !dialog && (
+        <Drawer title={sel.name} sub={[osLine(sel), sel.kind && sel.kind !== 'machine' && kindLabel(sel.kind, sel.virt?.type)].filter(Boolean).join(', ')} icon={<span class="device"><Icon name={deviceIcon(sel)} size={26} /></span>} onClose={() => setOpen(null)}>
+          <dl class="kv">
+            <dt>Score</dt><dd><GradeBadge p={sel.posture} after /></dd>
+            <dt>Vulnerabilities</dt><dd class={sel.vulns?.kev || sel.vulns?.critical ? 'neg-text' : ''}>{vulnLine(sel.vulns) || (unchecked(sel) ? 'Not checked' : sel.vulns?.total ? `${sel.vulns.total} lower` : 'None known')}</dd>
+            <dt>Updates</dt><dd>{updatesLine(sel) || 'Not checked'}</dd>
+            {sel.reboot?.required && <><dt>Restart</dt><dd>Needed{sel.reboot.reason ? <span class="sub muted">{sel.reboot.reason}</span> : null}</dd></>}
+            {sel.manager && <><dt>Installed With</dt><dd>{MANAGER[sel.manager] || sel.manager}</dd></>}
+            <dt>Remote Updates</dt><dd>{unchecked(sel) ? '—' : remoteLine(sel)}</dd>
+            <dt>Last Checked</dt><dd>{sel.checked_at ? ago(sel.checked_at) : 'Never'}</dd>
+          </dl>
+          {canInstall(sel) && <button class="btn primary" onClick={() => setDialog({ host: sel })}>Install Updates…</button>}
+          <a class="btn" href={`#/h/${sel.id}/updates`}>Packages, Checks And History</a>
+          {!canInstall(sel) && sel.why_not && (sel.pending || sel.state === 'agent_old') ? <p class="muted">{sel.why_not}</p> : null}
+        </Drawer>
+      )}
       {dialog?.host && <UpdateDialog host={dialog.host} onClose={() => setDialog(null)} onDone={q.reload} />}
       {dialog?.all && <UpdateAllDialog onClose={() => setDialog(null)} onDone={q.reload} />}
     </>
@@ -164,7 +152,6 @@ export function HostUpdates({ id, host }) {
   const d = q.data; const s = d.summary;
   const check = async () => { try { await api(`api/hosts/${s.id}/updates/check`, { method: 'POST' }); toast('Checking for updates now'); } catch (e) { toast(e.message, 'negative'); } };
   const active = s.run;
-  const grade = d.posture?.scored ? ({ A: 'good', B: 'good', C: 'fair', D: 'poor', F: 'bad' })[d.posture.grade] : 'none';
   return (
     <>
       <div class="section-row tab-head">
@@ -181,10 +168,10 @@ export function HostUpdates({ id, host }) {
       {active && <button type="button" class="notice warning run-notice" onClick={() => setRun(active.id)}><Icon name="refresh" size={15} />{active.status === 'running' ? 'Updating now.' : active.status === 'waiting' ? 'Waiting its turn in Update All.' : 'Waiting for the host to pick it up.'} <u>Show Output</u></button>}
       {s.pending != null && (
         <div class="strip" style={{ '--n': 4 }}>
-          <div><span>Security Score</span><strong class={`grade-ink tone-${grade}`}>{d.posture?.scored ? d.posture.score : '—'}</strong><em>{d.posture?.scored ? `Grade ${d.posture.grade}${d.posture.gain ? `, +${d.posture.gain} with updates` : ''}` : 'Not scored yet'}</em></div>
-          <div><span>Updates Waiting</span><strong class={s.pending ? '' : 'zero'}>{s.pending}</strong>{s.security ? <em class="warn-ink">{s.security} security{s.security_since && Date.now() - s.security_since > 86400000 ? `, for ${ago(s.security_since).replace(/ ago$/, '')}` : ''}</em> : null}</div>
+          <div><span>Security Score</span><strong class="with-grade">{d.posture?.scored ? <>{d.posture.score}<Grade g={d.posture.grade} /></> : '—'}</strong><em>{d.posture?.scored ? (d.posture.gain ? `${d.posture.after} with the updates in` : null) : 'Not scored yet'}</em></div>
+          <div><span>Updates Waiting</span><strong class={s.pending ? '' : 'zero'}>{s.pending}</strong>{s.security ? <em>{s.security} security{s.security_since && Date.now() - s.security_since > 86400000 ? `, for ${ago(s.security_since).replace(/ ago$/, '')}` : ''}</em> : null}</div>
           <div><span>Urgent Vulnerabilities</span><strong class={s.vulns.urgent ? 'unhealthy' : 'zero'}>{s.vulns.urgent}</strong><em>{s.vulns.total ? `${s.vulns.total} known${s.vulns.kev ? `, ${s.vulns.kev} exploited` : ''}` : 'None known'}</em></div>
-          <div><span>Restart</span><strong style={{ fontSize: 18 }} class={s.reboot?.required ? 'replace_soon' : ''}>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.reason}>{s.reboot.reason}</em> : null}</div>
+          <div><span>Restart</span><strong>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.reason}>{s.reboot.reason}</em> : null}</div>
         </div>
       )}
       <HostPosture posture={d.posture} />

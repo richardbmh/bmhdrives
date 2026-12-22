@@ -4,14 +4,16 @@
 
 The first stable release: every screen cleaned up, with fewer words and fewer places to look.
 
-- **A new look.** A sidebar on the left with the places and your account, white cards on a pale ground, one blue for the main action and the selection, counts on cards of their own, and soft status labels. Dark mode has the same layout.
-- **Light, Dark or Auto** in one click at the bottom of the sidebar. Auto follows your device, and the choice follows your account.
+- **A new look, in eight themes.** Petrol (the default), Plum, Moss, Harbor, Ember and Graphite are dark; Daylight and Blossom are light. Pick one under Settings → Appearance, where each is shown as a small picture of the app, or Match This Device (Petrol or Daylight). The choice follows your account. Every colour comes from the theme, and all text is at least 4.5:1 against what's behind it, and never under 12px.
+- **Lists in groups**, worst first, with a count on each heading, on Drives and Updates.
+- **Two-factor sign-in**, optional for each person: a code from an authenticator app after the password, ten one-time recovery codes, and an administrator can turn it off for someone who lost their phone. Turning it on signs out the account's other sessions. People signed in through Home Assistant use Home Assistant's own. If the only administrator loses their phone and codes, `RESET_TWO_FACTOR` (`reset_two_factor` in the app) turns it off for them at the next start.
 - **Hosts and Agents are one page.** Hosts lists every host with its status, drives, connection and agent version, with Update Agents and Add Host. The Agents page and the Agents table on Drives are gone.
 - **One page per host, with tabs:** Drives (drives, pools, volumes, bays), Updates (score, updates, vulnerabilities, history, remote updates) and Settings (agent, reading, manage). The separate host updates page is now the Updates tab; old links still work.
 - **Remote updates without a visit where possible.** When a host hasn't allowed updates from BmhDrives, its Updates tab shows the one command to run on it, with a Copy button. It keeps the agent's settings. New installs ask on the machine whether BmhDrives may install its updates (no is the default), or Add Host puts Allow or Don't Allow in the command.
-- **Updates:** the counts are the filters, the security score is shorter, Remote Updates reads Automatic, Manual, Host Must Allow, Off or Report Only, and the install dialogs say what happens in one or two lines.
-- **Settings:** HTTPS moved here from Agents. One Save Settings bar appears when something changed. Shorter help everywhere, and backups have one Save.
+- **Updates:** one sentence on what's most urgent and where to start, a single score line, hosts in groups (Vulnerable, Updates Waiting, Needs A Hand, Not Checked, Up To Date), search, type and grade filters that combine and stay in the address, a panel beside the list for the selected host, and Install On N Hosts for every host one run can take. The install dialogs say what happens in one or two lines.
+- **Settings is one page with tabs:** Appearance, General, Connections (HTTPS, moved from Agents, Home Assistant and API keys) and Backups, then Notifications, Users and About. One Save Settings bar appears when something changed. Shorter help everywhere, and backups have one Save.
 - **Shorter wording on every page:** page subtitles that repeated the title are gone.
+- **Your password again** to download a backup or change the password for saved backups, since a backup holds every account's password hash and secrets. Viewers no longer see update and vulnerability notifications.
 - **Fixed:** Download Backup failed with an error before it started.
 - Agent 1.0.0.
 

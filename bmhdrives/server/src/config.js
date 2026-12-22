@@ -36,6 +36,9 @@ export const config = {
     username: env.ADMIN_USERNAME || 'admin',
     password: env.ADMIN_PASSWORD || opts.admin_password || '',
   },
+  // Usernames whose two-factor sign-in is turned off at start: the way back in for someone who lost their
+  // phone and recovery codes when no other administrator can do it. Remove it again once they're in.
+  resetTwoFactor: String(env.RESET_TWO_FACTOR || opts.reset_two_factor || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
   trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
   // The web app over HTTPS: browsers on plain HTTP move to the HTTPS port. WEB_HTTPS_ONLY=off turns it off
   // whatever Settings say (a way back in when HTTPS can't be reached). HTTPS_PUBLIC_PORT: the HTTPS port as

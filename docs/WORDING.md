@@ -37,8 +37,11 @@ One name for each thing, used the same way in the web app, notifications, Home A
 | Vulnerability | A known security flaw (a CVE) in software a host runs. Vulnerable: one attackers use, or a critical or high one with a fix out | CVE (in prose), exploit |
 | Update All · Automatic Updates | Updating chosen hosts in turn; a host's own update timetable | bulk update, auto-patching |
 | Remote Updates | Whether BmhDrives may install a host's updates: Automatic, Manual, Host Must Allow, Off or Report Only | remote patching |
+| Theme | One of the eight colour sets: Petrol, Plum, Moss, Harbor, Ember, Graphite, Daylight, Blossom | skin, dark mode (for a theme) |
+| Two-Factor Sign-In | A code from an authenticator app as well as the password | 2FA, MFA (in the app) |
+| Recovery Code | One of ten one-time codes that sign in in place of the app's code | backup code |
 
-## The four secrets
+## The secrets
 
 | Name | Looks like | What it's for |
 |---|---|---|
@@ -46,6 +49,7 @@ One name for each thing, used the same way in the web app, notifications, Home A
 | Enrollment Token | `bde_…` | Lets a new host's agent ask to join BmhDrives. It's in the commands on Add Host |
 | Agent Key | `bda_…` | Each agent's own key, given to it when it joins |
 | API Key | `bdk_…` | Lets the Home Assistant integration or a script use BmhDrives |
+| Recovery Code | `4F7K-2M9Q-HX3B` | Signs in once in place of the authenticator app's code. Shown once when two-factor sign-in is turned on |
 
 ## Roles
 

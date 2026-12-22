@@ -5,6 +5,7 @@ import { tlsState } from './tls.js';
 import { config } from './config.js';
 import { HttpError } from './http.js';
 import { logger } from './log.js';
+import { matchStep, hashRecovery } from './totp.js';
 
 const log = logger('auth');
 
@@ -52,7 +53,7 @@ async function passwordMatches(user, pw) {
 export const publicUser = (u) => u && ({
   id: u.id, username: u.username, name: u.name, email: u.email, role: u.role,
   disabled: Boolean(u.disabled), must_change: Boolean(u.must_change), theme: u.theme || null,
-  ha_linked: Boolean(u.ha_user_id), has_password: Boolean(u.pw_hash), photo: u.photo || null, created_at: u.created_at, last_login_at: u.last_login_at,
+  ha_linked: Boolean(u.ha_user_id), has_password: Boolean(u.pw_hash), two_factor: Boolean(u.totp_on_at && u.totp_secret), photo: u.photo || null, created_at: u.created_at, last_login_at: u.last_login_at,
 });
 
 export async function userCount() {
@@ -78,6 +79,20 @@ export async function createUser({ username, name, email, role = 'viewer', passw
 // creating the first account needs a one-time code printed in the server log (as in BmhTalk).
 // Opening the page on the server itself (localhost) needs no code.
 let setupCode = null;
+// RESET_TWO_FACTOR=username at start turns off that account's two-factor sign-in and ends its sessions. Only
+// someone who can change how the server starts can use it, and they have its data already.
+export async function resetTwoFactorAtStart() {
+  for (const username of config.resetTwoFactor) {
+    const u = await db.get('SELECT * FROM users WHERE username = ?', [username]);
+    if (!u) { log.warn(`RESET_TWO_FACTOR: there is no user named "${username}"`); continue; }
+    if (!hasTwoFactor(u) && !u.totp_pending) { log.warn(`RESET_TWO_FACTOR: "${username}" has no two-factor sign-in. Remove RESET_TWO_FACTOR from the settings.`); continue; }
+    await db.run('UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_on_at = NULL, totp_last_step = NULL, totp_recovery = NULL WHERE id = ?', [u.id]);
+    await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+    await audit({ req: null, user: null, username: 'system', action: 'user.two_factor_reset', entity_type: 'user', entity_id: u.id, summary: `Turned off two-factor sign-in for ${u.username} with RESET_TWO_FACTOR` });
+    log.warn(`RESET_TWO_FACTOR: turned off two-factor sign-in for "${username}". They sign in with their password now. Remove RESET_TWO_FACTOR from the settings, or it is turned off again at every start.`);
+  }
+}
+
 export async function bootstrapAdmin() {
   if (await userCount()) return;
   if (config.initialAdmin.password) {
@@ -175,11 +190,67 @@ export async function login(username, password, req) {
     throw new HttpError(401, 'The username or password is incorrect.');
   }
   failures.delete(keyUser);
-  signedInFrom.set(`${user.id}|${ip}`, now);
+  // With two-factor sign-in on, the right password only earns a ticket for the code step: five minutes,
+  // this address, five tries. No session exists until the code is right.
+  if (hasTwoFactor(user)) {
+    const ticket = 'bdt_' + crypto.randomBytes(24).toString('base64url');
+    tickets.set(sha256(ticket), { user_id: user.id, ip, until: now + TICKET_MS, tries: 0 });
+    if (tickets.size > 5000) for (const [k, t] of tickets) if (t.until < now) tickets.delete(k);
+    return { two_factor: true, ticket };
+  }
+  return finishLogin(user, req, 'Signed in');
+}
+
+async function finishLogin(user, req, summary) {
+  const now = Date.now();
+  signedInFrom.set(`${user.id}|${clientIp(req) || '?'}`, now);
   if (signedInFrom.size > 10000) for (const [k, t] of signedInFrom) if (now - t > KNOWN_MS) signedInFrom.delete(k);
   const token = await startSession(user, req);
-  await audit({ req, user, action: 'auth.login', summary: 'Signed in' });
+  await audit({ req, user, action: 'auth.login', summary });
   return { token, user };
+}
+
+// ---- two-factor sign-in --------------------------------------------------------------------------
+export const hasTwoFactor = (u) => Boolean(u?.totp_on_at && u.totp_secret);
+const TICKET_MS = 5 * 60000;
+const tickets = new Map(); // sha256(ticket) -> { user_id, ip, until, tries }
+
+// A six-digit code from the app, or one of the recovery codes (which is then used up). True when it fits.
+export async function useSecondFactor(user, code) {
+  const typed = String(code || '').trim();
+  if (/^\d[\d ]{5,6}$/.test(typed)) {
+    const step = matchStep(user.totp_secret, typed, { after: user.totp_last_step ?? -1 });
+    if (step == null) return false;
+    // Only one request can claim the step, so the same code can't be used twice at once.
+    const r = await db.run('UPDATE users SET totp_last_step = ? WHERE id = ? AND COALESCE(totp_last_step, -1) < ?', [step, user.id, step]);
+    return r.changes === 1;
+  }
+  const left = JSON.parse(user.totp_recovery || '[]');
+  const h = hashRecovery(typed);
+  if (!left.includes(h)) return false;
+  const r = await db.run('UPDATE users SET totp_recovery = ? WHERE id = ? AND totp_recovery = ?', [JSON.stringify(left.filter((x) => x !== h)), user.id, user.totp_recovery]);
+  return r.changes === 1 ? 'recovery' : false;
+}
+
+export async function loginSecondStep(ticket, code, req) {
+  const now = Date.now();
+  const key = sha256(String(ticket || ''));
+  const t = tickets.get(key);
+  if (!t || t.until < now || t.ip !== (clientIp(req) || '?')) { tickets.delete(key); throw new HttpError(401, 'The sign-in took too long. Enter your password again.'); }
+  const user = await db.get('SELECT * FROM users WHERE id = ?', [t.user_id]);
+  if (!user || user.disabled || !hasTwoFactor(user)) { tickets.delete(key); throw new HttpError(401, 'The sign-in took too long. Enter your password again.'); }
+  const keyCode = `2fa|${user.id}`;
+  if (throttled(keyCode, 10, now)) throw new HttpError(429, 'Too many wrong codes. Try again in a few minutes.');
+  const ok = await useSecondFactor(user, code);
+  if (!ok) {
+    t.tries += 1; fail(keyCode, 10, now);
+    if (t.tries >= 5) tickets.delete(key);
+    await audit({ req, user: null, username: user.username, action: 'auth.login_failed', summary: 'Wrong two-factor code' });
+    throw new HttpError(401, t.tries >= 5 ? 'Too many wrong codes. Enter your password again.' : 'That code isn’t right. Check the time on your phone, or use a recovery code.');
+  }
+  tickets.delete(key);
+  failures.delete(keyCode);
+  return finishLogin(user, req, ok === 'recovery' ? 'Signed in with a recovery code' : 'Signed in with two-factor');
 }
 
 // Home Assistant ingress: the Supervisor proxy (172.30.32.2) adds X-Remote-User-* headers.
@@ -346,7 +417,7 @@ export function clientIp(req) {
   return (req.socket?.remoteAddress || '').replace(/^::ffff:/, '') || null;
 }
 
-const SECRET_FIELDS = /pass|token|secret|key_hash|pw_|salt/i;
+const SECRET_FIELDS = /pass|token|secret|key_hash|pw_|salt|totp_/i;
 
 // Field-by-field differences, with secrets masked.
 export function diff(before = {}, after = {}) {

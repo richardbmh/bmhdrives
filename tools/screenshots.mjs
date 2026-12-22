@@ -1,6 +1,6 @@
 // Screenshots of a running BmhDrives (start one with tools/demo.mjs), with headless Chrome over the
 // DevTools protocol. Set CHROME to the browser's path when it isn't in the usual macOS place.
-// Each route may end in |Button Text (click it first) and @width; THEME=light, MAXH=pixels,
+// Each route may end in |Button Text (click it first; more steps with more |, and |=text to type) and @width; THEME=plum (any theme id; it is saved to the demo account), MAXH=pixels,
 // NOTICES=1 to show the self-test results of the last day (otherwise only ones that finish later),
 // HOST_MAP=name to open the app under a made-up host name that points at this computer.
 // node tools/screenshots.mjs <base> <session token> <outdir> <route>...
@@ -27,15 +27,24 @@ await send('Runtime.enable'); await send('Page.enable');
 await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: base + '/' }); await sleep(800);
-await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'dark'}'); ${process.env.NOTICES ? "localStorage.setItem('bmhdrives.test-notices', JSON.stringify({ from: 0, gone: [] }))" : "localStorage.removeItem('bmhdrives.test-notices')"}` });
+// The account's theme wins once signed in, so set it there too.
+await fetch(`${base.replace(/\/\/[^:/]+/, "//127.0.0.1")}/api/me`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: process.env.THEME || 'petrol' }) }).catch(() => {});
+await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'petrol'}'); ${process.env.NOTICES ? "localStorage.setItem('bmhdrives.test-notices', JSON.stringify({ from: 0, gone: [] }))" : "localStorage.removeItem('bmhdrives.test-notices')"}` });
 for (const r of routes) {
   const [spec, w] = r.split('@');
-  const [route, click] = spec.split('|');
+  const [route, ...clicks] = spec.split('|');
   const width = Number(w) || 1360;
   await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 600 });
   await send('Page.navigate', { url: `${base}/?r=${Math.random()}#${route}` }); await sleep(1800);
   // A button or link with exactly that text, or else a table row that holds it (an update run, say).
-  if (click) { await send('Runtime.evaluate', { expression: `([...document.querySelectorAll('button,a')].find((b) => b.textContent.trim() === ${JSON.stringify(click)}) || [...document.querySelectorAll('tr.link')].find((r) => r.textContent.includes(${JSON.stringify(click)})))?.click()` }); await sleep(1200); }
+  // Then each step in turn: a button or link with exactly that text (or a table row that holds it), or
+  // =text, typed into the first empty field of the open dialog.
+  for (const click of clicks) {
+    const js = click.startsWith('=')
+      ? `(() => { const i = [...document.querySelectorAll(document.querySelector('.modal-body') ? '.modal-body input' : 'input')].find((x) => !x.value && x.offsetParent); if (!i) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(click.slice(1))}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`
+      : `([...document.querySelectorAll('button,a')].find((b) => b.textContent.trim() === ${JSON.stringify(click)}) || [...document.querySelectorAll('tr.link')].find((r) => r.textContent.includes(${JSON.stringify(click)})))?.click()`;
+    await send('Runtime.evaluate', { expression: js }); await sleep(Number(process.env.CLICK_WAIT) || 2500);
+  }
   const { result } = await send('Page.getLayoutMetrics');
   const h = Number(process.env.MAXH) || Math.min(4000, Math.ceil(result.cssContentSize?.height || 1000));
   const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height: h, scale: 1 }, captureBeyondViewport: true });

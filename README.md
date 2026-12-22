@@ -167,8 +167,7 @@ To update, open the app in **Settings → Apps** and select **Update** when one 
 2. The **Set Up BmhDrives** page asks you to create the administrator account:
    - **Setup Code**: 8 digits printed in the server's log. With Docker, `docker compose logs bmhdrives | grep "setup code"` shows it. Anyone who could reach the page first would otherwise own the server, so the code is needed even on the server itself.
    - **Username**, **Your Name**, **Password** (at least 8 characters) and **Confirm Password**.
-   - **Theme**: dark, light, or the same as your system. You can change it later.
-3. You're signed in, on the **Drives** page. The server's own drives appear after its first reading.
+3. You're signed in, on the **Drives** page, in the Petrol theme. The server's own drives appear after its first reading. Pick another theme under **Settings → Appearance**, and turn on two-factor sign-in under **Account** (see [Two-factor sign-in](#two-factor-sign-in)).
 
 Or set `ADMIN_PASSWORD` before the first start. That creates the user `admin` (or `ADMIN_USERNAME`) with that password, and asks you to choose a new one at the first sign-in.
 
@@ -234,7 +233,7 @@ Both wait for a sleeping hard drive to spin up on its own instead of waking it. 
 
 ### 5. Get notified
 
-Open **Notifications** and select **Add Channel**:
+Open **Settings → Notifications** and select **Add Channel**:
 
 1. Under **Send To**, pick Home Assistant, Email, Discord, Telegram or Webhook, and fill in what it needs (see [Notification channels](#notification-channels)).
 2. Under **Send When**, tick what this channel should send. The important ones are ticked for you.
@@ -244,7 +243,7 @@ In Home Assistant, every notification is also an event you can automate on, even
 
 ### 6. Add users
 
-Administrators add people under **Users**, in the sidebar. Each person gets one of three roles:
+Administrators add people under **Settings → Users**. Each person gets one of three roles:
 
 | Role | Can |
 |---|---|
@@ -269,23 +268,24 @@ To change someone later, select them in the list:
 - change their name, email or role
 - set a **New Password** for them, if they forgot theirs
 - turn on **Block Sign-In** to stop them signing in without deleting them
+- turn off **Two-Factor Sign-In** for someone who lost their phone and their recovery codes (it asks for your password; they sign in with their password and can turn it on again)
 - **Delete User**: their activity history is kept
 
-In the Home Assistant app, people who open BmhDrives from the sidebar get an account by themselves, as viewers, and they appear in this list. Change their role here. Every user can change their own name, photo, theme and password under **Account**.
+In the Home Assistant app, people who open BmhDrives from the sidebar get an account by themselves, as viewers, and they appear in this list. Change their role here. Every user can change their own name, photo, password and two-factor sign-in under **Account**, and their theme under **Settings → Appearance**.
 
 ### 7. Back up
 
-Open **Settings → Backup And Restore** and select **Download Backup**. Give it a password, so the file is encrypted and holds everything, including the server's HTTPS key. Keep the file somewhere other than this server. BmhDrives also saves a backup each night on the server itself. See [Backup and restore](#backup-and-restore).
+Open **Settings → Backups** and select **Download Backup**. Give it a password, so the file is encrypted and holds everything, including the server's HTTPS key. Keep the file somewhere other than this server. BmhDrives also saves a backup each night on the server itself. See [Backup and restore](#backup-and-restore).
 
 ### Then, when you have a minute
 
 - **Draw your bays.** On each host's page, **Edit Bays** draws the machine as it looks, and notifications then say which tray to pull. See [Bays](#bays).
 - **Fill in warranties** on each drive's **Details & Warranty** tab, to get a reminder before one ends.
-- **Check your settings.** **About**, in the sidebar, compares your settings with the recommended ones.
+- **Check your settings.** **Settings → About** compares your settings with the recommended ones.
 
 ## Using BmhDrives
 
-The sidebar on the left has **Drives**, **Updates** (operators and administrators), **Hosts**, **Schedules** and **Notifications**. Under them are **Settings**, **Users** and **Activity** for administrators, and **About** for everyone. At the bottom, **Light**, **Dark** and **Auto** switch the theme, and your name opens **Account** and **Sign Out**. Every page updates by itself as reports come in, so there's nothing to refresh.
+The sidebar on the left has **Drives**, **Updates** (operators and administrators), **Hosts**, **Schedules** and **Activity** (administrators), each with a count when something needs you. Below them, **Settings** holds **Appearance**, **General**, **Connections** and **Backups**, then **Notifications**, **Users** and **About**, as tabs on one page. At the bottom, your name opens **Account** and **Sign Out**. Every page updates by itself as reports come in, so there's nothing to refresh.
 
 ### The Drives page
 
@@ -352,7 +352,11 @@ Pick what the host runs, then copy the one command shown and paste it on that ho
 
 <p align="center"><img src="docs/screenshot-updates.png" alt="The Updates page: eight hosts, four vulnerable, one up to date, with their updates and vulnerabilities" width="900"></p>
 
-**Updates** (operators and administrators) opens on the **Security Score** of all your hosts, its trend over 30 days, and the **Biggest Wins**: the hosts whose waiting updates would raise the score most, each with **Install**. The counts below (**Up To Date**, **Updates Waiting**, **Security Updates**, **Vulnerable**, **Restart Needed**, and **Not Checked** when any host isn't) are also the filters: press one to show those hosts. Every host shows its score and grade, its state, how many updates wait, its vulnerabilities by severity, its type, and its **Remote Updates**: **Automatic**, **Manual**, **Host Must Allow**, **Off** or **Report Only**. Search, filter by type, and sort by any column. **Check All** asks every agent to check again, and **Update All…** (administrators) updates the hosts you pick in turn. Select a host to open its Updates tab. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
+**Updates** (operators and administrators) opens with one sentence on what's most urgent and where to start, then the **Security Score** of all your hosts: its grade, how it moved in 30 days, and what it would be once everything is installed. Hosts come in groups, worst first: **Vulnerable** (exploited, then critical, then the lowest score), **Updates Waiting**, **Needs A Hand** (a restart, an old agent, or a first check), **Not Checked**, and **Up To Date**, folded away. Each row has the host's grade and what it would become, what's waiting, and **Install**, or why there's none (**Allow On Host**, **Install In TrueNAS**, **Update Agent**).
+
+Search by name or system, pick a type and press any grades: they combine, and they stay in the address, so a filtered list can be bookmarked (`#/updates?type=vm&grade=D,F`). **Check Again** asks every agent to check, and **Install On N Hosts…** (administrators) updates every host one run can take, security updates first. Select a host for a panel with its score, vulnerabilities, updates, restart, package manager and remote updates, with **Install Updates…** and **Packages, Checks And History**. **Escape** closes it and puts you back on the row.
+
+<p align="center"><img src="docs/screenshot-updates-drawer.png" alt="pve-01 selected on the Updates page: a panel with its score 45 rising to 87, one exploited and two high vulnerabilities, three security updates of eight, a restart needed, and Install Updates" width="900"></p> See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
 
 <p align="center"><img src="docs/screenshot-updates-host.png" alt="A Proxmox host's security score of 45 with its failed checks, its eight waiting updates, an exploited vulnerability, a restart needed, and weekly security updates" width="900"></p>
 
@@ -372,7 +376,7 @@ Each schedule shows its kind, how often it runs, its drives, its next and last r
 
 ### Users
 
-Administrators manage people here. See [Add users](#6-add-users).
+Administrators manage people under **Settings → Users**. See [Add users](#6-add-users).
 
 ### Activity
 
@@ -385,46 +389,61 @@ Administrators manage people here. See [Add users](#6-add-users).
 **Account**, under your name at the bottom of the sidebar, is where anyone changes their own:
 
 - **Profile**: name, email and photo
-- **Appearance**: dark, light, or the same as the system
 - **Password**: current password, then the new one twice
+- **Two-Factor Sign-In**: a code from an authenticator app as well as the password (see [Two-factor sign-in](#two-factor-sign-in))
 
-The **Light**, **Dark** and **Auto** switch at the bottom of the sidebar changes it in one click. **Auto** follows your device. The choice follows your account to every browser.
+<p align="center"><img src="docs/screenshot-account.png" alt="Your account: profile, theme, password, and two-factor sign-in with Turn On" width="900"></p>
+
+**Settings → Appearance** has eight themes, six dark and two light, each shown as a small picture of the app. **Petrol** is the default. **Match This Device** uses Petrol when your device is dark and Daylight when it's light. The choice follows your account to every browser.
+
+<p align="center"><img src="docs/screenshot-themes.png" alt="Settings, Appearance: eight theme cards, Petrol picked, and Match This Device" width="900"></p>
+
+#### Two-factor sign-in
+
+Anyone with a BmhDrives password can add a second step: a six-digit code from an authenticator app such as 1Password, Google Authenticator or Microsoft Authenticator.
+
+1. Under **Account → Two-Factor Sign-In**, select **Turn On…** and enter your password.
+2. Scan the QR code with the app, or type the key under it. The QR code is drawn in your browser, so the key goes nowhere else.
+3. Enter the code the app shows, and select **Turn On**. Your other devices are signed out.
+<p align="center"><img src="docs/screenshot-two-factor.png" alt="Turn On Two-Factor Sign-In: a QR code, the key to type by hand with Copy, and Code From The App" width="700"></p>
+
+4. Save the ten **recovery codes**: copy them or **Download As A File**. Each one signs in once in place of a code, if you lose your phone. They show only this once; **New Recovery Codes…** makes a fresh set and the old ones stop working.
+
+From then on, signing in asks for the password and then the code. Five wrong codes end that try, so the password is needed again. **Turn Off…** asks for your password and a code. If someone loses both their phone and their recovery codes, an administrator turns it off for them under **Settings → Users**, with the administrator's own password. When nobody else can, because they're the only administrator, set `RESET_TWO_FACTOR` to their username (in the Home Assistant app, `reset_two_factor` in the **Configuration** tab) and restart BmhDrives: their two-factor sign-in is turned off and they sign in with their password. Remove the setting again afterwards, or it's turned off at every start. People who open BmhDrives from Home Assistant sign in through Home Assistant, and its own two-factor sign-in covers them. API keys don't sign in, so they aren't affected.
 
 ### About and drive care
 
 <p align="center"><img src="docs/screenshot-about.png" alt="About: what BmhDrives does to your drives, and your settings against the recommended ones" width="900"></p>
 
-**About** lists everything BmhDrives does to your drives, what each costs, and what BmhDrives never does. It also checks your settings against the recommendations, with **Recommended** or **Review** beside each (see [Drive care](#drive-care-and-recommended-settings)).
+**Settings → About** lists everything BmhDrives does to your drives, what each costs, and what BmhDrives never does. It also checks your settings against the recommendations, with **Recommended** or **Review** beside each (see [Drive care](#drive-care-and-recommended-settings)).
 
 ### Settings
 
-<p align="center"><img src="docs/screenshot-settings.png" alt="Settings: health rules, readings, updates, history, HTTPS, Home Assistant, API keys and backups" width="900"></p>
+<p align="center"><img src="docs/screenshot-settings.png" alt="Settings, General: health rules, readings, updates and history" width="900"></p>
 
-**Settings** (administrators) has these sections:
+**Settings** is one page with tabs. Everyone has **Appearance**, **Notifications** and **About**; administrators also have:
 
-- **Health Rules**: temperature unit, heat limits, SSD life used limit, age limit and warranty reminder
-- **Readings**: how often hosts are read, when a host counts as not reporting, and sleeping drives
-- **Updates**: osv.dev lookups, exploited-vulnerability marks, how often hosts check, and the security updates reminder
-- **Keep History**: how long attribute history, temperatures and the activity log are kept
-- **HTTPS**: the certificate and key pin, how many agents still use plain HTTP, **Only Accept Agents Over HTTPS** and **Use HTTPS For The Web App**
-- **Home Assistant**: the connection used for Home Assistant notifications
-- **API Keys**: keys for the Home Assistant integration and your own scripts
-- **Backups**: see [Backup and restore](#backup-and-restore)
+- **General**: **Health Rules** (temperature unit, heat limits, SSD life used limit, age limit and warranty reminder), **Readings** (how often hosts are read, when a host counts as not reporting, and sleeping drives), **Updates** (osv.dev lookups, exploited-vulnerability marks, how often hosts check, and the security updates reminder) and **Keep History** (how long attribute history, temperatures and the activity log are kept). A change shows a **Save Settings** bar at the bottom, with **Undo**.
+- **Connections**: **HTTPS** (the certificate and key pin, how many agents still use plain HTTP, **Only Accept Agents Over HTTPS** and **Use HTTPS For The Web App**), **Home Assistant** (the connection used for Home Assistant notifications) and **API Keys** (for the Home Assistant integration and your own scripts).
+- **Backups**: see [Backup and restore](#backup-and-restore).
+- **Users**: see [Add users](#6-add-users).
 
-A change to the first four sections shows a **Save Settings** bar at the bottom, with **Undo**.
+<p align="center"><img src="docs/screenshot-connections.png" alt="Settings, Connections: HTTPS with the key pin and agents on plain HTTP, Home Assistant, and API keys" width="900"></p>
 
 Every setting is listed under [In the app (Settings)](#in-the-app-settings).
 
-### Light and dark, and on a phone
+### Themes, and on a phone
 
 <table>
 <tr>
-<td width="70%"><img src="docs/screenshot-dark.png" alt="The Drives page in the dark theme"><br><img src="docs/screenshot-dark-updates.png" alt="The Updates page in the dark theme"></td>
-<td width="30%"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone"></td>
+<td width="70%"><img src="docs/screenshot-updates-plum.png" alt="The Updates page in the Plum theme"><br><img src="docs/screenshot-updates-daylight.png" alt="The Updates page in the Daylight theme"></td>
+<td width="30%"><img src="docs/screenshot-updates-phone.png" alt="The Updates page on a phone"></td>
 </tr>
 </table>
 
-Every page comes in light and dark, with the same layout. On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
+Every page comes in all eight themes (Petrol, Plum, Moss, Harbor, Ember, Graphite, Daylight and Blossom), with the same layout. Each theme is checked so all text, and every grade letter on its tint, is at least 4.5:1 against what's behind it. On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
+
+<p align="center"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone" width="320"></p>
 
 ## Grades
 
@@ -673,7 +692,7 @@ The agent must connect over HTTPS set up by the install command, like agent upda
 Each dialog says in one line what will happen before anything starts: how many updates on which hosts, in what order, and whether any host will restart.
 
 - **Install Updates** on a host: you type the host's name, and your password, to confirm.
-- **Update All**: pick the hosts (all, or only machines, VMs or containers), one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts, and your password, to confirm.
+- **Update All** (**Install On N Hosts…** on the Updates page): pick the hosts (all, or only machines, VMs or containers), one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts, and your password, to confirm.
 - **Automatic Updates** under a host's Remote Updates: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
 - **Restart If Needed** restarts the host a minute after its updates, only when they need it. The host shows as restarting rather than not reporting. Proxmox hosts with running VMs or containers aren't restarted.
 
@@ -794,7 +813,9 @@ actions:
 
 Administrators find these under **Settings → Backups**:
 
-- **Download Backup** saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
+<p align="center"><img src="docs/screenshot-backups.png" alt="Settings, Backups: Download Backup, daily backups on the server, and Restore" width="900"></p>
+
+- **Download Backup** (it asks for your password again) saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
   - A password (at least 8 characters) encrypts the file with AES-256-GCM.
   - Without a password, anyone with the file can read the saved passwords and tokens in it.
   - A lost password can't be recovered.
@@ -892,10 +913,11 @@ The server makes no other connections: it doesn't check for its own updates or s
 - Creating the first account needs the setup code from the server log, also on the server itself, unless `ADMIN_PASSWORD` is set. The Home Assistant app creates it only from Home Assistant's panel, never from its open port.
 - Passwords and sessions travel only over HTTPS from other machines (see [Encryption](#encryption)).
 - Passwords are hashed with scrypt.
+- Two-factor sign-in (optional, per person) adds a code from an authenticator app (TOTP, RFC 6238). A right password then gives only a five-minute ticket, tied to the address, for the code step: five wrong codes end it, and wrong codes are also throttled per account. Each code works once. Recovery codes are kept as hashes and each works once. Turning it on signs out the account's other sessions; turning it off needs the password and a code, or an administrator with their own password.
 - Failed sign-ins are throttled per address and per account. The right password from an address the account signed in from before still gets in during the account pause.
-- Steps a stolen session shouldn't take alone ask for the administrator's password again: installing updates, Update All, allowing updates or a wider schedule, adding an administrator or giving someone more access, resetting a password, making an API key and restoring a backup. Five wrong tries pause it, and each is in the Activity log. API keys can do none of these. People signed in through Home Assistant have no BmhDrives password, so for them the typed confirmation stands alone.
+- Steps a stolen session shouldn't take alone ask for the administrator's password again: installing updates, Update All, allowing updates or a wider schedule, adding an administrator or giving someone more access, resetting a password, making an API key, downloading a backup, changing the password for saved backups, turning off someone's two-factor sign-in and restoring a backup. Five wrong tries pause it, and each is in the Activity log. API keys can do none of these. People signed in through Home Assistant have no BmhDrives password, so for them the typed confirmation stands alone.
 - A saved secret goes only where it was saved for: changing Home Assistant's address needs its token again, and changing an email channel's server or account needs its password again. Webhooks don't follow redirects, don't show what the far end answered, and can't point at a cloud metadata address.
-- Viewers see drives and hosts but not the Updates pages, since those list which hosts are vulnerable.
+- Viewers see drives and hosts but not the Updates pages, or update and vulnerability notifications, since those say which hosts are vulnerable.
 
 **Codes, tokens and keys**
 
@@ -925,7 +947,7 @@ All of them are stored as hashes and can be revoked.
 
 **Backups**
 - Saved backups are readable only by the server's user (mode 600).
-- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password, and so does the administrator restoring it; enter the channel secrets again under Notifications. Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
+- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, two-factor secrets and recovery codes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password and two-factor sign-in, and so does the administrator restoring it; enter the channel secrets again under Notifications. Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
 
 ## Settings reference
 
@@ -944,6 +966,7 @@ All of them are stored as hashes and can be revoked.
 | `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`, such as `/dev/sda:megaraid,0; /dev/sda:megaraid,1`. |
 | `ADMIN_PASSWORD` | | Creates the first administrator at the first start (it must change its password when it first signs in). |
 | `ADMIN_USERNAME` | `admin` | The username of the administrator `ADMIN_PASSWORD` creates. |
+| `RESET_TWO_FACTOR` | | A username (or several, with commas) whose two-factor sign-in is turned off at start, for someone who lost their phone and recovery codes. Their sessions end, and it's in the Activity log. Remove it once they're signed in. |
 | `HA_URL`, `HA_TOKEN` | | Home Assistant's address and a long-lived token, for Home Assistant notifications outside the app. Also settable under Settings. |
 | `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
 | `OSV_URL`, `KEV_URL` | osv.dev, CISA | Where vulnerability data comes from, for a mirror. |

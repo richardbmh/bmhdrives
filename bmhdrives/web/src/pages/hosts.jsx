@@ -2,13 +2,13 @@
 // connection and version. One host's page has three tabs: Drives, Updates and Settings.
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { Icon } from '../icons.jsx';
+import { Icon, deviceIcon } from '../icons.jsx';
 import { HostLogo } from '../brands.jsx';
 import { JoinRequests } from '../joins.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, osLine, cpuName, Copy, age, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useIndicator } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, osLine, cpuName, Copy, age, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useIndicator, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
-import { RemoveSteps, uninstallFor, AgentPanel, agentState, Encryption, UpdateCell, sendUpdate } from './agents.jsx';
+import { RemoveSteps, uninstallFor, AgentPanel, agentState, UpdateCell, sendUpdate } from './agents.jsx';
 import { HostUpdates } from './updates.jsx';
 
 export function HostStatus({ h }) {
@@ -27,7 +27,6 @@ const HOST_COLS = {
   type: { label: 'Type', key: (h) => (h.kind ? { machine: 0, vm: 1, container: 2 }[h.kind] : null), dir: 1 },
   status: { label: 'Status', key: STATUS_RANK, dir: 1 },
   drives: { label: 'Drives', key: (h) => h.drive_count * 10 + (3 - HEALTH_RANK(h)), dir: -1 },
-  conn: { label: 'Connection', key: (h) => (h.local ? null : h.secure ? 1 : 0), dir: 1 },
   agent: { label: 'Agent', key: (h) => (h.local ? null : h.agent_version || null), dir: -1 },
 };
 
@@ -36,7 +35,7 @@ function DrivesCell({ h }) {
   return (
     <span class="drives-cell">
       <span class="num">{h.drive_count}</span>
-      {h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : <Pill tone="positive" icon="check">Healthy</Pill>}
+      {h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : <span class="muted">Healthy</span>}
     </span>
   );
 }
@@ -62,39 +61,46 @@ export function Hosts() {
   };
   const go = (h) => { location.hash = `#/h/${h.id}`; };
   const admin = can('admin');
+  const quiet = all.filter((h) => !h.disabled && h.last_seen && h.offline).length;
+  const needsHand = (h) => { const s = agentState(h, latest); return !h.disabled && (h.offline || !h.last_seen || Boolean(h.error) || (!h.local && (s.outdated || s.secure === false))); };
+  const hands = all.filter(needsHand).length;
+  const lede = !all.length ? '' : quiet ? `${countOf(quiet, 'host')} ${quiet === 1 ? 'isn’t' : 'aren’t'} reporting.` : `${all.length === 1 ? 'The host is' : `All ${all.length} hosts are`} reporting.${hands ? ` ${countOf(hands, 'host')} need${hands === 1 ? 's' : ''} a hand.` : ''}`;
+  const groups = [['hand', 'Needs A Hand', needsHand], ['connected', 'Connected', (h) => !h.disabled], ['off', 'Turned Off', () => true]];
   return (
     <>
       <JoinRequests declined />
       <div class="title-row">
-        <h1>Hosts</h1>
+        <div><h1>Hosts</h1><p class="lede">{lede}</p></div>
         {admin && <div class="actions">
           {updatable.length > 0 && <BusyButton class="btn" onClick={updateAll}><Icon name="download" size={16} />Update Agents ({updatable.length})</BusyButton>}
           <a class="btn primary" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a>
         </div>}
       </div>
       <div class="panel">
-        {new Set(all.map((h) => h.kind).filter(Boolean)).size > 1 && <div class="panel-head"><KindSeg value={kind} onChange={pickKind} hosts={all} /></div>}
+        {new Set(all.map((h) => h.kind).filter(Boolean)).size > 1 && <div class="filters"><KindSeg value={kind} onChange={pickKind} hosts={all} /></div>}
         {d && !all.length ? <Empty icon="server" title="No Hosts Yet" action={admin && <a class="btn primary" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a>}>Install the agent on a server, PC, VM or container.</Empty>
           : d && !hosts.length ? <Empty icon="search" title="No Hosts Of This Type" /> : (
             <div class="table-wrap">
-              <table class="rows hosts-table">
-                <thead><tr><Head by="host" /><Head by="status" /><Head by="drives" /><Head by="type" class="hide-md" /><Head by="conn" class="hide-sm" /><Head by="agent" class="hide-sm" />{admin && <th class="right hide-sm"><span class="sr">Agent Update</span></th>}</tr></thead>
-                <tbody>
-                  {hosts.map((h) => {
-                    const s = agentState(h, latest);
-                    return (
-                      <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
-                        <td><span class="drive-cell"><HostLogo h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
-                        <td><HostStatus h={h} />{(h.offline || !h.last_seen) && !h.disabled && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
-                        <td><DrivesCell h={h} /></td>
-                        <td class="hide-md muted">{kindLabel(h.kind, virtType(h)) || <span class="faint">—</span>}</td>
-                        <td class="hide-sm">{h.local ? <span class="faint">—</span> : <Encryption s={s} />}</td>
-                        <td class="hide-sm"><span class={`num ${s.outdated ? 'warn-text' : 'muted'}`}>{h.local ? 'Built In' : s.version ? `v${s.version}` : '—'}</span></td>
-                        {admin && <td class="right hide-sm">{!h.local && <UpdateCell h={h} s={s} latest={latest} last={d.updates?.[h.id]} onChange={q.reload} admin quiet />}</td>}
-                      </tr>
-                    );
-                  })}
-                </tbody>
+              <table class="rows grouped hosts-table">
+                <thead><tr><Head by="host" /><Head by="status" /><Head by="drives" /><Head by="type" class="hide-md" /><Head by="agent" class="hide-sm" />{admin && <th class="right hide-sm"><span class="sr">Agent Update</span></th>}</tr></thead>
+                {intoGroups(hosts, groups).map((g) => (
+                  <tbody key={g.id}>
+                    <GroupHead g={g} cols={6} />
+                    {g.rows.map((h) => {
+                      const s = agentState(h, latest);
+                      return (
+                        <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
+                          <td><span class="drive-cell"><span class="device"><Icon name={deviceIcon(h)} size={22} /></span><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                          <td><HostStatus h={h} />{(h.offline || !h.last_seen) && !h.disabled && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
+                          <td><DrivesCell h={h} /></td>
+                          <td class="hide-md muted">{kindLabel(h.kind, virtType(h)) || <span class="faint">—</span>}</td>
+                          <td class="hide-sm"><span class={`num ${s.outdated ? 'warn-text' : 'muted'}`}>{h.local ? 'Built In' : s.version ? `v${s.version}` : '—'}</span>{!h.local && s.secure != null && <span class={`sub ${s.secure ? '' : 'warn-ink'}`}>{s.secure ? 'Encrypted' : 'Not Encrypted'}</span>}</td>
+                          {admin && <td class="right hide-sm">{!h.local && <UpdateCell h={h} s={s} latest={latest} last={d.updates?.[h.id]} onChange={q.reload} admin quiet />}</td>}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                ))}
               </table>
             </div>
           )}
@@ -144,7 +150,7 @@ export function Host({ id, tab }) {
       )}
       {t === 'drives' && (
         <>
-          <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see its drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : updatesOnly ? 'Drives are off on this host: it reports updates only.' : 'Nothing reported yet.'}</Empty>}</div>
+          <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} quiet={h.offline ? new Set([h.id]) : null} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see its drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : updatesOnly ? 'Drives are off on this host: it reports updates only.' : 'Nothing reported yet.'}</Empty>}</div>
           <Storage st={h.storage || {}} />
           {!updatesOnly && <HostBays host={h} drives={drives} onChange={q.reload} />}
         </>

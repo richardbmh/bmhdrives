@@ -214,6 +214,13 @@ await call('/api/schedules', { method: 'POST', body: { name: 'Quarterly Long Sel
 await call('/api/schedules', { method: 'POST', body: { name: 'NAS Short Self-Test', kind: 'short', frequency: 'daily', time: '04:30', targets: { hosts: [nas.id] }, enabled: false } });
 await call('/api/users', { method: 'POST', body: { username: 'jordan', name: 'Jordan Lee', password: 'demo-password-2', role: 'operator', must_change: false } });
 await call('/api/users', { method: 'POST', body: { username: 'sam', name: 'Sam Patel', password: 'demo-password-3', role: 'viewer', must_change: false } });
+// Jordan has two-factor sign-in on.
+{
+  const { codeAt, STEP_MS } = await import('../bmhdrives/server/src/totp.js');
+  const jordan = (await call('/api/auth/login', { method: 'POST', body: { username: 'jordan', password: 'demo-password-2' } })).token;
+  const { secret } = await call('/api/me/two-factor/start', { method: 'POST', key: jordan, body: { password: 'demo-password-2' } });
+  await call('/api/me/two-factor/confirm', { method: 'POST', key: jordan, body: { code: codeAt(secret, Math.floor(Date.now() / STEP_MS)) } });
+}
 
 // ---- history, straight into the database (the server only knows today) ----------------------------
 const db = new DatabaseSync(path.join(data, 'bmhdrives.db'));
@@ -248,9 +255,9 @@ const insT = db.prepare('INSERT INTO tests(id, drive_id, kind, source, requested
 let tn = 0;
 for (const d of allDrives) {
   for (let w = 1; w <= 6; w++) {
-    const at = now - w * 7 * DAY - 3 * HOUR;
+    const at = now - (w - 1) * 7 * DAY - 3 * HOUR;
     const failed = d.id === sick.id && w <= 2;
-    insT.run(`t_demo${++tn}`, d.id, 'short', 'schedule', 'schedule', at, at, at + 2 * 60000, failed ? 'failed' : 'passed', failed ? 'Completed: read failure' : 'Completed without error', (d.power_on_hours || 0) - w * 168);
+    insT.run(`t_demo${++tn}`, d.id, 'short', 'schedule', 'schedule', at, at, at + 2 * 60000, failed ? 'failed' : 'passed', failed ? 'Completed: read failure' : 'Completed without error', (d.power_on_hours || 0) - (w - 1) * 168 - 3);
   }
   const at = now - 45 * DAY;
   insT.run(`t_demo${++tn}`, d.id, 'long', 'schedule', 'schedule', at, at, at + 9 * HOUR, 'passed', 'Completed without error', (d.power_on_hours || 0) - 1080);
