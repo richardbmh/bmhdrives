@@ -122,7 +122,7 @@ export function Host({ id, tab }) {
   const live = drives.filter((d) => !d.archived);
   const bad = live.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon').length;
   const updatesOnly = h.agent?.drives === false && !drives.length;
-  const updates = !h.local && can('operator');
+  const updates = can('operator');
   const tabs = [...(updatesOnly && updates ? [] : [['drives', 'Drives']]), ...(updates ? [['updates', 'Updates']] : []), ...(can('admin') ? [['settings', 'Settings']] : [])];
   const t = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
   const latest = list.data?.agent_latest;

@@ -401,6 +401,9 @@ export async function collectLocal({ fresh = false } = {}) {
       report = { drives: [], system: collector.system(), error: e.message };
     }
     report.agent_version = config.version;
+    // In the Home Assistant app the container's own system (Alpine) says little: name the OS Home Assistant runs.
+    const haOs = config.localUpdates ? parseJson(h.updates, null)?.os?.name : null;
+    if (haOs && report.system) report.system = { ...report.system, os: haOs };
     const out = await receiveReport(h, report, null);
     next = out.next_report_s;
   } catch (e) {
@@ -438,6 +441,12 @@ async function runLocalBatch() {
     if (!claimed.changes) continue;
     const a = parseJson(c.args, {});
     if (c.action === 'report' && a.fresh !== false) fresh = true;
+    // Home Assistant's own updates (the app): checked and installed here, the install in the background.
+    if (c.action === 'os_update' || c.action === 'updates_check') {
+      const U = await import('./updates.js');
+      U.runLocalCommand(h, c, (r) => commandResult(h, c.id, r)).catch((e) => { log.warn(`local ${c.action}: ${e.message}`); commandResult(h, c.id, { ok: false, message: e.message }).catch(() => {}); });
+      continue;
+    }
     try {
       if (c.action === 'test') await collector.startTest(a.device, a.kind);
       else if (c.action === 'abort') await collector.abortTest(a.device);

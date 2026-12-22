@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The machine BmhDrives runs on is on Updates,** marked This Server. With the Home Assistant app, BmhDrives shows Home Assistant's own updates (Core, OS, Supervisor and apps) and installs them in a safe order, each with a backup where Home Assistant offers one, once **Allow Updates** is on in the app's Configuration tab and **Install From BmhDrives** is on. With Docker or Node.js, the row explains that the updates-only agent is needed on that machine, with **Set Up Updates**, and steps aside once that agent reports.
+
 ## 1.0.2 (2026-12-22)
 
 - **Fixed: about 1 in 300 new HTTPS certificates was refused** by strict checkers (OpenSSL 3, Windows) when its random serial number began with a zero byte. A certificate that already works is unaffected.

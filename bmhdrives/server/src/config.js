@@ -27,6 +27,12 @@ export const config = {
     : { url: (env.HA_URL || '').replace(/\/$/, ''), token: env.HA_TOKEN || '' },
   // Sign Home Assistant users in automatically when the app is opened through ingress.
   ingressSso: isAddon ? opts.ingress_sso !== false : false,
+  // Updates of the machine BmhDrives runs on. In the Home Assistant app they come from Home Assistant itself
+  // (Core, OS, Supervisor and apps); installing them also needs Allow Updates in the app's Configuration.
+  // Elsewhere the server can't update its own machine: an updates-only agent there does. The two
+  // LOCAL_UPDATES_* values are for the tests, with a stand-in for Home Assistant at HA_URL.
+  localUpdates: isAddon || env.LOCAL_UPDATES_HA === 'test' ? 'homeassistant' : null,
+  localUpdatesAllowed: isAddon ? opts.allow_updates === true : env.LOCAL_UPDATES_ALLOW === 'test',
   // This machine's own drives are read directly (no agent). Turn off where the server can't see
   // the drives, or shouldn't (LOCAL_DRIVES=off).
   localDrives: (env.LOCAL_DRIVES ?? (opts.local_drives === false ? 'off' : 'on')) !== 'off',

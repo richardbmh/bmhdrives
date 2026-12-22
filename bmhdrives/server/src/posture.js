@@ -66,7 +66,7 @@ export function hostPosture({ s, v, u, policy, info, p }) {
   add('critical', v.critical_fix ? 'fail' : 'pass', v.critical_fix ? `${v.critical_fix} with a fix` : null);
   add('high', v.high_fix ? 'warn' : 'pass', v.high_fix ? `${v.high_fix} with a fix` : null);
   add('restart', u.reboot?.required ? 'warn' : 'pass', u.reboot?.required ? u.reboot.reason : null);
-  add('agent', String(info.url || '').startsWith('https:') && info.trusted !== false ? 'pass' : 'warn');
+  if (!s.local) add('agent', String(info.url || '').startsWith('https:') && info.trusted !== false ? 'pass' : 'warn'); // the server itself has no agent
   add('fresh', s.stale ? 'warn' : 'pass');
   for (const c of cleanChecks(u.checks)) {
     // BmhDrives' own Automatic Updates count as updates that install on their own.

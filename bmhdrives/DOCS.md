@@ -18,6 +18,7 @@ In BmhDrives, open **Add Host**, pick what the host runs (Linux and Proxmox, mac
 |---|---|
 | `ingress_sso` | Sign Home Assistant users in to BmhDrives automatically when opened from the sidebar. |
 | `local_drives` | Read this host's own drives. Turn off if only agents should report. |
+| `allow_updates` | Let BmhDrives install Home Assistant's own updates (Core, OS, Supervisor and apps) from its Updates page. Off by default; Install From BmhDrives on this host's Updates tab must be on too. BmhDrives shows the updates either way. |
 | `extra_devices` | Drives the scan can't find, such as drives behind a RAID card. One per entry, as `device:type`: `/dev/sda:megaraid,0`, `/dev/sg1:cciss,0`. |
 | `reset_two_factor` | Optional: a username whose two-factor sign-in is turned off when the app starts, for someone who lost their phone and recovery codes. Remove it again once they're signed in, or it's turned off at every start. |
 | `admin_password` | Optional: the password of a first `admin` user, made at start. Without it, the first administrator is created when a Home Assistant administrator first opens BmhDrives from Home Assistant's sidebar; the open port can't be used for that. |
