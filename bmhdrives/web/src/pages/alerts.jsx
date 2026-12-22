@@ -25,12 +25,11 @@ export function Alerts({ preset }) {
   return (
     <>
       <div class="title-row">
-        <h1>Notifications</h1>
-        {can('admin') && <div class="actions"><button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Channel</button></div>}
+        {can('admin') ? <h2>Channels</h2> : null}
+        {can('admin') && <div class="actions">{ch.data && !channels.some((c) => c.kind === 'telegram') && <button class="btn quiet" onClick={() => setEdit({ preset: 'telegram' })}><Icon name="bell" size={16} />Telegram Alerts For Updates</button>}<button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Channel</button></div>}
       </div>
       {can('admin') && (
         <>
-          <div class="section-row" style={{ marginTop: 0 }}><h2>Channels</h2></div>
           <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
             {!channels.length ? <Empty icon="bell" title="No Channels Yet" action={<button class="btn primary small" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Channel</button>}>Send notifications to Home Assistant, email, Discord, Telegram or a webhook.</Empty> : (
               <div class="table-wrap">

@@ -1,23 +1,17 @@
 // The signed-in user's own profile, theme and password.
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { useApp, Section, Field, Text, Seg, toast, Pill, Avatar, pickPhoto, BusyButton } from '../ui.jsx';
+import { useApp, Section, Field, Text, toast, Pill, Avatar, pickPhoto, BusyButton } from '../ui.jsx';
 import { Icon } from '../icons.jsx';
-import { chooseTheme } from '../theme.js';
+import { storedTheme, themeFor } from '../theme.js';
 
 export function Account() {
   const { user, setUser } = useApp();
   const [f, setF] = useState({ name: user.name, email: user.email || '' });
   const [pw, setPw] = useState({ current: '', next: '', again: '' });
-  const theme = user.theme || 'system';
+  const theme = themeFor(user.theme || storedTheme());
   const saveProfile = async () => {
     try { const out = await api('api/me', { method: 'PUT', body: f }); setUser(out.user); toast('Profile saved', 'positive'); } catch (e) { toast(e.message, 'negative'); }
-  };
-  const saveTheme = async (t) => {
-    chooseTheme(t, { animate: true });
-    setUser({ ...user, theme: t });
-    const out = await api('api/me', { method: 'PUT', body: { theme: t } }).catch(() => null);
-    if (out) setUser(out.user);
   };
   const photo = async (remove) => {
     try {
@@ -52,7 +46,7 @@ export function Account() {
         <BusyButton class="btn primary" style={{ justifySelf: 'start' }} onClick={saveProfile}>Save Profile</BusyButton>
       </Section>
       <Section title="Appearance">
-        <Seg value={theme} onChange={saveTheme} label="Theme" options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'Match System' }]} />
+        <div class="toolbar"><span>{theme.name}</span><span class="grow" /><a class="btn small" href="#/settings">Change Theme</a></div>
       </Section>
       <Section title="Password" desc="Changing it signs out your other devices">
         {user.ha_linked && <Pill icon="ha">Home Assistant Sign-In</Pill>}

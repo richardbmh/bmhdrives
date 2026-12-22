@@ -19,7 +19,7 @@ export function Users() {
   return (
     <>
       <div class="title-row">
-        <h1>Users</h1>
+        <h2>Users</h2>
         <div class="actions"><button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" />Add User</button></div>
       </div>
       <div class="panel">
@@ -39,9 +39,8 @@ export function Users() {
           </table>
         </div>
       </div>
-      <div class="grid three" style={{ marginTop: 'var(--gap)' }}>
-        {Object.entries(ROLE_INFO).map(([r, d]) => <div class="panel" key={r} style={{ padding: 16 }}><Pill tone={ROLE_TONE[r]}>{title(r)}</Pill><p class="muted" style={{ margin: '8px 0 0' }}>{d}</p></div>)}
-      </div>
+      <div class="section-row"><h2>Roles</h2></div>
+      <dl class="kv roles">{Object.entries(ROLE_INFO).map(([r, d]) => <><dt>{title(r)}</dt><dd>{d}</dd></>)}</dl>
       {edit && <UserModal user={edit === 'new' ? null : edit} me={me} onClose={() => setEdit(null)} onSaved={q.reload} />}
     </>
   );

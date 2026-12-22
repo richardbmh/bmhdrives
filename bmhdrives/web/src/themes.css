@@ -1,0 +1,71 @@
+/* The themes. Each one sets only these tokens; every other colour in the app is worked out from them below,
+   so a new theme is one block here and one entry in themes.js. Checked: all text, and each grade letter on
+   its tint, is at least 4.5:1 on the page, on panels and on a selected row. */
+:root, :root[data-theme='petrol'], .theme-petrol {
+  color-scheme: dark;
+  --ground: #0d1b1e; --surface: #13262a; --raised: #1a3136; --border: #1d3439; --control: #35525a;
+  --text: #ecf4f2; --muted: #a9bfbe; --faint: #8ba5a5; --accent: #5cc8d7; --accent-ink: #04222a;
+  --grade-a: #6fd6a8; --grade-b: #b7d97a; --grade-c: #f0cb62; --grade-d: #f3a066; --grade-f: #ff98a6;
+}
+:root[data-theme='plum'], .theme-plum {
+  color-scheme: dark;
+  --ground: #1b141c; --surface: #271d29; --raised: #332736; --border: #35283a; --control: #5a4763;
+  --text: #f5eef3; --muted: #c4b2c1; --faint: #a893a5; --accent: #f5bfd8; --accent-ink: #3a1026;
+  --grade-a: #6fd6a8; --grade-b: #b7d97a; --grade-c: #f0cb62; --grade-d: #f3a066; --grade-f: #ff98a6;
+}
+:root[data-theme='moss'], .theme-moss {
+  color-scheme: dark;
+  --ground: #171a12; --surface: #21261a; --raised: #2b3122; --border: #2e3425; --control: #4d563e;
+  --text: #f2f3e8; --muted: #bbbfa8; --faint: #9da189; --accent: #a9c7f5; --accent-ink: #0d1e38;
+  --grade-a: #6fd6a8; --grade-b: #b7d97a; --grade-c: #f0cb62; --grade-d: #f3a066; --grade-f: #ff98a6;
+}
+:root[data-theme='harbor'], .theme-harbor {
+  color-scheme: dark;
+  --ground: #0f1828; --surface: #162134; --raised: #1e2c44; --border: #213049; --control: #42567a;
+  --text: #edf2fa; --muted: #aebcd2; --faint: #91a1ba; --accent: #8fb4ff; --accent-ink: #0a1c3f;
+  --grade-a: #6fd6a8; --grade-b: #b7d97a; --grade-c: #f0cb62; --grade-d: #f3a066; --grade-f: #ff98a6;
+}
+:root[data-theme='ember'], .theme-ember {
+  color-scheme: dark;
+  --ground: #1c1512; --surface: #281f1a; --raised: #35291f; --border: #382b24; --control: #604b3f;
+  --text: #f7efe8; --muted: #cbb8ab; --faint: #ae998b; --accent: #f0d9b8; --accent-ink: #33210d;
+  --grade-a: #6fd6a8; --grade-b: #b7d97a; --grade-c: #f0cb62; --grade-d: #f3a066; --grade-f: #ff98a6;
+}
+:root[data-theme='graphite'], .theme-graphite {
+  color-scheme: dark;
+  --ground: #131415; --surface: #1c1e1f; --raised: #282a2c; --border: #2a2d2f; --control: #4c5054;
+  --text: #f1f2f3; --muted: #b9bdc1; --faint: #9a9fa4; --accent: #e3e7ea; --accent-ink: #16181a;
+  --grade-a: #6fd6a8; --grade-b: #b7d97a; --grade-c: #f0cb62; --grade-d: #f3a066; --grade-f: #ff98a6;
+}
+:root[data-theme='daylight'], .theme-daylight {
+  color-scheme: light;
+  --ground: #f6f9f9; --surface: #ffffff; --raised: #e3eeee; --border: #dbe5e5; --control: #8fa5a6;
+  --text: #10282b; --muted: #41595b; --faint: #566c6e; --accent: #0b6b78; --accent-ink: #ffffff;
+  --grade-a: #0b5a3b; --grade-b: #415709; --grade-c: #684700; --grade-d: #863806; --grade-f: #9e1a32;
+}
+:root[data-theme='blossom'], .theme-blossom {
+  color-scheme: light;
+  --ground: #fbf6f9; --surface: #ffffff; --raised: #f3e4ec; --border: #ecdde5; --control: #b096a5;
+  --text: #2c1524; --muted: #614a58; --faint: #6f5665; --accent: #99305f; --accent-ink: #ffffff;
+  --grade-a: #0b5a3b; --grade-b: #415709; --grade-c: #684700; --grade-d: #863806; --grade-f: #9e1a32;
+}
+
+:root {
+  --raised-2: color-mix(in srgb, var(--raised) 88%, var(--text));
+  --rule: var(--border);
+  --primary-bg: var(--accent); --primary-ink: var(--accent-ink);
+  --accent-soft: var(--raised);
+  --positive: var(--grade-a); --warning: var(--grade-c); --negative: var(--grade-f); --info: var(--accent);
+  --pill-positive-bg: color-mix(in srgb, var(--positive) 16%, transparent); --pill-positive-ink: var(--positive);
+  --pill-negative-bg: color-mix(in srgb, var(--negative) 14%, transparent); --pill-negative-ink: var(--negative);
+  --pill-warning-bg: color-mix(in srgb, var(--warning) 14%, transparent);   --pill-warning-ink: var(--warning);
+  --pill-info-bg: var(--raised); --pill-info-ink: var(--text);
+  --pill-violet-bg: var(--raised); --pill-violet-ink: var(--text);
+  --pill-neutral-bg: var(--raised); --pill-neutral-ink: var(--muted);
+  --s1: var(--accent); --s2: var(--grade-c); --s3: var(--grade-f); --s4: var(--grade-a);
+  --s5: var(--grade-d); --s6: var(--grade-b); --s7: var(--muted); --s8: var(--text);
+  --grid: var(--border); --axis: var(--faint); --head-band: transparent; --card-shadow: none;
+  --overlay: rgba(0, 0, 0, .5); --shadow: 0 16px 40px rgba(0, 0, 0, .35);
+  --sk: var(--raised); --sk-sheen: color-mix(in srgb, var(--text) 6%, transparent);
+}
+:root[data-mode='light'] { --overlay: rgba(16, 40, 43, .3); --shadow: 0 16px 40px rgba(16, 40, 43, .16); }

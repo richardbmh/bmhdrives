@@ -248,9 +248,9 @@ const insT = db.prepare('INSERT INTO tests(id, drive_id, kind, source, requested
 let tn = 0;
 for (const d of allDrives) {
   for (let w = 1; w <= 6; w++) {
-    const at = now - w * 7 * DAY - 3 * HOUR;
+    const at = now - (w - 1) * 7 * DAY - 3 * HOUR;
     const failed = d.id === sick.id && w <= 2;
-    insT.run(`t_demo${++tn}`, d.id, 'short', 'schedule', 'schedule', at, at, at + 2 * 60000, failed ? 'failed' : 'passed', failed ? 'Completed: read failure' : 'Completed without error', (d.power_on_hours || 0) - w * 168);
+    insT.run(`t_demo${++tn}`, d.id, 'short', 'schedule', 'schedule', at, at, at + 2 * 60000, failed ? 'failed' : 'passed', failed ? 'Completed: read failure' : 'Completed without error', (d.power_on_hours || 0) - (w - 1) * 168 - 3);
   }
   const at = now - 45 * DAY;
   insT.run(`t_demo${++tn}`, d.id, 'long', 'schedule', 'schedule', at, at, at + 9 * HOUR, 'passed', 'Completed without error', (d.power_on_hours || 0) - 1080);

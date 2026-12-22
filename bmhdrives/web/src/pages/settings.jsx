@@ -1,22 +1,64 @@
-// Settings (admin): health rules, readings, updates, retention, agent connections, Home Assistant, API keys, backups.
+// Settings, in tabs: Appearance (everyone), then General, Connections and Backups (admin). Notifications, Users
+// and About are pages of their own, shown as tabs here too.
 import { useState } from 'preact/hooks';
 import { api, download } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { HttpsSection } from './agents.jsx';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword } from '../ui.jsx';
+import { THEMES, DEFAULT_THEME } from '../themes.js';
+import { chooseTheme, storedTheme, themeFor } from '../theme.js';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator } from '../ui.jsx';
 
-export function Settings() {
-  const { reloadMeta } = useApp();
-  const q = useLoad(() => api('api/settings'), []);
-  if (!q.data) return <Skeleton tiles={0} rows={5} />;
+export function SettingsFrame({ at, children }) {
+  const { can } = useApp();
+  const ref = useIndicator(at);
+  const tabs = [['appearance', 'Appearance', '#/settings'],
+    ...(can('admin') ? [['general', 'General', '#/settings/general'], ['connections', 'Connections', '#/settings/connections'], ['backups', 'Backups', '#/settings/backups']] : []),
+    ['alerts', 'Notifications', '#/alerts'], ...(can('admin') ? [['users', 'Users', '#/users']] : []), ['about', 'About', '#/about']];
   return (
     <>
       <div class="title-row"><h1>Settings</h1></div>
-      <Prefs s={q.data} onSaved={() => { q.reload(); reloadMeta(); }} />
-      <HttpsSection />
-      <HomeAssistant s={q.data} onSaved={q.reload} />
-      <ApiKeys />
-      <Backups />
+      <nav class="tabs" aria-label="Settings" ref={ref}>{tabs.map(([k, label, href]) => <a key={k} href={href} aria-current={at === k ? 'page' : undefined}>{label}</a>)}</nav>
+      <div class="settings-body">{children}</div>
+    </>
+  );
+}
+
+export function Settings({ tab }) {
+  const { reloadMeta } = useApp();
+  const q = useLoad(() => api('api/settings'), []);
+  if (!q.data) return <Skeleton tiles={0} rows={5} title={false} />;
+  if (tab === 'backups') return <Backups />;
+  if (tab === 'connections') return <><HttpsSection /><HomeAssistant s={q.data} onSaved={q.reload} /><ApiKeys /></>;
+  return <Prefs s={q.data} onSaved={() => { q.reload(); reloadMeta(); }} />;
+}
+
+// A theme as a small picture of the app, drawn with that theme's own colours.
+const ThemeCard = ({ t, on, onPick }) => (
+  <label class={`theme-card ${on ? 'on' : ''}`}>
+    <input class="sr-only" type="radio" name="theme" value={t.id} checked={on} onChange={() => onPick(t.id)} />
+    <span class={`theme-pic theme-${t.id}`} aria-hidden="true">
+      <span class="tp-side"><i /><b /><s /><s /></span>
+      <span class="tp-main"><span class="tp-top"><b /><i /></span>{['f', 'c', 'a'].map((g) => <span class="tp-row" key={g}><i style={{ background: `var(--grade-${g})` }} /><b /></span>)}</span>
+    </span>
+    <span class="theme-name">{t.name}{on && <Icon name="check" size={18} />}</span>
+    <span class="theme-note">{t.note}</span>
+  </label>
+);
+
+export function Appearance() {
+  const { user, setUser } = useApp();
+  const pref = user.theme || storedTheme() || DEFAULT_THEME;
+  const save = async (theme) => {
+    chooseTheme(theme, { animate: true });
+    setUser({ ...user, theme });
+    try { await api('api/me', { method: 'PUT', body: { theme } }); } catch { toast('Couldn’t save your theme. Try again.', 'negative'); }
+  };
+  const shown = themeFor(pref).id;
+  return (
+    <>
+      <div class="section-row"><div><h2 id="theme-title">Theme</h2><p class="muted">Changes right away, and only for your account.</p></div></div>
+      <div class="theme-grid" role="radiogroup" aria-labelledby="theme-title">{THEMES.map((t) => <ThemeCard key={t.id} t={t} on={shown === t.id} onPick={save} />)}</div>
+      <div class="theme-auto"><SwitchRow title="Match This Device" desc="Petrol when your device is dark, Daylight when it’s light" checked={pref === 'system'} onChange={(on) => save(on ? 'system' : shown)} /></div>
     </>
   );
 }

@@ -45,6 +45,10 @@ const P = {
   ssd: <><rect x="4" y="3.5" width="16" height="17" rx="2.5" /><rect x="7.5" y="7" width="9" height="6" rx="1.2" /><path d="M8 17h2M12 17h4" /></>,
   hdd: <><rect x="4" y="3.5" width="16" height="17" rx="2.5" /><circle cx="12" cy="10.5" r="4" /><circle cx="12" cy="10.5" r=".8" /><path d="m15.5 17.5-3-6" /></>,
   server: <><rect x="3.5" y="4" width="17" height="7" rx="2" /><rect x="3.5" y="13" width="17" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6" /></>,
+  laptop: <><rect x="5" y="5" width="14" height="10.5" rx="1.8" /><path d="M2.5 19h19" /></>,
+  cloud: <path d="M7 18.5a4.2 4.2 0 0 1-.5-8.4 5.5 5.5 0 0 1 10.6-.7 4.6 4.6 0 0 1-.4 9.1Z" />,
+  nas: <><rect x="4.5" y="3" width="15" height="18" rx="2" /><path d="M8.5 6.5v7M12 6.5v7M15.5 6.5v7M8.5 17.5h7" /></>,
+  box: <><path d="m12 3 7.8 4.5v9L12 21l-7.8-4.5v-9Z" /><path d="M4.2 7.5 12 12l7.8-4.5M12 12v9" /></>,
   play: <path d="M7.5 5.5v13l11-6.5z" />,
   stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" />,
   bell: <><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></>,
@@ -89,3 +93,7 @@ export function Mark({ size = 26 }) {
 
 export const driveIcon = (type) => (type === 'nvme' ? 'nvme' : type === 'ssd' ? 'ssd' : 'hdd');
 export const hostIcon = (p) => (p === 'windows' ? 'windows' : p === 'macos' ? 'apple' : p === 'homeassistant' ? 'ha' : p === 'linux' || p === 'proxmox' ? 'linux' : 'server');
+
+// What kind of machine a host is, for the lists: its system's own logo is on its page.
+export const deviceIcon = (h) => (h.kind === 'container' ? 'box' : h.kind === 'vm' ? (/vps|cloud|amazon|google/i.test(`${h.name} ${h.virt?.type || h.virt || ''}`) ? 'cloud' : 'layers')
+  : ['truenas', 'unraid'].includes(h.platform) ? 'nas' : h.platform === 'windows' ? 'monitor' : h.platform === 'macos' ? 'laptop' : h.platform === 'homeassistant' ? 'ha' : 'server');

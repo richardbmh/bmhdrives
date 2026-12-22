@@ -183,10 +183,6 @@ ol.steps li > p { margin: 0 0 8px; }
 .remove-steps p { margin: 0; }
 
 /* ---- Dashboard: the answer first --------------------------------------------------------------- */
-.verdict { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 17px; font-weight: 500; color: var(--text); letter-spacing: -.005em; }
-.verdict i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--led-healthy, var(--positive)); box-shadow: 0 0 8px color-mix(in srgb, var(--led-healthy, var(--positive)) 60%, transparent); }
-.verdict.replace_soon i { background: var(--warning); box-shadow: 0 0 8px color-mix(in srgb, var(--warning) 60%, transparent); }
-.verdict.unhealthy i { background: var(--negative); box-shadow: 0 0 8px color-mix(in srgb, var(--negative) 60%, transparent); }
 
 /* Bay cards on the dashboard: the machines as they look, large enough to read */
 .enclosures { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
@@ -373,15 +369,15 @@ table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 va
 .oslogo-svg path { fill: var(--brand); }
 .oslogo-apple .oslogo-svg path { fill: var(--text); }
 /* Deep brand colours are lifted on the dark ground so they stay readable. */
-:root:not([data-theme='light']) .oslogo-debian .oslogo-svg path,
-:root:not([data-theme='light']) .oslogo-alpinelinux .oslogo-svg path,
-:root:not([data-theme='light']) .oslogo-raspberrypi .oslogo-svg path { fill: color-mix(in oklab, var(--brand) 62%, white); }
+:root:not([data-mode='light']) .oslogo-debian .oslogo-svg path,
+:root:not([data-mode='light']) .oslogo-alpinelinux .oslogo-svg path,
+:root:not([data-mode='light']) .oslogo-raspberrypi .oslogo-svg path { fill: color-mix(in oklab, var(--brand) 62%, white); }
 .drive-ico.brand-ico { background: var(--raised); }
 .hero-ico.brand-hero { background: var(--surface); }
 .os-pick button .os-logo { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--raised); transition: transform .2s var(--spring); }
 .os-pick button:active .os-logo { transform: scale(.94); }
 .os-pick button[aria-pressed='true'] .os-logo { background: #fff; }
-:root[data-theme='light'] .os-pick button[aria-pressed='true'] .os-logo { background: #fff; }
+:root[data-mode='light'] .os-pick button[aria-pressed='true'] .os-logo { background: #fff; }
 .os-pick button[aria-pressed='true'] .oslogo-apple .oslogo-svg path { fill: #000; }
 
 /* ---- Agents ---------------------------------------------------------------------------------------- */

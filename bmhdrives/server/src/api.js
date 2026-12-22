@@ -24,6 +24,8 @@ import { readBody } from './http.js';
 import * as updates from './updates.js';
 import fs from 'node:fs';
 
+// The web app's themes (web/src/themes.js). 'light' and 'dark' are from before there were themes.
+const USER_THEMES = ['petrol', 'plum', 'moss', 'harbor', 'ember', 'graphite', 'daylight', 'blossom', 'system', 'light', 'dark'];
 export const router = new Router();
 const auth = async (req) => { await authenticate(req); };
 const role = requireRole;
@@ -93,7 +95,7 @@ router.put('/api/me', auth, async (req) => {
     if (b.email && !isEmail(String(b.email))) throw new HttpError(400, 'Enter a valid email address.');
     next.email = b.email ? String(b.email).slice(0, 120) : null;
   }
-  if ('theme' in b) next.theme = ['light', 'dark', 'system'].includes(b.theme) ? b.theme : null;
+  if ('theme' in b) next.theme = USER_THEMES.includes(b.theme) ? b.theme : null;
   if ('photo' in b) {
     if (b.photo && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.photo)) throw new HttpError(400, 'This file isn’t a picture. Choose a JPEG or PNG.');
     if (b.photo && b.photo.length > 200000) throw new HttpError(413, 'This photo is too large. Choose a smaller one.');

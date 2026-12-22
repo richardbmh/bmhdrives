@@ -187,6 +187,7 @@ export function useIndicator(dep) {
     const place = () => {
       const on = el.querySelector('[aria-current="page"], [aria-pressed="true"]');
       if (!on) { el.classList.remove('sliding'); return; }
+      if (el.scrollWidth > el.clientWidth) el.scrollLeft = on.offsetLeft - 16; // a phone's tabs scroll: keep the current one in view
       el.style.setProperty('--ix', `${on.offsetLeft}px`);
       el.style.setProperty('--iw', `${on.offsetWidth}px`);
       if (!el.classList.contains('sliding')) requestAnimationFrame(() => el.classList.add('sliding'));
@@ -293,6 +294,31 @@ export function Modal({ title: t, onClose, children, foot, wide }) {
 
 export function confirmAsk(message) {
   return window.confirm(message);
+}
+
+// One row's details beside the list. Escape, Close or a press outside closes it, and focus goes back to the row.
+export function Drawer({ title: t, icon, sub, onClose, children }) {
+  const ref = useRef();
+  useLayer(onClose);
+  useEffect(() => {
+    const prev = document.activeElement;
+    ref.current?.focus({ preventScroll: true });
+    return () => prev?.focus?.({ preventScroll: true });
+  }, []);
+  const trap = (e) => {
+    if (e.key !== 'Tab') return;
+    const all = [...ref.current.querySelectorAll('a[href], button:not(:disabled)')];
+    const at = document.activeElement;
+    if (e.shiftKey && (at === all[0] || at === ref.current)) { e.preventDefault(); all[all.length - 1].focus(); } else if (!e.shiftKey && at === all[all.length - 1]) { e.preventDefault(); all[0].focus(); }
+  };
+  return (
+    <div class="drawer-over" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label={t} ref={ref} tabIndex={-1} onKeyDown={trap}>
+        <header>{icon}<div><h2>{t}</h2>{sub && <p>{sub}</p>}</div><button class="btn quiet icon-only" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>
+        {children}
+      </aside>
+    </div>
+  );
 }
 
 // ---- a question on screen: Continue (true) or Stop (false) -----------------------------------------
@@ -570,3 +596,16 @@ export function useConfirmPassword(help, on = true) {
   const field = need ? <Field label="Your Password" help={help}>{(id) => <Text id={id} type="password" value={password} onInput={setPassword} autoComplete="current-password" />}</Field> : null;
   return { password: need ? password : '', ok: !need || password.length > 0, field, clear: () => setPassword('') };
 }
+
+// "Four hosts", "1 host", "12 hosts": the start of a page's first sentence.
+const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+export const countOf = (n, one) => `${WORDS[n] || n} ${one}${n === 1 ? '' : 's'}`;
+
+// Table rows under a heading each, every row in the first group that takes it. Empty groups don't show.
+export function intoGroups(rows, groups) {
+  const left = new Set(rows);
+  return groups.map(([id, label, test]) => { const mine = rows.filter((r) => left.has(r) && test(r)); mine.forEach((r) => left.delete(r)); return { id, label, rows: mine }; }).filter((g) => g.rows.length);
+}
+export const GroupHead = ({ g, cols, open, onToggle }) => (
+  <tr class="group"><th colSpan={cols} scope="colgroup">{onToggle ? <button type="button" aria-expanded={open} onClick={onToggle}>{g.label} <span>{g.rows.length}</span><Icon name="down" size={14} /></button> : <>{g.label} <span>{g.rows.length}</span></>}</th></tr>
+);

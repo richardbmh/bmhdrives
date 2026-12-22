@@ -36,8 +36,7 @@ export function Activity() {
               <time dateTime={new Date(r.ts).toISOString()}>{new Date(r.ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}</time>
               <div><div class="who">{r.username}</div>{r.ip && <div class="ip">{r.ip}</div>}</div>
               <div class="what">
-                <div class="sum">{r.summary}</div>
-                <div class="act">{r.action}</div>
+                <div class="sum" title={r.action}>{r.summary}</div>
                 {open === r.id && changes && (
                   <div class="changes">{changes.map(([k, [a, b]]) => <div key={k}><span class="k">{title(k)}</span><span><del>{show(a)}</del> → <ins>{show(b)}</ins></span></div>)}</div>
                 )}

@@ -4,85 +4,29 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Pill } from '../ui.jsx';
+import { useLoad, Pill } from '../ui.jsx';
 
-const GRADE_TONE = { A: 'good', B: 'good', C: 'fair', D: 'poor', F: 'bad' };
-export const gradeTone = (g) => GRADE_TONE[g] || 'none';
+export const Grade = ({ g }) => <span class={`grade g-${g ? g.toLowerCase() : 'none'}`}>{g || '–'}</span>;
+export const GradeBadge = ({ p, after }) => (p?.scored
+  ? <span class="score-cell"><Grade g={p.grade} /><span class="num">{p.score}{after && p.gain > 0 ? <span class="faint"> → {p.after}</span> : null}</span></span>
+  : <span class="score-cell"><Grade /><span class="faint">Not Scored</span></span>);
+// The same cut-offs as server/src/posture.js.
+const gradeFor = (n) => (n >= 90 ? 'A' : n >= 80 ? 'B' : n >= 65 ? 'C' : n >= 50 ? 'D' : 'F');
 
-export function ScoreRing({ score, grade, size = 112, label = 'Security Score' }) {
-  const r = size / 2 - 8;
-  const c = 2 * Math.PI * r;
-  const shown = score == null ? 0 : Math.max(0, Math.min(100, score));
-  return (
-    <div class={`score-ring tone-${gradeTone(grade)}`} style={{ width: `${size}px`, height: `${size}px` }} role="img" aria-label={score == null ? `${label}: not scored yet` : `${label}: ${score} out of 100, grade ${grade}`}>
-      <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} aria-hidden="true">
-        <circle class="track" cx={size / 2} cy={size / 2} r={r} />
-        <circle class="bar" cx={size / 2} cy={size / 2} r={r} stroke-dasharray={`${(c * shown) / 100} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
-      </svg>
-      <div class="ring-text"><strong>{score ?? '—'}</strong>{grade && <span>Grade {grade}</span>}</div>
-    </div>
-  );
-}
-
-export const GradeBadge = ({ p }) => (p?.scored ? <span class="score-cell"><span class={`grade tone-${gradeTone(p.grade)}`}>{p.grade}</span><span class="num">{p.score}</span></span> : <span class="faint">—</span>);
-
-function Trend({ days, now }) {
-  if (!days || days.length < 2) return <div class="trend empty-trend">The trend shows after a second day.</div>;
-  const w = 400; const h = 64;
-  const xs = days.map((_, i) => (i / (days.length - 1)) * w);
-  const ys = days.map((d) => h - 4 - ((d.score / 100) * (h - 8)));
-  return (
-    <figure class="trend-wrap">
-      <svg class="trend" viewBox={`0 0 ${w} ${h}`} width="100%" height={h} preserveAspectRatio="none" role="img" aria-label={`Score over the last ${days.length} days, from ${days[0].score} to ${days[days.length - 1].score}`}>
-        <polyline points={xs.map((x, i) => `${x},${ys[i]}`).join(' ')} />
-      </svg>
-      <figcaption><span>{days.length - 1} days ago · {days[0].score}</span><span>Now · {now ?? days[days.length - 1].score}</span></figcaption>
-    </figure>
-  );
-}
-
-// All hosts: the score, the trend, the streak, and the patches that would raise it most.
-export function PostureHero({ posture: p, onInstall, alerts }) {
-  const { can } = useApp();
-  if (!p || p.score == null) {
-    return (
-      <div class="panel posture">
-        <ScoreRing score={null} />
-        <div class="posture-text"><h2>Security Score</h2><p class="muted">Shows once the agents have checked their hosts.</p></div>
-      </div>
-    );
-  }
+// All hosts: the score, how far the waiting updates would take it, and how it has moved.
+export function ScoreLine({ posture: p }) {
+  if (!p || p.score == null) return <p class="muted score-line">The security score shows once the agents have checked their hosts.</p>;
   const first = p.days?.[0]?.score; const change = first != null ? p.score - first : 0;
+  const up = p.after > p.score;
   return (
-    <div class="panel posture">
-      <div class="posture-text">
-        <h2 title="From updates, vulnerabilities and each host’s security checks. The lowest host counts twice.">Security Score</h2>
-        <div class="score-figure"><strong class={`grade-ink tone-${gradeTone(p.grade)}`}>{p.score}</strong><span>Grade {p.grade}</span></div>
-        <p class="posture-line muted">
-          {p.days?.length > 1 && <>{change > 0 ? `Up ${change}` : change < 0 ? `Down ${-change}` : 'No change'} in {p.days.length - 1} days · </>}
-          {p.streak > 0 ? <span class="good-ink">every host fully patched {p.streak} day{p.streak === 1 ? '' : 's'} running</span> : `${p.fully_patched} of ${p.hosts} hosts fully patched`}
-        </p>
-        <Trend days={p.days} now={p.score} />
+    <section class="score-line" aria-label="Security score" title="From updates, vulnerabilities and each host’s security checks. The lowest host counts twice.">
+      <div class="score-now"><strong class="num">{p.score}</strong><Grade g={p.grade} />
+        <span>Security Score<br />{p.days?.length > 1 ? `${change > 0 ? `Up ${change}` : change < 0 ? `Down ${-change}` : 'No change'} in ${p.days.length - 1} days` : `${p.hosts} host${p.hosts === 1 ? '' : 's'}`}</span></div>
+      <div class="score-bar" role="img" aria-label={`${p.score} out of 100${up ? `, ${p.after} once everything is installed` : ''}`}>
+        {up && <i class={`g-${gradeFor(p.after).toLowerCase()} later`} style={{ width: `${p.after}%` }} />}<i class={`g-${p.grade.toLowerCase()}`} style={{ width: `${p.score}%` }} />
       </div>
-      <div class="wins">
-        <h3>Biggest Wins</h3>
-        {!p.wins.length ? <p class="muted" style={{ margin: 0 }}><Icon name="check" size={15} /> No waiting update would raise it.</p> : (
-          <>
-            <ul>
-              {p.wins.slice(0, 3).map((w) => (
-                <li key={w.id}>
-                  <a href={`#/h/${w.id}/updates`}><strong>{w.name}</strong><span class="muted">{w.security ? `${w.security} security` : `${w.pending} update${w.pending === 1 ? '' : 's'}`} · {w.score} → {w.after}</span></a>
-                  <span class="gain">+{w.gain}</span>
-                  {can('admin') && w.can_update && onInstall ? <button class="btn small" onClick={() => onInstall(w.id)}>Install</button> : null}
-                </li>
-              ))}
-            </ul>
-            {p.after > p.score && <p class="muted small-note">All waiting updates: <strong>{p.score}</strong> → <strong>{p.after}</strong>{p.wins.length > 3 ? `, from ${p.wins.length} hosts` : ''}.</p>}
-          </>
-        )}
-        {can('admin') && alerts != null && !alerts && <a class="btn small quiet alerts-link" href="#/alerts/telegram-updates"><Icon name="bell" size={15} />Telegram Alerts For Updates</a>}
-      </div>
-    </div>
+      {up && <span class="score-after"><Grade g={gradeFor(p.after)} /><span><strong class="num">{p.after}</strong> once everything is installed</span></span>}
+    </section>
   );
 }
 

@@ -86,6 +86,25 @@ test('HTTPS: a browser on plain HTTP from another machine moves to HTTPS; script
   await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { webHttpsOnly: true } });
 });
 
+test('themes: every one in the web app can be saved, an unknown one falls back, and first paint knows them all', async () => {
+  const { THEMES, DEFAULT_THEME } = await import('../bmhdrives/web/src/themes.js');
+  const save = async (theme) => (await call('/api/me', { method: 'PUT', token: admin, body: { theme } })).data.user.theme;
+  for (const t of THEMES) assert.equal(await save(t.id), t.id);
+  assert.equal(await save('system'), 'system');
+  assert.equal(await save('no-such-theme'), null);
+  const init = fs.readFileSync(new URL('../bmhdrives/web/public/theme-init.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../bmhdrives/web/src/themes.css', import.meta.url), 'utf8');
+  for (const t of THEMES) {
+    const root = { dataset: {} };
+    new Function('document', 'localStorage', 'matchMedia', init)({ documentElement: root }, { getItem: () => t.id }, () => ({ matches: true }));
+    assert.deepEqual(root.dataset, { theme: t.id, mode: t.mode });
+    assert.ok(css.includes(`[data-theme='${t.id}']`) && css.includes(`--ground: ${t.ground};`));
+  }
+  const root = { dataset: {} };
+  new Function('document', 'localStorage', 'matchMedia', init)({ documentElement: root }, { getItem: () => 'gone' }, () => ({ matches: false }));
+  assert.equal(root.dataset.theme, DEFAULT_THEME);
+});
+
 test('backups without a password leave out the HTTPS key and saved tokens', async () => {
   const enroll = (await call('/api/enroll', { token: admin })).data.token;
   await call('/api/settings/ha', { method: 'PUT', token: admin, body: { url: 'http://ha.local:8123', token: 'ha-secret-token-for-test' } });

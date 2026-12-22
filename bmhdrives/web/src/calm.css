@@ -1,69 +1,5 @@
-/* 1.0 look, after the web app work Richard pointed to: white cards with soft corners on a pale ground, a
-   labelled sidebar whose current page is a tinted fill, one blue accent on the primary action and the
-   selection, figures as their own cards, soft status chips, and a quiet header band on tables. Dark is the
-   same layout in deep blue-greys. Loaded last: it sets the tokens and restyles the shared components;
-   page files keep their layout. */
+/* The frame and the shared components. look.css, loaded after it, flattens them into the 1.1 look. */
 
-:root, :root[data-theme='dark'] {
-  --ground: #0e1116;
-  --surface: #151a21;
-  --raised: #1c222b;
-  --raised-2: #252c37;
-  --border: #232a34;
-  --rule: #1f252e;
-  --control: #333b47;
-  --text: #eef1f5;
-  --muted: #a3acb9;
-  --faint: #7d8794;
-  --primary-bg: #4f7dff;
-  --primary-ink: #ffffff;
-  --accent: #4f7dff;
-  --accent-soft: #1b2741;
-  --accent-ink: #ffffff;
-  --positive: #34c38f;
-  --negative: #f26672;
-  --warning: #f0b245;
-  --info: #5b9bf0;
-  --pill-positive-bg: #15302a; --pill-positive-ink: #4fd3a0;
-  --pill-negative-bg: #3a1c22; --pill-negative-ink: #ff8590;
-  --pill-warning-bg: #352a14;  --pill-warning-ink: #f3c063;
-  --pill-info-bg: #18284a;     --pill-info-ink: #8fb4ff;
-  --pill-neutral-bg: #222934;  --pill-neutral-ink: #b6bec9;
-  --head-band: #19202a;
-  --card-shadow: none;
-  --grid: #232a34;
-  --axis: #7d8794;
-}
-:root[data-theme='light'] {
-  --ground: #f4f6f9;
-  --surface: #ffffff;
-  --raised: #f3f5f8;
-  --raised-2: #e9edf2;
-  --border: #e6e9ef;
-  --rule: #eef0f4;
-  --control: #d6dbe3;
-  --text: #111827;
-  --muted: #5b6474;
-  --faint: #8a93a2;
-  --primary-bg: #2f62ea;
-  --primary-ink: #ffffff;
-  --accent: #2f62ea;
-  --accent-soft: #edf2fe;
-  --accent-ink: #ffffff;
-  --positive: #12a26b;
-  --negative: #dc3545;
-  --warning: #c27c0e;
-  --info: #2f62ea;
-  --pill-positive-bg: #e6f7ef; --pill-positive-ink: #0c7d51;
-  --pill-negative-bg: #fdecee; --pill-negative-ink: #c0283a;
-  --pill-warning-bg: #fdf3e1;  --pill-warning-ink: #9a5f06;
-  --pill-info-bg: #edf2fe;     --pill-info-ink: #2450c4;
-  --pill-neutral-bg: #f0f2f5;  --pill-neutral-ink: #4b5463;
-  --head-band: #f8f9fb;
-  --card-shadow: 0 1px 2px rgba(16, 24, 40, .04);
-  --grid: #eef0f4;
-  --axis: #8a93a2;
-}
 :root {
   --radius-card: 12px;
   --radius-inner: 8px;
@@ -95,8 +31,6 @@
 .side-nav a .n { margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; display: inline-grid; place-items: center; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--pill-warning-ink); background: var(--pill-warning-bg); font-variant-numeric: tabular-nums; }
 .side-gap { flex: 1; min-height: 16px; }
 .side-foot { display: grid; gap: 8px; padding-top: 12px; box-shadow: 0 -1px 0 var(--border); }
-.side-version { font-size: 12px; padding: 0 10px; }
-.side-version a { color: inherit; }
 .side .profile-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border-radius: var(--radius-inner); color: var(--text); text-align: left; }
 .side .profile-btn:hover { background: var(--raised); }
 .side .who-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -206,26 +140,7 @@ td .sub { font-size: 12px; color: var(--faint); margin-top: 1px; }
 .att-row { border-radius: var(--radius-inner); padding: 12px; }
 .attention { gap: 4px; }
 
-/* ---- the security score: the figure, its trend, and the biggest wins as rows -------------------------- */
-.posture { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; padding: 20px 22px; align-items: start; }
-.posture h2 { font-size: var(--fs-section); margin: 0 0 6px; }
-.posture h3 { font-size: var(--fs-section); font-weight: 600; text-transform: none; letter-spacing: -.01em; color: var(--text); margin: 0 0 6px; }
-.score-figure { display: flex; align-items: baseline; gap: 10px; }
-.score-figure strong { font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.score-figure span { color: var(--muted); font-size: 14px; font-weight: 500; }
-.posture-line { margin: 2px 0 12px; font-size: 13px; }
-.trend-wrap { margin: 6px 0 0; }
-.trend { max-width: none; width: 100%; margin: 0; }
-.trend polyline { vector-effect: non-scaling-stroke; stroke-width: 2; stroke: var(--accent); }
-.trend-wrap figcaption { display: flex; justify-content: space-between; font-size: 12px; color: var(--faint); margin-top: 4px; font-variant-numeric: tabular-nums; }
-.wins ul { gap: 0; }
-.wins li { background: none; border-radius: 0; padding: 10px 0; border-top: 1px solid var(--rule); }
-.wins li:first-child { border-top: 0; }
-.wins li a strong { font-weight: 600; }
-.wins li a span { color: var(--faint); }
-.wins .gain { font-weight: 600; }
-.wins .small-note { margin: 8px 0 0; }
-.alerts-link { margin-top: 6px; }
+/* ---- a host's security checks ------------------------------------------------------------------------ */
 .grade { width: 24px; height: 24px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--ring); background: color-mix(in srgb, var(--ring) 14%, transparent); }
 .check-ico { width: 26px; height: 26px; border-radius: var(--radius-inner); }
 .check-ico.positive { background: var(--pill-positive-bg); } .check-ico.warning { background: var(--pill-warning-bg); } .check-ico.negative { background: var(--pill-negative-bg); }
@@ -235,12 +150,6 @@ td .sub { font-size: 12px; color: var(--faint); margin-top: 1px; }
 .panel.policy { display: grid; gap: 14px; }
 .allow-host { background: var(--raised); border-color: var(--border); }
 
-/* Light, dark or automatic, at the foot of the sidebar. */
-.theme-toggle { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: var(--radius-inner); background: var(--raised); }
-.theme-toggle button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
-.theme-toggle button:hover { color: var(--text); }
-.theme-toggle button[aria-checked='true'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, .08); }
-.theme-toggle button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Facts on a drive or an agent: separate cards, as the counts are. */
 .facts { background: none; gap: 14px; overflow: visible; }
