@@ -247,10 +247,10 @@ export function Overview() {
           <h1>Drives</h1>
           <p class="lede">{lede}{online < o.hosts.length && <span class="neg-text"> {countOf(o.hosts.length - online, 'host')} {o.hosts.length - online === 1 ? 'isn’t' : 'aren’t'} reporting.</span>}</p>
         </div>
-        {can('operator') && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
+        {can('operator') && o.drives.length > 0 && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
       </div>
       {c.total > 0 && <HealthLine c={c} />}
-      <div class="filters">
+      {o.drives.length > 0 && <div class="filters">
           <label class="search">
             <Icon name="search" size={16} />
             <input ref={searchRef} class="input" placeholder="Search Drives" aria-label="Search Drives" aria-keyshortcuts="/" value={search}
@@ -259,7 +259,7 @@ export function Overview() {
             {search ? <button type="button" class="clear" aria-label="Clear Search" onClick={() => { setSearch(''); searchRef.current?.focus(); }}><Icon name="close" size={14} /></button> : <kbd aria-hidden="true">/</kbd>}
           </label>
           <Seg value={filter} onChange={setFilter} label="Show" options={[{ value: 'all', label: 'All' }, { value: 'attention', label: 'Needs Attention' }, ...types.map((t) => ({ value: t, label: { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' }[t] }))]} />
-      </div>
+      </div>}
       <div class="panel">
         {!o.drives.length ? (
           <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a> : null}>
