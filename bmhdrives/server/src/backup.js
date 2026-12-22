@@ -32,7 +32,7 @@ const tmpFile = (tag) => path.join(config.dataDir, `.${tag}-${crypto.randomBytes
 // A consistent copy of the live database, without stopping it.
 // Without a password, no credential leaves the server: saved tokens are dropped from the copy (the
 // integration key and setup token are made again after a restore; the Home Assistant token is entered again),
-// and so are password hashes, sessions and the secrets of notification channels (mail password, Telegram
+// and so are password hashes, two-factor secrets and recovery codes, sessions and the secrets of notification channels (mail password, Telegram
 // bot token, Discord webhook, and a webhook's address and secret, since the address can hold a token),
 // which are entered again after a restore.
 async function snapshot({ secrets }) {
@@ -47,7 +47,7 @@ async function snapshot({ secrets }) {
         c.exec(`PRAGMA secure_delete = ON;
           DELETE FROM settings WHERE key IN ('ha_integration_key', 'enroll', 'backup_password');
           UPDATE settings SET value = json_set(value, '$.token', '') WHERE key = 'ha' AND json_valid(value);
-          UPDATE users SET pw_hash = NULL, pw_salt = NULL;
+          UPDATE users SET pw_hash = NULL, pw_salt = NULL, totp_secret = NULL, totp_pending = NULL, totp_on_at = NULL, totp_last_step = NULL, totp_recovery = NULL;
           DELETE FROM sessions;
           UPDATE channels SET config = json_remove(config, '$.password', '$.bot_token', '$.webhook_url', '$.secret') WHERE json_valid(config);
           UPDATE channels SET config = json_remove(config, '$.url') WHERE kind = 'webhook' AND json_valid(config);
@@ -141,8 +141,8 @@ async function stage(sqlite) {
 }
 
 let busy = false;
-// A backup without a password has no password hashes. Accounts with the same username on this server keep
-// their current password, and the administrator restoring it keeps theirs (and their admin role), so
+// A backup without a password has no password hashes or two-factor secrets. Accounts with the same username
+// on this server keep their current password and two-factor sign-in, and the administrator restoring it keeps theirs (and their admin role), so
 // someone can always sign in afterwards.
 async function keepPasswords(tmp, restorer) {
   const live = await db.all('SELECT * FROM users WHERE pw_hash IS NOT NULL');
@@ -151,6 +151,11 @@ async function keepPasswords(tmp, restorer) {
   try {
     const set = d.prepare('UPDATE users SET pw_hash = ?, pw_salt = ? WHERE username = ? AND pw_hash IS NULL');
     for (const u of live) set.run(u.pw_hash, u.pw_salt, u.username);
+    // A backup from before two-factor sign-in has no place for it yet; it gets one when it's opened.
+    if (d.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'totp_secret')) {
+      const two = d.prepare('UPDATE users SET totp_secret = ?, totp_on_at = ?, totp_last_step = ?, totp_recovery = ? WHERE username = ? AND totp_secret IS NULL');
+      for (const u of live) if (u.totp_secret && u.totp_on_at) two.run(u.totp_secret, u.totp_on_at, u.totp_last_step ?? null, u.totp_recovery ?? null, u.username);
+    }
     const me = restorer?.id && !restorer.isKey ? await db.get('SELECT * FROM users WHERE id = ?', [restorer.id]) : null;
     if (me) {
       const there = d.prepare('SELECT id FROM users WHERE username = ?').get(me.username);

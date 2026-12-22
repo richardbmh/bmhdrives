@@ -124,4 +124,11 @@ export const MIGRATIONS = [
     'CREATE TABLE posture_history (day TEXT PRIMARY KEY, score REAL, hosts INTEGER, fully_patched INTEGER, ts INTEGER)',
     'ALTER TABLE update_runs ADD COLUMN precheck TEXT',
   ]],
+  // Two-factor sign-in: the authenticator app's secret (pending until the first code is typed), when it was
+  // turned on, the last time step used (so a code works once), and the hashes of the unused recovery codes.
+  ['0014-two-factor', [
+    'ALTER TABLE users ADD COLUMN totp_secret TEXT', 'ALTER TABLE users ADD COLUMN totp_pending TEXT',
+    'ALTER TABLE users ADD COLUMN totp_on_at INTEGER', 'ALTER TABLE users ADD COLUMN totp_last_step INTEGER',
+    'ALTER TABLE users ADD COLUMN totp_recovery TEXT',
+  ]],
 ];

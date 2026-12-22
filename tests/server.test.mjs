@@ -105,6 +105,65 @@ test('themes: every one in the web app can be saved, an unknown one falls back, 
   assert.equal(root.dataset.theme, DEFAULT_THEME);
 });
 
+test('two-factor sign-in: an app code after the password, recovery codes once each, and an administrator can turn it off', async () => {
+  const T = await import('../bmhdrives/server/src/totp.js');
+  const made = await call('/api/users', { method: 'POST', token: admin, body: { username: 'tfa-user', name: 'Tee', role: 'viewer', password: 'first-pass-123', must_change: false } });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const login = (password = 'first-pass-123') => call('/api/auth/login', { method: 'POST', body: { username: 'tfa-user', password } });
+  const me = (await login()).data.token;
+  assert.ok(me);
+  assert.equal((await call('/api/me/two-factor/start', { method: 'POST', token: me, body: { password: 'wrong' } })).status, 400, 'the password again first');
+  const start = await call('/api/me/two-factor/start', { method: 'POST', token: me, body: { password: 'first-pass-123' } });
+  assert.equal(start.status, 200);
+  assert.match(start.data.uri, /^otpauth:\/\/totp\/BmhDrives:tfa-user\?secret=[A-Z2-7]{32}&issuer=BmhDrives/);
+  const step = Math.floor(Date.now() / T.STEP_MS);
+  assert.equal((await call('/api/me/two-factor/confirm', { method: 'POST', token: me, body: { code: '000000' === T.codeAt(start.data.secret, step) ? '111111' : '000000' } })).status, 400);
+  assert.equal((await call('/api/me', { token: me })).data.user.two_factor, false, 'still off until a right code');
+  const on = await call('/api/me/two-factor/confirm', { method: 'POST', token: me, body: { code: T.codeAt(start.data.secret, step) } });
+  assert.equal(on.status, 200, JSON.stringify(on.data));
+  assert.equal(on.data.user.two_factor, true);
+  const codes = on.data.recovery_codes;
+  assert.equal(codes.length, 10);
+  assert.ok(codes.every((c) => /^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/.test(c)));
+  // The password alone no longer signs in.
+  const first = await login();
+  assert.deepEqual(Object.keys(first.data).sort(), ['ticket', 'two_factor']);
+  const second = (code, ticket = first.data.ticket) => call('/api/auth/two-factor', { method: 'POST', body: { ticket, code } });
+  assert.equal((await second(T.codeAt(start.data.secret, step))).status, 401, 'a code already used doesn’t work twice');
+  const ok = await second(T.codeAt(start.data.secret, step + 1));
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.ok(ok.data.token && ok.data.user.two_factor);
+  assert.equal((await second(T.codeAt(start.data.secret, step + 1))).status, 401, 'the ticket is used up');
+  // A recovery code, typed in lower case and without dashes, works once.
+  const viaRecovery = await second(codes[0].toLowerCase().replace(/-/g, ''), (await login()).data.ticket);
+  assert.equal(viaRecovery.status, 200, JSON.stringify(viaRecovery.data));
+  assert.equal((await second(codes[0], (await login()).data.ticket)).status, 401, 'used up');
+  // Five wrong codes end the ticket.
+  const t = (await login()).data.ticket;
+  for (let i = 0; i < 4; i++) assert.equal((await second('999999', t)).status, 401);
+  const fifth = await second('999999', t);
+  assert.match(fifth.data.error, /password again/);
+  assert.equal((await second(codes[1], t)).status, 401, 'even a right code after the ticket ended');
+  // Turning it off takes the password and a code.
+  const s2 = ok.data.token;
+  assert.equal((await call('/api/me/two-factor/off', { method: 'POST', token: s2, body: { password: 'first-pass-123', code: 'NOPE-NOPE-NOPE' } })).status, 400);
+  const fresh = await call('/api/me/two-factor/recovery-codes', { method: 'POST', token: s2, body: { password: 'first-pass-123', code: codes[2] } });
+  assert.equal(fresh.status, 200);
+  assert.equal((await second(codes[3], (await login()).data.ticket)).status, 401, 'old recovery codes stop working');
+  // An administrator turns it off for someone who lost their phone, with their own password again.
+  const id = made.data.user.id;
+  assert.equal((await call(`/api/users/${id}`, { method: 'PUT', token: admin, body: { two_factor: false } })).status, 400, 'needs the administrator’s password');
+  const reset = await call(`/api/users/${id}`, { method: 'PUT', token: admin, body: { two_factor: false, confirm_password: 'a-good-password' } });
+  assert.equal(reset.status, 200, JSON.stringify(reset.data));
+  assert.equal(reset.data.user.two_factor, false);
+  assert.equal((await call('/api/me', { token: s2 })).status, 401, 'their sessions end');
+  assert.ok((await login()).data.token, 'the password alone signs in again');
+  const log = (await call('/api/audit?limit=50', { token: admin })).data;
+  const actions = JSON.stringify(log);
+  for (const a of ['auth.two_factor_on', 'auth.two_factor_codes', 'user.two_factor_reset']) assert.ok(actions.includes(a), a);
+  assert.ok(!actions.includes(start.data.secret), 'the secret never goes in the log');
+});
+
 test('backups without a password leave out the HTTPS key and saved tokens', async () => {
   const enroll = (await call('/api/enroll', { token: admin })).data.token;
   await call('/api/settings/ha', { method: 'PUT', token: admin, body: { url: 'http://ha.local:8123', token: 'ha-secret-token-for-test' } });

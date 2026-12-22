@@ -5,8 +5,9 @@ import { config } from './config.js';
 import {
   authenticate, requireRole, login, ingressLogin, endSession, startSession, createUser, userCount,
   publicUser, passwordFields, verifyPassword, audit, diff, ROLES, rank, createApiKey, clientIp, throttled, fail, overLimit, isEmail, isSecure,
-  setupCodeRequired, setupAllowed, haCanSetUp, clearSetupCode,
+  setupCodeRequired, setupAllowed, haCanSetUp, clearSetupCode, loginSecondStep, useSecondFactor, hasTwoFactor,
 } from './auth.js';
+import { newSecret, otpauthUri, matchStep, newRecoveryCodes, hashRecovery } from './totp.js';
 import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
 import {
   listHosts, publicHost, createHost, newHostKey, agentAuth, receiveReport, poll, commandResult, requestTest, abortTest,
@@ -68,7 +69,16 @@ router.post('/api/auth/setup', async (req) => {
 router.post('/api/auth/login', async (req) => {
   const b = await readJson(req);
   noPlainSignIn(req);
-  const { token, user } = await login(b.username, b.password, req);
+  const out = await login(b.username, b.password, req);
+  if (out.two_factor) return { two_factor: true, ticket: out.ticket };
+  return { token: out.token, user: publicUser(out.user) };
+});
+
+// The second step of a sign-in with two-factor on: the ticket from the password step and a code.
+router.post('/api/auth/two-factor', async (req) => {
+  const b = await readJson(req);
+  noPlainSignIn(req);
+  const { token, user } = await loginSecondStep(b.ticket, b.code, req);
   return { token, user: publicUser(user) };
 });
 
@@ -120,12 +130,83 @@ router.post('/api/me/password', auth, async (req) => {
   await audit({ req, action: 'auth.password_change', entity_type: 'user', entity_id: u.id, summary: 'Changed own password; other sessions signed out' });
 });
 
+// ---- two-factor sign-in (your own) ---------------------------------------------------------------
+// Turning it on: the password again, then a secret for the authenticator app, kept as pending until the
+// first code from the app proves it was saved. Then ten recovery codes, shown once. Turning it off, or new
+// recovery codes, take the password and a current code. People signed in through Home Assistant have no
+// BmhDrives password and sign in through Home Assistant, so this isn't for them.
+const twoFactorUser = async (req) => {
+  if (req.user.isKey) throw new HttpError(400, 'API keys don’t sign in.');
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  if (!u) throw new HttpError(401, 'Your session ended. Sign in again.');
+  if (!u.pw_hash) throw new HttpError(400, 'Two-factor sign-in needs a BmhDrives password. You sign in through Home Assistant, which has its own.');
+  return u;
+};
+const freshCodes = async (u) => {
+  const codes = newRecoveryCodes();
+  await db.run('UPDATE users SET totp_recovery = ? WHERE id = ?', [JSON.stringify(codes.map(hashRecovery)), u.id]);
+  return codes;
+};
+async function needCode(req, u, code) {
+  const tkey = `2fa|${u.id}`;
+  if (throttled(tkey, 10, Date.now())) throw new HttpError(429, 'Too many wrong codes. Try again in a few minutes.');
+  if (!(await useSecondFactor(u, code))) { fail(tkey, 10, Date.now()); throw new HttpError(400, 'That code isn’t right. Use the code your app shows now, or a recovery code.'); }
+}
+
+router.post('/api/me/two-factor/start', auth, async (req) => {
+  const u = await twoFactorUser(req);
+  if (hasTwoFactor(u)) throw new HttpError(409, 'Two-factor sign-in is already on.');
+  const b = await readJson(req);
+  await stepUp(req, b.password, 'two_factor');
+  const secret = newSecret();
+  await db.run('UPDATE users SET totp_pending = ? WHERE id = ?', [secret, u.id]);
+  return { secret, uri: otpauthUri(secret, u.username) };
+});
+
+router.post('/api/me/two-factor/confirm', auth, async (req) => {
+  const u = await twoFactorUser(req);
+  if (!u.totp_pending) throw new HttpError(400, 'Start again: no setup is waiting.');
+  const b = await readJson(req);
+  const tkey = `2fa|${u.id}`;
+  if (throttled(tkey, 10, Date.now())) throw new HttpError(429, 'Too many wrong codes. Try again in a few minutes.');
+  const step = matchStep(u.totp_pending, b.code);
+  if (step == null) { fail(tkey, 10, Date.now()); throw new HttpError(400, 'That code isn’t right. Check that the app shows BmhDrives, and the time on your phone.'); }
+  await db.run('UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_on_at = ?, totp_last_step = ? WHERE id = ?', [Date.now(), step, u.id]);
+  const codes = await freshCodes(u);
+  // Other sessions were started with the password alone, so they end.
+  await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [u.id, sha256(req.token)]);
+  await audit({ req, action: 'auth.two_factor_on', entity_type: 'user', entity_id: u.id, summary: 'Turned on two-factor sign-in; other sessions signed out' });
+  return { user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [u.id])), recovery_codes: codes };
+});
+
+router.post('/api/me/two-factor/recovery-codes', auth, async (req) => {
+  const u = await twoFactorUser(req);
+  if (!hasTwoFactor(u)) throw new HttpError(400, 'Two-factor sign-in is off.');
+  const b = await readJson(req);
+  await stepUp(req, b.password, 'two_factor');
+  await needCode(req, u, b.code);
+  const codes = await freshCodes(u);
+  await audit({ req, action: 'auth.two_factor_codes', entity_type: 'user', entity_id: u.id, summary: 'Made new recovery codes; the old ones no longer work' });
+  return { recovery_codes: codes };
+});
+
+router.post('/api/me/two-factor/off', auth, async (req) => {
+  const u = await twoFactorUser(req);
+  if (!hasTwoFactor(u)) return { user: publicUser(u) };
+  const b = await readJson(req);
+  await stepUp(req, b.password, 'two_factor');
+  await needCode(req, u, b.code);
+  await db.run('UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_on_at = NULL, totp_last_step = NULL, totp_recovery = NULL WHERE id = ?', [u.id]);
+  await audit({ req, action: 'auth.two_factor_off', entity_type: 'user', entity_id: u.id, summary: 'Turned off two-factor sign-in' });
+  return { user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [u.id])) };
+});
+
 // ---- users (admin) ------------------------------------------------------------------------------
 // The signed-in person's password again, for steps a stolen session shouldn't take on its own: installing
 // updates, adding or raising an administrator, resetting a password, making an API key, restoring a backup.
 // Throttled like a sign-in; wrong tries go in the Activity log. People signed in through Home Assistant have
 // no BmhDrives password: for them the step's own confirmation stands alone.
-const STEP_WHAT = { updates: 'confirming updates', users: 'changing a user', keys: 'making an API key', restore: 'restoring a backup' };
+const STEP_WHAT = { updates: 'confirming updates', users: 'changing a user', two_factor: 'changing two-factor sign-in', keys: 'making an API key', restore: 'restoring a backup' };
 async function stepUp(req, password, what) {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t do this. Sign in as an administrator.');
   const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
@@ -170,14 +251,17 @@ router.put('/api/users/:id', role('admin'), async (req) => {
   }
   if (next.disabled && u.id === req.user.id) throw new HttpError(400, 'You can’t turn off your own account.');
   if (b.password) Object.assign(next, await passwordFields(b.password, u.username), { must_change: 1 });
+  // For someone who lost their phone and their recovery codes: an administrator turns it off for them.
+  const resetTwoFactor = b.two_factor === false && hasTwoFactor(u);
+  if (resetTwoFactor) Object.assign(next, { totp_secret: null, totp_pending: null, totp_on_at: null, totp_last_step: null, totp_recovery: null });
   if (!Object.keys(next).length) return { user: publicUser(u) };
   // More access for an account, or a password someone else now knows, takes the password again.
   const raised = next.role && rank(next.role) > rank(u.role);
   const unblocked = u.disabled && next.disabled === 0 && (next.role || u.role) === 'admin';
-  if (raised || unblocked || b.password) await stepUp(req, b.confirm_password, 'users');
+  if (raised || unblocked || b.password || resetTwoFactor) await stepUp(req, b.confirm_password, 'users');
   await db.run(`UPDATE users SET ${Object.keys(next).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...Object.values(next), u.id]);
-  if (next.disabled || b.password || next.role) await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
-  await audit({ req, action: b.password ? 'user.password_reset' : 'user.update', entity_type: 'user', entity_id: u.id, summary: `Updated user ${u.username}`, changes: diff(u, { ...u, ...next }) });
+  if (next.disabled || b.password || next.role || resetTwoFactor) await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+  await audit({ req, action: b.password ? 'user.password_reset' : resetTwoFactor ? 'user.two_factor_reset' : 'user.update', entity_type: 'user', entity_id: u.id, summary: resetTwoFactor ? `Turned off two-factor sign-in for ${u.username}` : `Updated user ${u.username}`, changes: diff(u, { ...u, ...next }) });
   return { user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [u.id])) };
 });
 

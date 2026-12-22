@@ -267,3 +267,9 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
   table.rows:not(.cal) td { padding-left: 0 !important; padding-right: 0 !important; }
   .updates-table tr > td { width: auto !important; } .updates-table.rows:not(.cal) td::before { display: none !important; }
 }
+
+/* Two-factor sign-in: the QR code beside the key and the code field; codes in figures that line up. */
+.two-factor-scan { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+.two-factor-scan .qr { border-radius: 8px; }
+@media (max-width: 560px) { .two-factor-scan { grid-template-columns: 1fr; justify-items: center; } }
+.code-input { font-variant-numeric: tabular-nums; letter-spacing: .08em; }

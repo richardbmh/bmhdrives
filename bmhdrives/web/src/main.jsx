@@ -39,6 +39,8 @@ function useRoute() {
 // ---- sign in / first run (as in BmhTalk and BmhFleet) -------------------------------------------------
 function Login({ setup, needCode, inHa, onDone }) {
   const [f, setF] = useState({ username: '', name: '', password: '', password2: '', code: '' });
+  const [ticket, setTicket] = useState(null); // after the password, when the account has two-factor sign-in
+  const [second, setSecond] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.currentTarget.value });
@@ -47,12 +49,31 @@ function Login({ setup, needCode, inHa, onDone }) {
     if (setup && f.password !== f.password2) return setErr('Passwords don’t match. Type the same password twice.');
     setBusy(true);
     try {
-      const out = await api(setup ? 'api/auth/setup' : 'api/auth/login', { method: 'POST', body: { username: f.username, name: f.name, password: f.password, setup_code: f.code } });
+      const out = ticket
+        ? await api('api/auth/two-factor', { method: 'POST', body: { ticket, code: second } })
+        : await api(setup ? 'api/auth/setup' : 'api/auth/login', { method: 'POST', body: { username: f.username, name: f.name, password: f.password, setup_code: f.code } });
+      if (out.two_factor) { setTicket(out.ticket); setSecond(''); return; }
       session.set(out.token); onDone(out.user);
-    } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+    } catch (e2) {
+      setErr(e2.message);
+      if (ticket && /password again/.test(e2.message)) { setTicket(null); setF({ ...f, password: '' }); }
+    } finally { setBusy(false); }
   };
   // The Home Assistant app makes its first administrator from Home Assistant's own panel only.
   if (setup && inHa) return <div class="login"><form><Mark size={44} /><h1>Set Up BmhDrives</h1><p>Open BmhDrives from Home Assistant’s sidebar to create the administrator. You can sign in here afterwards.</p></form></div>;
+  if (ticket) return (
+    <div class="login">
+      <form onSubmit={submit}>
+        <Mark size={44} />
+        <h1>Two-Factor Sign-In</h1>
+        <p>Enter the 6-digit code your authenticator app shows for BmhDrives, or one of your recovery codes.</p>
+        <Field label="Code">{(id) => <input id={id} class="input code-input" autoFocus inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" spellcheck={false} value={second} onInput={(e) => setSecond(e.currentTarget.value)} />}</Field>
+        {err && <p class="error-text" role="alert">{err}</p>}
+        <button class="btn primary" disabled={busy || second.replace(/[\s-]/g, '').length < 6}>Sign In</button>
+        <button type="button" class="btn quiet" onClick={() => { setTicket(null); setErr(''); setF({ ...f, password: '' }); }}>Back</button>
+      </form>
+    </div>
+  );
   return (
     <div class="login">
       <form onSubmit={submit}>

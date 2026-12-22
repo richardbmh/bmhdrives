@@ -100,7 +100,7 @@
   --hw-hollow: rgba(0,0,0,.7);
   --hw-stick-edge: rgba(143,227,184,.12);
   --hw-slot: rgba(255,255,255,.14);
-  --logo-tile: #ffffff; --logo-ink: #000000; --knob: #ffffff; --control-shadow: rgba(16, 24, 40, .08); --menu-shadow: rgb(0 0 0 / .45);
+  --logo-tile: #ffffff; --logo-ink: #000000; --qr-ground: #ffffff; --qr-ink: #000000; --knob: #ffffff; --control-shadow: rgba(16, 24, 40, .08); --menu-shadow: rgb(0 0 0 / .45);
 }
 /* On a light page the score bar's colours are a little deeper, so the bar shows against white. */
 :root[data-mode='light'] .score-bar, :root[data-mode='light'] .score-after.parts { --grade-a: #1f9d6b; --grade-b: #7f9d1c; --grade-c: #cf9000; --grade-d: #dd6b1f; --grade-f: #d63a55; }
