@@ -1,6 +1,7 @@
 // Shared building blocks: form controls, modal, formatting, photos.
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
 import { createContext } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useContext } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import { api, onLive } from './api.js';
@@ -256,6 +257,10 @@ function useLayer(onClose) {
 
 // Closing plays a short exit (the dialog sinks, the backdrop fades) before onClose runs. A dialog the
 // page removes itself (after Save, say) simply goes.
+// Dialogs and side panels go straight into the page body, so a moving or animated part of the page
+// around them can never pin them to itself (they always cover the window and sit at its centre or edge).
+const onTop = (el) => (typeof document === 'undefined' ? el : createPortal(el, document.body));
+
 export function Modal({ title: t, onClose, children, foot, wide }) {
   const ref = useRef();
   const [closing, setClosing] = useState(false);
@@ -281,7 +286,7 @@ export function Modal({ title: t, onClose, children, foot, wide }) {
     else ref.current?.focus({ preventScroll: true });
     return () => prev?.focus?.();
   }, []);
-  return (
+  return onTop(
     <div class={`overlay ${closing ? 'closing' : ''}`} onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div class={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={t} ref={ref} tabIndex={-1}>
         <div class="modal-head"><h2>{t}</h2><button class="btn quiet icon-only x-close" onClick={close} aria-label="Close"><Icon name="close" /></button></div>
@@ -311,7 +316,7 @@ export function Drawer({ title: t, icon, sub, onClose, children }) {
     const at = document.activeElement;
     if (e.shiftKey && (at === all[0] || at === ref.current)) { e.preventDefault(); all[all.length - 1].focus(); } else if (!e.shiftKey && at === all[all.length - 1]) { e.preventDefault(); all[0].focus(); }
   };
-  return (
+  return onTop(
     <div class="drawer-over" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside class="drawer" role="dialog" aria-modal="true" aria-label={t} ref={ref} tabIndex={-1} onKeyDown={trap}>
         <header>{icon}<div><h2>{t}</h2>{sub && <p>{sub}</p>}</div><button class="btn quiet icon-only" onClick={onClose} aria-label="Close"><Icon name="close" /></button></header>

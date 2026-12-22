@@ -1,8 +1,8 @@
 // Set the theme before first paint so there is no flash (a file, not inline, to satisfy the CSP).
 // Keep these ids the same as src/themes.js.
 (function () {
-  var ids = ['petrol', 'plum', 'moss', 'harbor', 'ember', 'graphite', 'daylight', 'blossom'];
-  var light = ['daylight', 'blossom'];
+  var ids = ['petrol', 'plum', 'moss', 'harbor', 'ember', 'graphite', 'forest', 'midnight', 'daylight', 'blossom', 'linen'];
+  var light = ['daylight', 'blossom', 'linen'];
   var t = 'petrol';
   try {
     t = localStorage.getItem('bmhdrives.theme') || 'petrol';

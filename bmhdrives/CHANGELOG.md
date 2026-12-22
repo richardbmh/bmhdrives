@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.1 (2026-12-22)
+
+- **Fixed: dialogs and the host panel on Updates opened in the wrong place.** On a wide or scrolled page, Add Channel and Telegram For Updates showed only a dark blurred background (the dialog sat out of sight), and the host panel opened in the middle of the list. Every dialog now covers the window, centered, and the host panel docks to the right edge (full width on a phone).
+- **Self-tests show at once:** Run Short Self-Test and Run Long Self-Test show the self-test as starting right away, with a moving bar, until the host reports its progress.
+- **Check For Updates:** Settings → About shows whether a newer BmhDrives is out, with Check For Updates. BmhDrives asks GitHub for the latest release twice a day (it only reads; nothing installs by itself), tells administrators with a line at the top of the page after they sign in, and sends one notification per new version (**A new version of BmhDrives is out**, on by default for new channels). Check For New Versions turns it off.
+- **Three more themes:** Forest and Midnight (dark) and Linen (light), eleven in all, each with all text at least 4.5:1.
+- **Scrollbars in the theme's colours**, slim and without arrow buttons.
+- **The Drives table fits its panel:** a long model name is cut with "…" (the full name shows on hover) instead of the table scrolling sideways.
+- The agent's **Update To** button and an update run's title follow Title Case like the rest of the app, and Add Channel's Home Assistant hint points to **Settings → Connections**.
+- Agent 1.0.0, unchanged.
+
 ## 1.0.0 (2026-12-22)
 
 The first stable release: every screen cleaned up, with fewer words and fewer places to look.
@@ -15,7 +26,6 @@ The first stable release: every screen cleaned up, with fewer words and fewer pl
 - **Shorter wording on every page:** page subtitles that repeated the title are gone.
 - **Your password again** to download a backup or change the password for saved backups, since a backup holds every account's password hash and secrets. Viewers no longer see update and vulnerability notifications.
 - **New installs look finished:** Drives and Updates show only Add Host until there's something to list.
-- The agent's **Update To** button and an update run's title follow Title Case like the rest of the app.
 - **Fixed:** Download Backup failed with an error before it started.
 - Agent 1.0.0.
 

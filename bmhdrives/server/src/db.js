@@ -112,6 +112,7 @@ export const DEFAULT_PREFS = {
   updatesCheckHours: 6,   // agents check for OS updates this often
   updatesStaleDays: 2,    // a check older than this shows as out of date
   securityWarnDays: 7,    // remind when security updates have waited this long (0: never)
+  releaseCheck: true,     // ask GitHub twice a day whether a newer BmhDrives is out (read-only)
 };
 
 export async function prefs() {

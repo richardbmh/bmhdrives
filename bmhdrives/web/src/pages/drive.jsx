@@ -1,6 +1,6 @@
 // One drive: why it's graded as it is, its readings and history, self-tests, and its own details
 // (label, location, warranty, notes).
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import {
@@ -16,9 +16,13 @@ export function Drive({ id, tab }) {
   const { can } = useApp();
   const q = useLoad(() => api(`api/drives/${id}`), [id], { every: 30000, live: ['drives', 'tests'] });
   const tabsRef = useIndicator(`${tab}|${q.data ? 1 : 0}`);
+  // Shown as starting from the moment Run is pressed, before the server's answer comes back.
+  const [asked, setAsked] = useState(null);
+  useEffect(() => setAsked(null), [id]);
   if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Drive</strong><span>{q.error}</span><a class="btn" href="#/">Back To Drives</a></div>;
   if (!q.data) return <Skeleton tiles={4} rows={3} />;
-  const { drive: d, host, detail } = q.data;
+  const { drive: got, host, detail } = q.data;
+  const d = asked && !got.test_running && !got.test_pending ? { ...got, test_pending: asked } : got;
   const tone = d.missing ? 'missing' : d.grade || '';
   return (
     <>
@@ -31,7 +35,7 @@ export function Drive({ id, tab }) {
             <p>{[bayOf(host?.layout, d.id) && `${bayOf(host.layout, d.id)} of ${d.host_name}`, d.label ? d.model : null, TYPE_LABEL[d.type], bytes(d.capacity), d.device, d.serial && `Serial ${d.serial}`].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
-        {can('operator') && <TestButtons d={d} onDone={q.reload} />}
+        {can('operator') && <TestButtons d={d} onAsk={setAsked} onDone={async () => { try { await q.reload(); } finally { setAsked(null); } }} />}
       </div>
       <nav class="tabs" aria-label="Drive" ref={tabsRef}>
         {TABS.map(([k, label]) => <a key={k} href={`#/d/${id}/${k}`} aria-current={tab === k ? 'page' : undefined}>{label}{k === 'attributes' && detail.attributes.some((a) => a.status === 'fail' || a.status === 'warn') ? <span class="n">{detail.attributes.filter((a) => a.status === 'fail' || a.status === 'warn').length}</span> : null}</a>)}
@@ -46,17 +50,18 @@ export function Drive({ id, tab }) {
   );
 }
 
-function TestButtons({ d, onDone }) {
+function TestButtons({ d, onAsk, onDone }) {
   const [busy, setBusy] = useState(false);
   const start = async (kind) => {
     if (kind === 'long' && d.grade === 'unhealthy' && !confirmAsk('This drive is Unhealthy. A long self-test reads all of it for hours and can push a failing drive further. Back up its data first. Start the long self-test anyway?')) return;
     setBusy(true);
     try {
+      onAsk({ kind, requested_at: Date.now() });
       const out = await withWakeCheck((wake) => api(`api/drives/${d.id}/test`, { method: 'POST', body: { kind, wake } }));
-      if (!out) { toast('Self-test not started. The drive stays asleep.'); return; }
-      toast(`${kind === 'long' ? 'Long' : 'Short'} self-test started`, 'positive'); onDone();
+      if (!out) { onAsk(null); toast('Self-test not started. The drive stays asleep.'); return; }
+      onDone();
     }
-    catch (e) { toast(e.message, 'negative'); } finally { setBusy(false); }
+    catch (e) { onAsk(null); toast(e.message, 'negative'); } finally { setBusy(false); }
   };
   const stop = async () => {
     if (!confirmAsk('Stop the self-test? It doesn’t harm the drive, but the self-test gives no result.')) return;
@@ -67,7 +72,7 @@ function TestButtons({ d, onDone }) {
   return (
     <div class="actions">
       <BusyButton class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</BusyButton>
-      {d.test_running
+      {d.test_running || d.test_pending
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
         : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Run Short Self-Test</button>
           <button class={`btn${d.grade === 'unhealthy' ? '' : ' primary'}`} disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Run Long Self-Test</button></>}
@@ -103,7 +108,7 @@ function Overview({ d, host, detail }) {
   const series = trend.map(([k, name], i) => ({ name, color: SERIES[i], points: readings.filter((r) => r.attrs[k] != null).map((r) => [r.ts, r.attrs[k]]) })).filter((s) => s.points.length);
   return (
     <>
-      {d.test_running && <RunningTest d={d} />}
+      {(d.test_running || d.test_pending) && <RunningTest d={d} />}
       {d.missing && <div class="reason unhealthy reasons"><Icon name="alert" /><span>Missing from {host?.name || 'its host'}’s last report: removed, failed or renamed. Last seen {ago(d.last_seen)}.</span></div>}
       {d.asleep && <div class="reason info reasons"><Icon name="clock" /><span>Asleep, so left alone: it’s read the next time it spins. Readings shown are from {ago(d.last_read || d.last_seen)}.</span></div>}
       {d.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>Last reading failed: {d.error}</span></div>}
@@ -150,12 +155,15 @@ function Trends({ d }) {
   );
 }
 
+// A self-test on the drive, or one just asked for that the host hasn't started yet (Starting).
 function RunningTest({ d }) {
-  const done = d.test_remaining != null ? 100 - d.test_remaining : null;
+  const starting = !d.test_running;
+  const kind = starting ? d.test_pending?.kind : d.test_kind;
+  const done = !starting && d.test_remaining != null ? 100 - d.test_remaining : null;
   return (
     <div class="running-test" role="status">
-      <div><strong><Icon name="pulse" size={16} /> {d.test_kind ? `${titleCase(d.test_kind)} self-test` : 'Self-test'} running</strong><span>{done != null ? `${done}% done` : 'Started'}</span></div>
-      <div class="progress"><i style={{ width: `${done ?? 5}%` }} /></div>
+      <div><strong><Icon name="pulse" size={16} /> {kind ? `${titleCase(kind)} self-test` : 'Self-test'} {starting ? 'starting' : 'running'}</strong><span>{starting ? `Sent to ${d.host_name || 'the host'}` : done != null ? `${done}% done` : 'Started'}</span></div>
+      <div class={`progress${done == null ? ' waiting' : ''}`}><i style={done == null ? null : { width: `${done}%` }} /></div>
     </div>
   );
 }
@@ -229,7 +237,7 @@ function Tests({ d }) {
   const cancelWait = async () => { try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Self-test cancelled'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   return (
     <>
-      {d.test_running && <RunningTest d={d} />}
+      {(d.test_running || d.test_pending) && <RunningTest d={d} />}
       <div class="panel">
         <div class="panel-head"><div><h2>Self-Tests</h2><p>Short takes about 2 minutes, Long several hours. The drive stays usable.</p></div></div>
         {waiting && (

@@ -94,7 +94,7 @@ function EditChannel({ c, preset, onClose, onSaved }) {
       <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={(v) => setF({ ...f, name: v })} placeholder={KIND[f.kind].label} />}</Field>
       {f.kind === 'homeassistant' && <>
         <Field label="Notify Action" help="persistent_notification shows in Home Assistant. For a phone, use its notify action, such as notify.mobile_app_pixel_8 (listed under Tools → Actions).">{(id) => <Text id={id} value={cfg.service} onInput={setC('service')} placeholder="notify.mobile_app_your_phone" />}</Field>
-        {!meta?.addon && <p class="muted" style={{ margin: 0 }}>First add Home Assistant’s address and token in Settings → Home Assistant.</p>}
+        {!meta?.addon && <p class="muted" style={{ margin: 0 }}>First add Home Assistant’s address and token in <a href="#/settings/connections">Settings → Connections</a>.</p>}
       </>}
       {f.kind === 'email' && <div class="form-grid">
         <Field label="Mail Server">{(id) => <Text id={id} value={cfg.host} onInput={setC('host')} placeholder="smtp.gmail.com" />}</Field>

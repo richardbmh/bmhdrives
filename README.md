@@ -70,7 +70,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 - **Encrypted agents with one-click updates.** Agent connections are encrypted and pinned to the server's key by default. Updates are one click and are checked against checksums.
 - **Backup and restore.** Download one file, encrypted if you like, and keep daily backups. Restoring needs no restart.
 - **Host updates and vulnerabilities, in one place.** Every host's OS and package updates, which are security updates, which known vulnerabilities (CVEs) affect what it runs, and whether it needs a restart. Update one host, Update All in turn, or set Automatic Updates, on hosts you allow. VMs, Proxmox containers and VPSes join too, for their updates alone.
-- **Eight themes.** Petrol by default, five more dark ones and two light ones, picked under **Settings → Appearance** or set to follow your device. Every page looks the same in each, and all text is checked to be easy to read.
+- **Eleven themes.** Petrol by default, seven more dark ones and three light ones, picked under **Settings → Appearance** or set to follow your device. Every page looks the same in each, and all text is checked to be easy to read.
 - **Two-factor sign-in.** Anyone can add a code from an authenticator app to their password, with one-time recovery codes. Steps a stolen session shouldn't take alone, like installing updates, making an API key or downloading a backup, ask for the password again.
 - **A security score for every host.** Updates, vulnerabilities and two dozen read-only checks of how each machine is set up (SSH, accounts, firewall, encryption, Defender, Gatekeeper and more) add up to a score and a grade, with the patches that would raise it most, a 30-day trend, and how to fix each failed check. Before anything installs, the new versions are checked for known vulnerabilities.
 
@@ -396,9 +396,9 @@ Administrators manage people under **Settings → Users**. See [Add users](#6-ad
 
 <p align="center"><img src="docs/screenshot-account.png" alt="Your account: profile, theme, password, and two-factor sign-in with Turn On" width="900"></p>
 
-**Settings → Appearance** has eight themes, six dark and two light, each shown as a small picture of the app. **Petrol** is the default. **Match This Device** uses Petrol when your device is dark and Daylight when it's light. The choice follows your account to every browser.
+**Settings → Appearance** has eleven themes, eight dark and three light, each shown as a small picture of the app. **Petrol** is the default. **Match This Device** uses Petrol when your device is dark and Daylight when it's light. The choice follows your account to every browser.
 
-<p align="center"><img src="docs/screenshot-themes.png" alt="Settings, Appearance: eight theme cards, Petrol picked, and Match This Device" width="900"></p>
+<p align="center"><img src="docs/screenshot-themes.png" alt="Settings, Appearance: eleven theme cards, Petrol picked, and Match This Device" width="900"></p>
 
 #### Two-factor sign-in
 
@@ -415,9 +415,15 @@ From then on, signing in asks for the password and then the code. Five wrong cod
 
 ### About and drive care
 
-<p align="center"><img src="docs/screenshot-about.png" alt="About: what BmhDrives does to your drives, and your settings against the recommended ones" width="900"></p>
+<p align="center"><img src="docs/screenshot-about.png" alt="About: what BmhDrives does to your drives, your settings against the recommended ones, and whether a newer BmhDrives is out" width="900"></p>
 
 **Settings → About** lists everything BmhDrives does to your drives, what each costs, and what BmhDrives never does. It also checks your settings against the recommendations, with **Recommended** or **Review** beside each (see [Drive care](#drive-care-and-recommended-settings)).
+
+#### New versions
+
+Administrators see under **Settings → About** whether a newer BmhDrives is out, with **Check For Updates** to ask now. BmhDrives asks GitHub for the latest release twice a day. When there's a new one, a line at the top of every page says so after you sign in, with **What's New** (its release notes) until you dismiss it, and the channels that want **A new version of BmhDrives is out** get one notification. Nothing installs by itself: update the way you installed, in Home Assistant or by pulling the new image. **Check For New Versions** turns the check off.
+
+<p align="center"><img src="docs/screenshot-new-version.png" alt="A line at the top of the Drives page: BmhDrives 1.1.0 is available, with What's New, Details and Dismiss" width="900"></p>
 
 ### Settings
 
@@ -443,7 +449,7 @@ Every setting is listed under [In the app (Settings)](#in-the-app-settings).
 </tr>
 </table>
 
-Every page comes in all eight themes (Petrol, Plum, Moss, Harbor, Ember, Graphite, Daylight and Blossom), with the same layout. Each theme is checked so all text, and every grade letter on its tint, is at least 4.5:1 against what's behind it. On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
+Every page comes in all eleven themes (Petrol, Plum, Moss, Harbor, Ember, Graphite, Forest, Midnight, Daylight, Blossom and Linen), with the same layout. Each theme is checked so all text, and every grade letter on its tint, is at least 4.5:1 against what's behind it. On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
 
 <p align="center"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone" width="320"></p>
 
@@ -905,9 +911,10 @@ No listening port. Each agent connects out to the server's port 8443 (or 8097 fo
 | The server | Home Assistant (for example port 8123), or the Supervisor inside the app | Home Assistant notifications, and offering the integration |
 | The server | `api.osv.dev` (443) | Vulnerability lookups: package names and versions only, cached a day; off in Settings |
 | The server | `www.cisa.gov` (443) | CISA's known exploited list, once a day; off in Settings |
+| The server | `api.github.com` (443) | Whether a newer BmhDrives is out, twice a day: it sends only its own version; off under **Settings → About** |
 | The install commands | The server (8443), your package manager, `nodejs.org` | Installing: smartmontools comes from apt, dnf, Homebrew or winget, and Node.js from `nodejs.org` or winget when the machine has no Node.js 22 |
 
-The server makes no other connections: it doesn't check for its own updates or send usage data.
+The server makes no other connections: it sends no usage data.
 
 ## Security
 
@@ -972,6 +979,7 @@ All of them are stored as hashes and can be revoked.
 | `HA_URL`, `HA_TOKEN` | | Home Assistant's address and a long-lived token, for Home Assistant notifications outside the app. Also settable under **Settings → Connections**. |
 | `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
 | `OSV_URL`, `KEV_URL` | osv.dev, CISA | Where vulnerability data comes from, for a mirror. |
+| `RELEASES_URL` | GitHub | Where Check For Updates asks for the latest release. |
 | `SMARTCTL` | `smartctl` | The path to smartctl. |
 | `TRUST_PROXY` | off | Reads the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
@@ -1002,6 +1010,7 @@ Most of these are under **Settings → General**; the table says where the other
 | Check For Updates Every | 6 hours | How often agents check for OS updates. |
 | Flag A Check Older Than | 2 days | |
 | Security Updates Reminder | 7 days | 0 turns it off. |
+| Check For New Versions | On | Under **About**. Asks GitHub for the latest BmhDrives release twice a day. |
 
 ## Troubleshooting
 

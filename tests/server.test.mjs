@@ -23,16 +23,21 @@ async function call(p, { method = 'GET', body, token } = {}) {
 }
 const until = async (fn, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 250)); } };
 
+// A stand-in for GitHub's latest release, for Check For Updates.
+let latestTag = 'v0.0.1';
+let releases;
 before(async () => {
+  releases = (await import('node:http')).createServer((req, res) => res.end(JSON.stringify({ tag_name: latestTag, published_at: '2026-12-20T10:00:00Z', draft: false, prerelease: false })));
+  await new Promise((r) => releases.listen(0, '127.0.0.1', r));
   server = spawn(process.execPath, ['--no-warnings', 'src/index.js'], {
     cwd: path.join(root, 'bmhdrives/server'),
-    env: { ...process.env, HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', SCHEDULE_TICK_MS: '500', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '' },
+    env: { ...process.env, HTTP_PORT: String(port), HTTPS_PORT: String(httpsPort), DATA_DIR: path.join(tmp, 'data'), SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_TEST_SECONDS: '2', SCHEDULE_TICK_MS: '500', FAKE_DRIVES: '/dev/sda,/dev/sdb', LOG_LEVEL: 'warn', ADMIN_PASSWORD: '', SUPERVISOR_TOKEN: '', RELEASES_URL: `http://127.0.0.1:${releases.address().port}/latest` },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   server.stdout.on('data', (b) => { serverLog += b; });
   await until(async () => (await fetch(`${base}/health`).catch(() => null))?.ok);
 });
-after(() => { server?.kill(); fs.rmSync(tmp, { recursive: true, force: true }); });
+after(() => { server?.kill(); releases?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 test('first run: the administrator needs the setup code from the log, even on this machine', async () => {
   const st = await call('/api/auth/status');
@@ -103,6 +108,32 @@ test('themes: every one in the web app can be saved, an unknown one falls back, 
   const root = { dataset: {} };
   new Function('document', 'localStorage', 'matchMedia', init)({ documentElement: root }, { getItem: () => 'gone' }, () => ({ matches: false }));
   assert.equal(root.dataset.theme, DEFAULT_THEME);
+});
+
+test('new versions: Check For Updates reads GitHub, tells administrators only, notifies once, and can be turned off', async () => {
+  const R = await import('../bmhdrives/server/src/release.js');
+  assert.ok(R.newer('1.0.10', '1.0.9') && R.newer('v2.0.0', '1.9.9') && !R.newer('1.0.0', '1.0.0') && !R.newer('0.9.9', '1.0.0'));
+  const version = JSON.parse(fs.readFileSync(new URL('../bmhdrives/server/package.json', import.meta.url), 'utf8')).version;
+  let r = (await call('/api/release/check', { method: 'POST', token: admin })).data;
+  assert.equal(r.latest, '0.0.1'); assert.equal(r.available, false, 'an older release is no update');
+  latestTag = 'v9.9.9';
+  r = (await call('/api/release/check', { method: 'POST', token: admin })).data;
+  assert.deepEqual([r.current, r.latest, r.available, r.url], [version, '9.9.9', true, 'https://github.com/richardbmh/bmhdrives/releases/tag/v9.9.9']);
+  assert.equal((await call('/api/meta', { token: admin })).data.release.available, true, 'the notice after signing in');
+  await call('/api/release/check', { method: 'POST', token: admin });
+  const told = (await call('/api/events?limit=50', { token: admin })).data.events?.filter((e) => e.kind === 'app_update') ?? [];
+  assert.equal(told.length, 1, 'one notification for one new version');
+  const viewer = await call('/api/users', { method: 'POST', token: admin, body: { username: 'release-viewer', name: 'V', role: 'viewer', password: 'viewer-pass-123', must_change: false } });
+  assert.equal(viewer.status, 200);
+  const vt = (await call('/api/auth/login', { method: 'POST', body: { username: 'release-viewer', password: 'viewer-pass-123' } })).data.token;
+  assert.equal((await call('/api/meta', { token: vt })).data.release, undefined, 'viewers aren’t told');
+  assert.equal((await call('/api/release/check', { method: 'POST', token: vt })).status, 403);
+  latestTag = 'not-a-version';
+  r = (await call('/api/release/check', { method: 'POST', token: admin })).data;
+  assert.ok(r.error); assert.equal(r.latest, '9.9.9', 'a bad answer keeps what was known');
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { releaseCheck: false } });
+  assert.equal((await call('/api/meta', { token: admin })).data.release.available, false, 'off: no notice');
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { releaseCheck: true } });
 });
 
 test('two-factor sign-in: an app code after the password, recovery codes once each, and an administrator can turn it off', async () => {

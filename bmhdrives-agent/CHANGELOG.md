@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 (2026-12-22)
+
+Agent 1.0.0, unchanged. Released with BmhDrives 1.0.1: see the BmhDrives app's changelog.
+
 ## 1.0.0 (2026-12-22)
 
 Agent 1.0.0, released with BmhDrives 1.0.0. Its messages point to Add Host, where Add Agent was. The BmhDrives web app is cleaned up throughout: see the BmhDrives app's changelog.
