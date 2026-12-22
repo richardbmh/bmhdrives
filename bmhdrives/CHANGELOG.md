@@ -14,6 +14,7 @@ The first stable release: every screen cleaned up, with fewer words and fewer pl
 - **Settings is one page with tabs:** Appearance, General, Connections (HTTPS, moved from Agents, Home Assistant and API keys) and Backups, then Notifications, Users and About. One Save Settings bar appears when something changed. Shorter help everywhere, and backups have one Save.
 - **Shorter wording on every page:** page subtitles that repeated the title are gone.
 - **Your password again** to download a backup or change the password for saved backups, since a backup holds every account's password hash and secrets. Viewers no longer see update and vulnerability notifications.
+- **New installs look finished:** Drives and Updates show only Add Host until there's something to list.
 - **Fixed:** Download Backup failed with an error before it started.
 - Agent 1.0.0.
 

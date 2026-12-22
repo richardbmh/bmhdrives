@@ -61,7 +61,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 - **Easy on your drives.**
   - By default, a hard drive is read only while it's already spinning. BmhDrives never wakes one up just to read it.
   - A scheduled self-test can wait until a hard drive spins up on its own.
-  - The About page checks your settings against the recommendations.
+  - **Settings → About** checks your settings against the recommendations.
 - **Bays.** Draw each host as it looks: a desktop NAS, a rack server or a PC. Each bay lights up with its drive's health, and notifications say which tray to pull.
 - **Warranty and ownership.** Each drive keeps its purchase date, seller, price, warranty, location and notes. You get a reminder before the warranty ends.
 - **Pools, RAID and volumes.** Each host shows its ZFS pools, its Linux RAID arrays and how full each volume is.
@@ -70,6 +70,8 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 - **Encrypted agents with one-click updates.** Agent connections are encrypted and pinned to the server's key by default. Updates are one click and are checked against checksums.
 - **Backup and restore.** Download one file, encrypted if you like, and keep daily backups. Restoring needs no restart.
 - **Host updates and vulnerabilities, in one place.** Every host's OS and package updates, which are security updates, which known vulnerabilities (CVEs) affect what it runs, and whether it needs a restart. Update one host, Update All in turn, or set Automatic Updates, on hosts you allow. VMs, Proxmox containers and VPSes join too, for their updates alone.
+- **Eight themes.** Petrol by default, five more dark ones and two light ones, picked under **Settings → Appearance** or set to follow your device. Every page looks the same in each, and all text is checked to be easy to read.
+- **Two-factor sign-in.** Anyone can add a code from an authenticator app to their password, with one-time recovery codes. Steps a stolen session shouldn't take alone, like installing updates, making an API key or downloading a backup, ask for the password again.
 - **A security score for every host.** Updates, vulnerabilities and two dozen read-only checks of how each machine is set up (SSH, accounts, firewall, encryption, Defender, Gatekeeper and more) add up to a score and a grade, with the patches that would raise it most, a 30-day trend, and how to fix each failed check. Before anything installs, the new versions are checked for known vulnerabilities.
 
 ## Get started
@@ -105,7 +107,7 @@ The container reads the host's own drives, so it runs with `--privileged` and wi
 
 If you use Home Assistant and want your drives in it too (optional):
 
-1. In BmhDrives, create an API key under **Settings → API Keys**, with access *View And Run Self-Tests*.
+1. In BmhDrives, create an API key under **Settings → Connections → API Keys**, with access *View And Run Self-Tests*.
 2. Install the integration in Home Assistant (see [Home Assistant](#home-assistant)), then add it with the server's address and that key.
 
 To update, run `git pull && docker compose up -d --build`.
@@ -174,7 +176,7 @@ Or set `ADMIN_PASSWORD` before the first start. That creates the user `admin` (o
 **In the Home Assistant app**, open **Drives** in Home Assistant's sidebar. Home Assistant signs you in, so there's no password to make:
 
 - The first Home Assistant **administrator** to open it becomes BmhDrives' administrator.
-- Everyone else who opens it joins as a **viewer**. An administrator can give them another role under **Users** (see [Add users](#6-add-users)).
+- Everyone else who opens it joins as a **viewer**. An administrator can give them another role under **Settings → Users** (see [Add users](#6-add-users)).
 - To make the first administrator another way, set `admin_password` in the app's **Configuration** tab before the first start.
 
 ### 3. Add your hosts
@@ -382,7 +384,7 @@ Administrators manage people under **Settings → Users**. See [Add users](#6-ad
 
 <p align="center"><img src="docs/screenshot-activity.png" alt="Activity: sign-ins, self-tests started and changes, with who and from where" width="900"></p>
 
-**Activity** (administrators) is the log of everything people did in BmhDrives: sign-ins, failed sign-ins, self-tests started, and every change to a setting, host, drive, schedule, channel or user. Each line says who, from which address and when. Select a line to see exactly what changed. **Search Activity** finds lines by user or action. **Activity Log** under **Settings → Keep History** sets how long it's kept (forever by default).
+**Activity** (administrators) is the log of everything people did in BmhDrives: sign-ins, failed sign-ins, self-tests started, and every change to a setting, host, drive, schedule, channel or user. Each line says who, from which address and when. Select a line to see exactly what changed. **Search Activity** finds lines by user or action. **Activity Log** under **Settings → General → Keep History** sets how long it's kept (forever by default).
 
 ### Your account and theme
 
@@ -566,7 +568,7 @@ BmhDrives never does any of these:
 - wake a sleeping hard drive to read it, while **Read Hard Drives Only While Spinning** is on (the default)
 - wake a sleeping hard drive for a self-test without your say: a test you start asks first, and a schedule wakes drives only if you choose that for it
 
-The About page checks each of these settings against yours:
+**Settings → About** checks each of these settings against yours:
 
 | Setting | Recommended | Default |
 |---|---|---|
@@ -721,7 +723,7 @@ Administrators add channels under **Notifications → Add Channel**:
 
 | Channel | What you need |
 |---|---|
-| **Home Assistant** | A notify action such as `notify.mobile_app_pixel_9`, or `persistent_notification`. It uses the connection under **Settings → Home Assistant**, which the Home Assistant app sets up for you. |
+| **Home Assistant** | A notify action such as `notify.mobile_app_pixel_9`, or `persistent_notification`. It uses the connection under **Settings → Connections → Home Assistant**, which the Home Assistant app sets up for you. |
 | **Email** | The mail server, port, security (TLS, STARTTLS or none), sign-in, and the From and To addresses. |
 | **Discord** | A channel's webhook URL. |
 | **Telegram** | A bot token from @BotFather, and a chat ID or `@channel`. |
@@ -763,7 +765,7 @@ Install the integration in one of two ways:
 - **With HACS**: open **HACS → ⋮ → Custom repositories** and add this repository as an *Integration*.
 - **By hand**: copy `custom_components/bmhdrives` into Home Assistant's `config/custom_components/`, then restart Home Assistant.
 
-With the Home Assistant app, Home Assistant then finds the integration on its own. With Docker or Node.js, add it with the server's address and an API key from **Settings → API Keys**. It adds the following.
+With the Home Assistant app, Home Assistant then finds the integration on its own. With Docker or Node.js, add it with the server's address and an API key from **Settings → Connections → API Keys**. It adds the following.
 
 **For each drive**, a device under its host, with:
 
@@ -947,7 +949,7 @@ All of them are stored as hashes and can be revoked.
 
 **Backups**
 - Saved backups are readable only by the server's user (mode 600).
-- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, two-factor secrets and recovery codes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password and two-factor sign-in, and so does the administrator restoring it; enter the channel secrets again under Notifications. Set **Password For Saved Backups** under Settings so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
+- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, two-factor secrets and recovery codes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password and two-factor sign-in, and so does the administrator restoring it; enter the channel secrets again under **Settings → Notifications**. Set **Password For Saved Backups** under **Settings → Backups** so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
 
 ## Settings reference
 
@@ -967,7 +969,7 @@ All of them are stored as hashes and can be revoked.
 | `ADMIN_PASSWORD` | | Creates the first administrator at the first start (it must change its password when it first signs in). |
 | `ADMIN_USERNAME` | `admin` | The username of the administrator `ADMIN_PASSWORD` creates. |
 | `RESET_TWO_FACTOR` | | A username (or several, with commas) whose two-factor sign-in is turned off at start, for someone who lost their phone and recovery codes. Their sessions end, and it's in the Activity log. Remove it once they're signed in. |
-| `HA_URL`, `HA_TOKEN` | | Home Assistant's address and a long-lived token, for Home Assistant notifications outside the app. Also settable under Settings. |
+| `HA_URL`, `HA_TOKEN` | | Home Assistant's address and a long-lived token, for Home Assistant notifications outside the app. Also settable under **Settings → Connections**. |
 | `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
 | `OSV_URL`, `KEV_URL` | osv.dev, CISA | Where vulnerability data comes from, for a mirror. |
 | `SMARTCTL` | `smartctl` | The path to smartctl. |
@@ -975,6 +977,8 @@ All of them are stored as hashes and can be revoked.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 
 ### In the app (Settings)
+
+Most of these are under **Settings → General**; the table says where the others are. The theme is under **Settings → Appearance**, and is each person's own.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -987,8 +991,8 @@ All of them are stored as hashes and can be revoked.
 | Host Not Reporting After | 0 | 0 means after three missed readings. |
 | Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
 | Never Wake A Sleeping Drive | On | A sleeping drive is never woken to be read. |
-| Use HTTPS For The Web App | On | Under HTTPS. Browsers on plain HTTP from another machine move to HTTPS. |
-| Password For Saved Backups | None | Under Backups. With one, daily and saved backups are encrypted and keep the HTTPS key and tokens. |
+| Use HTTPS For The Web App | On | Under **Connections → HTTPS**. Browsers on plain HTTP from another machine move to HTTPS. |
+| Password For Saved Backups | None | Under **Backups**; it asks for your password. With one, daily and saved backups are encrypted and keep the HTTPS key and tokens. |
 | Look For New Drives Every | 6 hours | |
 | Wake Sleeping Drives Every | Never | Shown when Never Wake A Sleeping Drive is off. |
 | Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |
