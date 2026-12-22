@@ -47,7 +47,7 @@ function same(a, b) {
 export async function enroll(body, ip = null) {
   const t = await enrollToken({ create: false });
   if (!t?.token || !t.enabled || !same(String(body.token || ''), t.token)) {
-    throw new HttpError(401, 'This setup token isn’t valid. Copy the command again from Add Agent in BmhDrives.');
+    throw new HttpError(401, 'This setup token isn’t valid. Copy the command again from Add Host in BmhDrives.');
   }
   const machine = String(body.machine_id || '').trim().toLowerCase();
   if (!/^[a-z0-9._:-]{8,128}$/.test(machine)) throw new HttpError(400, 'The agent didn’t send a machine id. Update the agent.');
@@ -59,7 +59,7 @@ export async function enroll(body, ip = null) {
   // one, and then gets a new key for that host.
   let h = await db.get('SELECT * FROM hosts WHERE machine_id = ? AND local = 0', [machine]);
 
-  if (body.approval !== true) throw new HttpError(403, 'BmhDrives now asks you to approve new machines, and this agent is too old to ask. Install it again with the command from Add Agent.');
+  if (body.approval !== true) throw new HttpError(403, 'BmhDrives now asks you to approve new machines, and this agent is too old to ask. Install it again with the command from Add Host.');
   const secret = String(body.request || '');
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(secret)) throw new HttpError(400, 'The agent didn’t send a join request. Update the agent.');
   const facts = {
@@ -69,13 +69,13 @@ export async function enroll(body, ip = null) {
   };
   const r = await db.get('SELECT * FROM join_requests WHERE machine_id = ?', [machine]);
   if (!r) {
-    // A setup token can't flood the Agents page: 5 waiting requests per address, 100 in all.
+    // A setup token can't flood the Hosts page: 5 waiting requests per address, 100 in all.
     const waiting = await db.get("SELECT COUNT(*) AS n, SUM(ip IS ? ) AS mine FROM join_requests WHERE status = 'pending'", [facts.ip]);
-    if (waiting.n >= 100 || (facts.ip && waiting.mine >= 5)) throw new HttpError(429, 'Too many machines are waiting to join. Approve or decline them on the Agents page first.');
+    if (waiting.n >= 100 || (facts.ip && waiting.mine >= 5)) throw new HttpError(429, 'Too many machines are waiting to join. Approve or decline them on the Hosts page first.');
     const id = newId('j_');
     await db.run(`INSERT INTO join_requests(id, machine_id, secret_hash, name, platform, os, ip, drives, agent_version, status, created_at, last_seen)
       VALUES(?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`, [id, machine, sha256(secret), facts.name, facts.platform, facts.os, facts.ip, facts.drives, facts.agent_version, now, now]);
-    // At most 10 alerts an hour: every request still shows on the Agents page.
+    // At most 10 alerts an hour: every request still shows on the Hosts page.
     if (!overLimit('host_join_alert', 10, 3600000)) await emit('host_join', { level: 'warning', title: `${facts.name} wants to join BmhDrives${facts.drives != null ? ` with ${facts.drives} drive${facts.drives === 1 ? '' : 's'}` : ''}`,
       message: [[PLATFORM_LABEL[facts.platform], facts.os, facts.ip && `from ${facts.ip}`].filter(Boolean).join(' · '), 'Approve or decline it on the Drives page in BmhDrives.'].filter(Boolean).join('\n') });
     return { status: 202, body: { pending: true, retry_s: 10 }, changed: true };
@@ -85,7 +85,7 @@ export async function enroll(body, ip = null) {
     [facts.name, facts.platform, facts.os, facts.ip, facts.drives, facts.agent_version, now, status, secretHash, r.id]);
   if (r.status === 'declined') {
     await db.run('UPDATE join_requests SET last_seen = ? WHERE id = ?', [now, r.id]);
-    throw Object.assign(new HttpError(403, 'An admin declined this machine in BmhDrives. To ask again, remove it from Declined on the Agents page.'), { declined: true });
+    throw Object.assign(new HttpError(403, 'An admin declined this machine in BmhDrives. To ask again, remove it from Declined on the Hosts page.'), { declined: true });
   }
   const mine = crypto.timingSafeEqual(Buffer.from(sha256(secret)), Buffer.from(r.secret_hash));
   if (r.status === 'approved' && mine && h) {

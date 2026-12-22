@@ -5,9 +5,10 @@ import './theme.css';
 import './app.css';
 import './drives.css';
 import './updates.css';
+import './calm.css';
 import { Icon, Mark } from './icons.jsx';
 import { api, session, setAuthLost, AuthError } from './api.js';
-import { AppCtx, Field, Toasts, Asks, toast, Avatar, useIndicator } from './ui.jsx';
+import { AppCtx, Field, Toasts, Asks, toast, Avatar } from './ui.jsx';
 import { TestNotices } from './testnotices.jsx';
 import { Overview } from './pages/overview.jsx';
 import { Drive } from './pages/drive.jsx';
@@ -18,8 +19,8 @@ import { About, SUPPORT_URL } from './pages/about.jsx';
 import { Settings } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
-import { AgentList, AddAgent } from './pages/agents.jsx';
-import { Updates, UpdatesHost } from './pages/updates.jsx';
+import { AddAgent } from './pages/agents.jsx';
+import { Updates } from './pages/updates.jsx';
 import { Account } from './pages/account.jsx';
 import { applyTheme, chooseTheme } from './theme.js';
 
@@ -68,22 +69,24 @@ function Login({ setup, needCode, inHa, onDone }) {
   );
 }
 
-function ThemeSwitch({ onTheme }) {
-  const [mode, setMode] = useState(document.documentElement.dataset.theme || 'dark');
-  useEffect(() => { const on = () => setMode(document.documentElement.dataset.theme); addEventListener('bmhdrives-theme', on); return () => removeEventListener('bmhdrives-theme', on); }, []);
-  const pick = (next) => { setMode(chooseTheme(next, { animate: true })); onTheme(next); };
+const storedTheme = () => { try { return localStorage.getItem('bmhdrives.theme') || 'system'; } catch { return 'system'; } };
+
+// Light, dark or the device's own setting, always in view at the foot of the sidebar.
+function ThemeToggle({ value, onChange }) {
+  const opts = [['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', 'monitor', 'Match System']];
   return (
-    <div class="seg theme-seg" role="group" aria-label="Theme">
-      <button type="button" aria-pressed={mode === 'light'} onClick={() => pick('light')}><Icon name="sun" size={15} />Light</button>
-      <button type="button" aria-pressed={mode === 'dark'} onClick={() => pick('dark')}><Icon name="moon" size={15} />Dark</button>
+    <div class="theme-toggle" role="radiogroup" aria-label="Theme">
+      {opts.map(([v, icon, label]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} title={label} aria-label={label} onClick={() => onChange(v)}>
+          <Icon name={icon} size={15} /><span>{v === 'system' ? 'Auto' : label}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
-function ProfileMenu({ user, onSignOut, onTheme }) {
+function ProfileMenu({ user, onSignOut }) {
   const [open, setOpen] = useState(false);
-  const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark');
-  useEffect(() => { const on = () => setDark(document.documentElement.dataset.theme === 'dark'); addEventListener('bmhdrives-theme', on); return () => removeEventListener('bmhdrives-theme', on); }, []);
   const ref = useRef();
   useEffect(() => {
     if (!open) return undefined;
@@ -93,11 +96,9 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
     return () => { removeEventListener('pointerdown', away); removeEventListener('keydown', esc); };
   }, [open]);
   const close = () => setOpen(false);
-  const flip = () => { const next = dark ? 'light' : 'dark'; setDark(chooseTheme(next, { animate: true }) === 'dark'); onTheme(next); };
-  const admin = user.role === 'admin';
   return (
     <div class="profile" ref={ref}>
-      <button class="profile-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Account Menu For ${user.name}`} onClick={() => setOpen(!open)}><Avatar name={user.name} photo={user.photo} /></button>
+      <button class="profile-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Account Menu For ${user.name}`} onClick={() => setOpen(!open)}><Avatar name={user.name} photo={user.photo} size={28} /><span class="who-name">{user.name}</span></button>
       {open && (
         <div class="menu" role="menu">
           <a class="who" role="menuitem" href="#/account" onClick={close} aria-label="Account">
@@ -106,14 +107,6 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
             <Icon name="chevron" size={16} />
           </a>
           <hr />
-          {admin && <a role="menuitem" href="#/settings" onClick={close}><Icon name="cog" />Settings</a>}
-          {admin && <a role="menuitem" href="#/users" onClick={close}><Icon name="users" />Users</a>}
-          {admin && <a role="menuitem" href="#/activity" onClick={close}><Icon name="activity" />Activity</a>}
-          <a role="menuitem" href="#/about" onClick={close}><Icon name="drive" />About And Drive Care</a>
-          <button role="menuitemcheckbox" aria-checked={dark} class="switch" onClick={flip}>
-            <span><Icon name={dark ? 'moon' : 'sun'} />Dark Mode</span><span class="toggle" aria-checked={dark} aria-hidden="true" />
-          </button>
-          <hr />
           <button role="menuitem" onClick={() => { close(); onSignOut(); }}><Icon name="signOut" />Sign Out</button>
         </div>
       )}
@@ -121,11 +114,12 @@ function ProfileMenu({ user, onSignOut, onTheme }) {
   );
 }
 
+// The frame: a sidebar with the product, the places, and the account at its foot. On a phone it folds
+// into a top bar whose Menu opens the same list.
 function Shell({ user, setUser, route, onSignOut, children, attention, updatesAttention }) {
   const sees = ['operator', 'admin'].includes(user.role);
-  const [scrolled, setScrolled] = useState(false);
+  const admin = user.role === 'admin';
   const [menu, setMenu] = useState(false);
-  useEffect(() => { const on = () => setScrolled(scrollY > 4); addEventListener('scroll', on, { passive: true }); return () => removeEventListener('scroll', on); }, []);
   useEffect(() => setMenu(false), [route.join('/')]);
   useEffect(() => {
     if (!menu) return undefined;
@@ -133,35 +127,31 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, [menu]);
-  const nav = [['', 'Drives', attention], ...(sees ? [['updates', 'Updates', updatesAttention]] : []), ['hosts', 'Hosts'], ['schedules', 'Schedules'], ['alerts', 'Notifications'], ['agents', 'Agents']];
-  const current = route[0] === 'd' ? '' : route[0] === 'h' ? 'hosts' : route[0] || '';
-  // The menu toggling rewrites the nav's class, so the indicator is placed again then too.
-  const navRef = useIndicator(`${current}|${menu}`);
-  const saveTheme = (theme) => { setUser({ ...user, theme }); api('api/me', { method: 'PUT', body: { theme } }).catch(() => {}); };
+  const nav = [['', 'Drives', 'drive', attention], ...(sees ? [['updates', 'Updates', 'shield', updatesAttention]] : []), ['hosts', 'Hosts', 'server'], ['schedules', 'Schedules', 'calendar'], ['alerts', 'Notifications', 'bell']];
+  const more = [...(admin ? [['settings', 'Settings', 'cog'], ['users', 'Users', 'users'], ['activity', 'Activity', 'activity']] : []), ['about', 'About', 'eye']];
+  const current = route[0] === 'd' ? '' : route[0] === 'h' && route[2] === 'updates' && sees ? 'updates' : ['h', 'agents'].includes(route[0]) ? 'hosts' : route[0] || '';
+  const saveTheme = (theme) => { chooseTheme(theme, { animate: true }); setUser({ ...user, theme }); api('api/me', { method: 'PUT', body: { theme } }).catch(() => {}); };
+  const link = ([p, label, icon, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}><Icon name={icon} size={17} /><span>{label}</span>{n ? <span class="n">{n}</span> : null}</a>;
   return (
-    <>
-      <header class={`top ${scrolled ? 'scrolled' : ''}`}>
-        <div class="col">
-          <a class="brand" href="#/"><Mark size={24} />BmhDrives</a>
-          <nav class={`nav ${menu ? 'open' : ''}`} aria-label="Main" ref={navRef} onClick={() => setMenu(false)}>
-            {nav.map(([p, label, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}>{label}{n ? <span class="n">{n}</span> : null}</a>)}
-          </nav>
-          <div class="top-end">
-            <button class="btn small menu-btn" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>
-            <ProfileMenu user={user} onSignOut={onSignOut} onTheme={saveTheme} />
-          </div>
+    <div class={`app ${menu ? 'menu-open' : ''}`}>
+      <aside class="side">
+        <div class="side-top">
+          <a class="brand" href="#/"><Mark size={22} />BmhDrives</a>
+          <button class="btn small quiet menu-btn" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name={menu ? 'close' : 'menu'} size={18} />Menu</button>
         </div>
-      </header>
-      <main class="page col">{children}</main>
-      <footer class="foot col">
-        <span class="foot-links">
-          <span class="faint">BmhDrives {__VERSION__}</span>
-          <a href="#/about">About And Drive Care</a>
-          {SUPPORT_URL && <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={14} />Buy Me A Coffee</a>}
-        </span>
-        <ThemeSwitch onTheme={saveTheme} />
-      </footer>
-    </>
+        <nav class="side-nav" aria-label="Main" onClick={() => setMenu(false)}>
+          {nav.map(link)}
+          <div class="side-gap" />
+          {more.map(link)}
+        </nav>
+        <div class="side-foot">
+          <ThemeToggle value={user.theme || storedTheme()} onChange={saveTheme} />
+          <ProfileMenu user={user} onSignOut={onSignOut} />
+          <span class="faint side-version">{__VERSION__}{SUPPORT_URL ? <> · <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer">Buy Me A Coffee</a></> : null}</span>
+        </div>
+      </aside>
+      <main class="page">{children}</main>
+    </div>
   );
 }
 
@@ -224,12 +214,11 @@ function App() {
   if (user.must_change) page = <Account />;
   else if (!a) page = <Overview />;
   else if (a === 'd' && b) page = <Drive id={b} tab={c || 'overview'} key={b} />;
-  else if (a === 'hosts') page = <Hosts />;
-  else if (a === 'agents' && String(b || '').split('?')[0] === 'add' && can('admin')) page = <AddAgent />;
-  else if (a === 'agents') page = <AgentList />;
-  else if (a === 'h' && b) page = <Host id={b} key={b} />;
+  else if ((a === 'hosts' || a === 'agents') && b === 'add' && can('admin')) page = <AddAgent />;
+  else if (a === 'hosts' || a === 'agents') page = <Hosts />;
+  else if (a === 'h' && b) page = <Host id={b} tab={c || 'drives'} key={b} />;
   else if (a === 'updates' && !can('operator')) page = <Overview />;
-  else if (a === 'updates' && b) page = <UpdatesHost id={b} key={b} />;
+  else if (a === 'updates' && b) page = <Host id={b} tab="updates" key={b} />;
   else if (a === 'updates') page = <Updates />;
   else if (a === 'schedules') page = <Schedules />;
   else if (a === 'alerts' || a === 'notifications') page = <Alerts preset={b} key={b || ''} />;

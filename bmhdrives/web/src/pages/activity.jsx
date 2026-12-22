@@ -24,7 +24,7 @@ export function Activity() {
   useEffect(() => { const t = setTimeout(() => load(false), q ? 300 : 0); return () => clearTimeout(t); }, [q]);
   return (
     <>
-      <div class="title-row"><div><h1>Activity</h1><p>Sign-ins, self-tests started and every change.</p></div></div>
+      <div class="title-row"><h1>Activity</h1></div>
       <div class="panel">
         <div class="toolbar" style={{ marginBottom: 14 }}>
           <input class="input" style={{ maxWidth: 260 }} placeholder="Search activity" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Search Activity" />

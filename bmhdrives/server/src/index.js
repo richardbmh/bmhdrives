@@ -52,7 +52,7 @@ async function onRequest(req, res) {
   const agentFile = /^\/agent\/([a-z.0-9-]+)$/.exec(p)?.[1];
   if (agentFile) {
     if (!Object.hasOwn(AGENT_FILES, agentFile)) return json(res, 404, { error: 'That file doesn’t exist.' });
-    if (!isSecure(req) && (await prefs()).agentsHttpsOnly) return json(res, 403, { error: 'BmhDrives only hands out the agent over HTTPS. Copy the command again from Agents in BmhDrives.' });
+    if (!isSecure(req) && (await prefs()).agentsHttpsOnly) return json(res, 403, { error: 'BmhDrives only hands out the agent over HTTPS. Copy the command again from Add Host in BmhDrives.' });
     return sendFile(req, res, path.join(config.agentDir, agentFile), AGENT_FILES[agentFile], 'no-cache');
   }
   serveStatic(req, res, config.webDir, p === '/' ? '/index.html' : p);

@@ -8,6 +8,13 @@ One name for each thing, used the same way in the web app, notifications, Home A
 - **Sentence case**: help text, descriptions, notifications, toasts, confirmations and errors.
 - No period on labels, buttons or reason phrases. Help text that is one short phrase has no period.
 
+## Fewer words
+
+- A page title stands alone: no subtitle that repeats it.
+- Say a thing once. If a label, a count or a button already says it, the help text doesn't.
+- Help text is a phrase, not a paragraph. Details go in the README.
+- Where something has to change on the host itself, show the exact command, with Copy, right there.
+
 ## Glossary
 
 | Term | Means | Don't say |
@@ -29,13 +36,14 @@ One name for each thing, used the same way in the web app, notifications, Home A
 | Updates · Security Updates | OS and package updates waiting on a host, and the ones its system marks as security fixes | patches, upgrades |
 | Vulnerability | A known security flaw (a CVE) in software a host runs. Vulnerable: one attackers use, or a critical or high one with a fix out | CVE (in prose), exploit |
 | Update All · Automatic Updates | Updating chosen hosts in turn; a host's own update timetable | bulk update, auto-patching |
+| Remote Updates | Whether BmhDrives may install a host's updates: Automatic, Manual, Host Must Allow, Off or Report Only | remote patching |
 
 ## The four secrets
 
 | Name | Looks like | What it's for |
 |---|---|---|
 | Setup Code | 8 digits | Creates the first administrator account. Printed in the server log at first start |
-| Enrollment Token | `bde_…` | Lets a new host's agent join BmhDrives. It's in the install commands |
+| Enrollment Token | `bde_…` | Lets a new host's agent ask to join BmhDrives. It's in the commands on Add Host |
 | Agent Key | `bda_…` | Each agent's own key, given to it when it joins |
 | API Key | `bdk_…` | Lets the Home Assistant integration or a script use BmhDrives |
 
@@ -45,7 +53,7 @@ One name for each thing, used the same way in the web app, notifications, Home A
 |---|---|
 | Viewer | View drives, hosts, self-tests and notifications |
 | Operator | Viewer, plus run self-tests and edit drive details and schedules |
-| Administrator | Operator, plus hosts, agents, notifications, settings and users |
+| Administrator | Operator, plus hosts and their agents, notifications, settings and users |
 
 ## Notifications
 

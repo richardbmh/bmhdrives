@@ -47,7 +47,7 @@ test('Home Assistant integration: translations match strings.json, and the manif
   assert.equal(m.domain, 'bmhdrives');
 });
 
-test('agent image: the Agents page and README pull the image the Images workflow publishes', () => {
+test('agent image: the Hosts page and README pull the image the Images workflow publishes', () => {
   const workflow = read('.github/workflows/images.yml');
   assert.match(workflow, /image: bmhdrives-agent\s+context: bmhdrives\/agent/);
   const owner = read('repository.yaml').match(/github\.com\/([^/\s]+)\//)?.[1];

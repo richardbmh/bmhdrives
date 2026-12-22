@@ -182,7 +182,7 @@ Or set `ADMIN_PASSWORD` before the first start. That creates the user `admin` (o
 
 A *host* is any machine whose drives BmhDrives watches. The server's own machine is already one. For every other machine, you install a small agent with one command, and approve it.
 
-Administrators add hosts under **Agents → Add Agent**:
+Administrators add hosts with **Hosts → Add Host**:
 
 1. Pick what the host runs.
 2. Copy the one command shown.
@@ -196,9 +196,9 @@ The command carries three things:
 
 The token only lets a machine **ask** to join. Nothing joins until an administrator says yes:
 
-1. The agent starts and asks to join. At the top of the **Drives**, **Agents** and **Add Agent** pages, administrators see a card such as **pve-01 wants to join BmhDrives with 4 drives**, with what it runs, the address it asked from, and when.
+1. The agent starts and asks to join. At the top of the **Drives**, **Hosts** and **Add Host** pages, administrators see a card such as **pve-01 wants to join BmhDrives with 4 drives**, with what it runs, the address it asked from, and when.
 2. Select **Approve**, and it joins within seconds: it gets its own **Agent Key** (`bda_…`), and the host and its drives appear. Select **Decline**, and it gets no key and can't join.
-3. Declined machines are listed under **Declined** on the Agents page. **Allow Again** lets one ask again.
+3. Declined machines are listed under **Declined** on the Hosts page. **Allow Again** lets one ask again.
 
 While it waits, the agent asks again every few seconds and reads nothing. A request that nobody answers is dropped once its agent has stopped asking for a week. The notification **A machine asks to join BmhDrives** (on by default) tells you when one is waiting.
 
@@ -216,7 +216,7 @@ A host that BmhDrives already knows, such as one where you run the command again
 Good to know:
 
 - **No duplicates.** Running a command again on the same host asks to join again, and approving it gives that host a new key.
-- **You can replace or turn off the Enrollment Token** on the Add Agent page once your hosts are set up. Hosts already set up keep working.
+- **You can replace or turn off the Enrollment Token** on the Add Host page once your hosts are set up. Hosts already set up keep working.
 - **Hosts from before 0.5.0 stay connected.** Approval applies only to machines that join from now on. Agents older than 0.5.0 can't ask for approval, so a new machine needs the current install command.
 - **A host's own key also works.** Use `BMHDRIVES_KEY=bda_…`, from the host's page, in place of the Enrollment Token.
 - **The agent only connects out.** It reads drives with `smartctl`, and starts or stops a self-test when asked. It never writes to a drive.
@@ -244,7 +244,7 @@ In Home Assistant, every notification is also an event you can automate on, even
 
 ### 6. Add users
 
-Administrators add people under **Users**, in the profile menu at the top right. Each person gets one of three roles:
+Administrators add people under **Users**, in the sidebar. Each person gets one of three roles:
 
 | Role | Can |
 |---|---|
@@ -281,24 +281,23 @@ Open **Settings → Backup And Restore** and select **Download Backup**. Give it
 
 - **Draw your bays.** On each host's page, **Edit Bays** draws the machine as it looks, and notifications then say which tray to pull. See [Bays](#bays).
 - **Fill in warranties** on each drive's **Details & Warranty** tab, to get a reminder before one ends.
-- **Check your settings.** **About And Drive Care**, in the footer and the profile menu, compares your settings with the recommended ones.
+- **Check your settings.** **About**, in the sidebar, compares your settings with the recommended ones.
 
 ## Using BmhDrives
 
-The menu along the top has **Drives**, **Hosts**, **Schedules**, **Notifications** and **Agents**. Your picture at the top right opens the profile menu: **Account**, and for administrators **Settings**, **Users** and **Activity**, then **About And Drive Care**, **Dark Mode** and **Sign Out**. Every page updates by itself as reports come in, so there's nothing to refresh.
+The sidebar on the left has **Drives**, **Updates** (operators and administrators), **Hosts**, **Schedules** and **Notifications**. Under them are **Settings**, **Users** and **Activity** for administrators, and **About** for everyone. At the bottom, **Light**, **Dark** and **Auto** switch the theme, and your name opens **Account** and **Sign Out**. Every page updates by itself as reports come in, so there's nothing to refresh.
 
 ### The Drives page
 
-The home page, **Status**, tells you first whether any drive needs you:
+The home page, **Drives**, tells you first whether any drive needs you:
 
-- **The summary row** counts **Drives**, **Healthy**, **Replace Soon**, **Unhealthy** and **Self-Tests Running**. Select **Drives**, **Replace Soon** or **Unhealthy** to show those drives in the list below.
+- **The summary row** counts **Drives** (with any missing or running a self-test), **Healthy**, **Replace Soon** and **Unhealthy**. Select **Drives**, **Replace Soon** or **Unhealthy** to show those drives in the list below.
 - **Needs Attention** lists every drive that isn't Healthy, with its first reason, plus Healthy drives that are **Trending Worse**. When a trend projects the next grade, the row says when: *Unhealthy in about 5 weeks at this pace*.
 - **All Drives** lists every drive with its host, health, temperature, power-on time, size and last self-test.
   - **Search Drives** finds a drive by name, model, serial number, device, host or location. Press `/` to jump to the search box, and `Esc` to clear it.
   - **Show** narrows the list to **Needs Attention**, **HDD**, **SSD** or **NVMe**.
   - Select a column's heading to sort by it, and again to reverse it. The sort is remembered in this browser.
   - A row flashes when its drive's health changes. Select a row, or press `Enter` on it, to open the drive.
-- **Agents** lists each host's agent and whether it's connected. **See All** opens the Agents page.
 - **Bays** draws every host whose bays you've set up, each bay lit by its drive's health.
 - **Recent Activity** shows the latest notifications. **See All** opens the Notifications page.
 
@@ -327,48 +326,33 @@ A drive's page has six tabs:
 
 ### Hosts and a host's page
 
-<p align="center"><img src="docs/screenshot-hosts.png" alt="Hosts: five machines, whether each is reporting, and their drives' health" width="900"></p>
+<p align="center"><img src="docs/screenshot-hosts.png" alt="Hosts: eight hosts, whether each is connected, their drives' health, whether the connection is encrypted, and the agent version, with one agent to update" width="900"></p>
 
-**Hosts** lists every machine BmhDrives watches: whether it's reporting, how many drives it has and how healthy they are, when it last reported, and its agent's version. Select one to open its page.
+**Hosts** lists every machine, VM and container BmhDrives watches: whether it's connected, how many drives it has and how healthy they are, its type, whether its agent's connection is **Encrypted**, and the agent's version. Filter by type and sort by any column. Administrators see **Update** beside an agent that's out of date or on plain HTTP, **Update Agents** to update all of them, and **Add Host**. Select a host to open its page.
 
-<p align="center"><img src="docs/screenshot-host.png" alt="A TrueNAS host: its six bays and two M.2 slots lit by drive health, and its drives with warranty status" width="900"></p>
+<p align="center"><img src="docs/screenshot-host.png" alt="A TrueNAS host's Drives tab: its drives with warranty status, its ZFS pools, and its six bays and two M.2 slots lit by drive health" width="900"></p>
 
-A host's page has these sections, from top to bottom:
+A host's page shows whether it's connected, what it runs, its processor and memory and how long it has been up, then three tabs:
 
-- **Header**: whether the host is reporting and what it runs, then its number of drives, when it last reported, how often it's read and how long it has been up.
-- **Drives**: every drive on the host, with its warranty.
-- **Pools And Arrays**: ZFS pools and Linux RAID arrays, with their health, their drives and their last scrub or rebuild.
-- **Volumes**: how full each volume is.
-- **Bays**: its chassis, drawn as it looks.
-- **Agent** status (hosts with an agent): whether the agent is connected and encrypted, its version and whether an update is available, how long it has run, its memory, and how long its last reading took. Administrators can update it from here.
-- **Host Settings** (administrators): reading options for this host only, such as its name, how often to read it, sleeping drives, extra drives behind a RAID card, and drives to skip. Empty fields use the defaults from Settings.
-- **Agent** controls, or **This Server** for the server's own machine (administrators): **Replace Agent Key**, **Turn Off** to stop reading the host for a while, **Delete Host** to remove it with its drives and history, and the command to remove the agent from the machine.
+- **Drives**: every drive on the host with its warranty, then **Pools And Arrays** (ZFS pools and Linux RAID with their health, drives and last scrub or rebuild), **Volumes** (how full each is) and **Bays** (its chassis, drawn as it looks). **Read Now** asks for a fresh reading, and **Edit Bays** draws its bays (see [Bays](#bays)). A VM, container or VPS with drives turned off has no Drives tab.
+- **Updates** (operators and administrators): its security score, updates, vulnerabilities, update history and **Remote Updates**. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
+- **Settings** (administrators): the **Agent** (its version with **Update**, its connection, last contact, how long it has run and its memory), the **Host** reading options for this host only (name, how often to read it, sleeping drives, pools, and under **Extra And Skipped Drives**, drives behind a RAID card and drives to skip; empty fields use the defaults from Settings), and **Manage**: **Turn Off** to stop reading it for a while, **Replace Agent Key**, **Delete Host** to remove it with its drives and history, and the command to remove the agent from the machine.
 
-**Read Now** asks this host for a fresh reading, and **Edit Bays** draws its bays (see [Bays](#bays)).
+When an agent is out of date, the host's page says so at the top, with **Update**.
 
-### Agents
+<p align="center"><img src="docs/screenshot-host-settings.png" alt="A host's Settings tab: its agent, out of date and on plain HTTP, with Update; its reading options; and Turn Off, Replace Agent Key and Delete Host" width="900"></p>
 
-<p align="center"><img src="docs/screenshot-agents.png" alt="The Agents page: five agents, four encrypted, one waiting for an update" width="900"></p>
+#### Add Host
 
-**Agents** lists every host's agent. For each agent it shows:
+<p align="center"><img src="docs/screenshot-add-host.png" alt="Add Host: pick the system, then copy one command" width="900"></p>
 
-- whether it's connected and when it was last seen
-- whether its connection is **Encrypted**
-- its version and how many drives it reports
-
-**Update** and **Update All** bring agents up to this server's version. The **Encryption** panel shows the server's certificate and key pin, and how many agents still use plain HTTP.
-
-#### Add Agent
-
-<p align="center"><img src="docs/screenshot-add-agent.png" alt="Add Agent: pick the system, copy one command" width="900"></p>
-
-Pick what the host runs, then copy the one command shown and paste it on that host. The host then asks to join, and you approve it at the top of the page. See [Add your hosts](#3-add-your-hosts).
+Pick what the host runs, then copy the one command shown and paste it on that host. **Remote Updates** decides whether BmhDrives may install the host's updates: **Ask On The Host** (the command asks whoever runs it, and no is the default), **Allow** or **Don't Allow**. The host then asks to join, and you approve it at the top of the page. See [Add your hosts](#3-add-your-hosts).
 
 ### Updates
 
 <p align="center"><img src="docs/screenshot-updates.png" alt="The Updates page: eight hosts, four vulnerable, one up to date, with their updates and vulnerabilities" width="900"></p>
 
-**Updates** (operators and administrators) opens on the **Security Score** of all your hosts, its trend over 30 days, and the **Biggest Wins**: the hosts whose waiting updates would raise the score most, each with **Install…**. Below, every host shows its score and grade, Up To Date, Updates Waiting, Security Updates Waiting, Vulnerable (a known exploited vulnerability, or a critical or high one with a fix out) or Restart Needed, how many updates wait, the vulnerabilities by severity, its type (machine, VM or container) and whether it takes updates from here. Filter by state or type, sort by any column, and press a count in the strip to show those hosts. **Check All For Updates** asks every agent to check again, and **Update All…** (administrators) updates the hosts you pick in turn. Select a host to see its security checks, its updates, its vulnerabilities, its update history with each run's output, and its update settings. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
+**Updates** (operators and administrators) opens on the **Security Score** of all your hosts, its trend over 30 days, and the **Biggest Wins**: the hosts whose waiting updates would raise the score most, each with **Install**. The counts below (**Up To Date**, **Updates Waiting**, **Security Updates**, **Vulnerable**, **Restart Needed**, and **Not Checked** when any host isn't) are also the filters: press one to show those hosts. Every host shows its score and grade, its state, how many updates wait, its vulnerabilities by severity, its type, and its **Remote Updates**: **Automatic**, **Manual**, **Host Must Allow**, **Off** or **Report Only**. Search, filter by type, and sort by any column. **Check All** asks every agent to check again, and **Update All…** (administrators) updates the hosts you pick in turn. Select a host to open its Updates tab. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
 
 <p align="center"><img src="docs/screenshot-updates-host.png" alt="A Proxmox host's security score of 45 with its failed checks, its eight waiting updates, an exploited vulnerability, a restart needed, and weekly security updates" width="900"></p>
 
@@ -398,45 +382,49 @@ Administrators manage people here. See [Add users](#6-add-users).
 
 ### Your account and theme
 
-**Account**, at the top of the profile menu, is where anyone changes their own:
+**Account**, under your name at the bottom of the sidebar, is where anyone changes their own:
 
 - **Profile**: name, email and photo
 - **Appearance**: dark, light, or the same as the system
 - **Password**: current password, then the new one twice
 
-**Dark Mode** in the profile menu and the switch in the footer change the theme too. The choice follows your account to every browser.
+The **Light**, **Dark** and **Auto** switch at the bottom of the sidebar changes it in one click. **Auto** follows your device. The choice follows your account to every browser.
 
 ### About and drive care
 
 <p align="center"><img src="docs/screenshot-about.png" alt="About: what BmhDrives does to your drives, and your settings against the recommended ones" width="900"></p>
 
-**About And Drive Care** lists everything BmhDrives does to your drives, what each costs, and what BmhDrives never does. It also checks your settings against the recommendations, with **Recommended** or **Review** beside each (see [Drive care](#drive-care-and-recommended-settings)).
+**About** lists everything BmhDrives does to your drives, what each costs, and what BmhDrives never does. It also checks your settings against the recommendations, with **Recommended** or **Review** beside each (see [Drive care](#drive-care-and-recommended-settings)).
 
 ### Settings
 
-<p align="center"><img src="docs/screenshot-settings.png" alt="Settings: health rules, readings, history, Home Assistant, API keys and backups" width="900"></p>
+<p align="center"><img src="docs/screenshot-settings.png" alt="Settings: health rules, readings, updates, history, HTTPS, Home Assistant, API keys and backups" width="900"></p>
 
 **Settings** (administrators) has these sections:
 
 - **Health Rules**: temperature unit, heat limits, SSD life used limit, age limit and warranty reminder
 - **Readings**: how often hosts are read, when a host counts as not reporting, and sleeping drives
+- **Updates**: osv.dev lookups, exploited-vulnerability marks, how often hosts check, and the security updates reminder
 - **Keep History**: how long attribute history, temperatures and the activity log are kept
+- **HTTPS**: the certificate and key pin, how many agents still use plain HTTP, **Only Accept Agents Over HTTPS** and **Use HTTPS For The Web App**
 - **Home Assistant**: the connection used for Home Assistant notifications
 - **API Keys**: keys for the Home Assistant integration and your own scripts
-- **Backup And Restore**: see [Backup and restore](#backup-and-restore)
+- **Backups**: see [Backup and restore](#backup-and-restore)
+
+A change to the first four sections shows a **Save Settings** bar at the bottom, with **Undo**.
 
 Every setting is listed under [In the app (Settings)](#in-the-app-settings).
 
-### On a phone, and in the light theme
+### Light and dark, and on a phone
 
 <table>
 <tr>
-<td width="70%"><img src="docs/screenshot-light.png" alt="The Drives page in the light theme"></td>
+<td width="70%"><img src="docs/screenshot-dark.png" alt="The Drives page in the dark theme"><br><img src="docs/screenshot-dark-updates.png" alt="The Updates page in the dark theme"></td>
 <td width="30%"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone"></td>
 </tr>
 </table>
 
-On a phone, tables become cards and the menu folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
+Every page comes in light and dark, with the same layout. On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
 
 ## Grades
 
@@ -625,7 +613,7 @@ The host's drive table shows when each warranty ends. A drive gets an amber badg
 
 ## Host updates and vulnerabilities
 
-Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's own tools, and **Check Now** on a host checks at once:
+Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's own tools, and **Check Now** on a host's Updates tab checks at once:
 
 | System | Updates | Security updates | Vulnerabilities | Install from BmhDrives |
 |---|---|---|---|---|
@@ -675,8 +663,10 @@ Before any update installs, by hand, with Update All or on a schedule, BmhDrives
 
 Updates install only on a host allowed twice:
 
-1. **On the machine itself.** Turn on **Allow Updates From BmhDrives** on Add Agent before copying the command, or set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart the agent. Without it, the machine reports its updates and never installs any for BmhDrives. The machine can hold BmhDrives to less: `BMHDRIVES_UPDATES=security` allows security updates only, and `BMHDRIVES_REBOOT=never` means BmhDrives never restarts it, whatever is asked from here.
-2. **In BmhDrives**, with **Allow Updates From BmhDrives** in the host's Update Settings (administrators).
+1. **On the machine itself.** A new install asks in the terminal: *Let BmhDrives install this machine's OS updates when an administrator asks? [y/N]*. No is the default, and with no terminal (a script) the answer is no. **Remote Updates** on Add Host can put the answer in the command instead (**Allow** or **Don't Allow**). For a host that's already installed, its **Updates** tab shows the one command to run on it, with **Copy**: it runs the installer again with `BMHDRIVES_UPDATES=allow`, keeping the agent's address, key and pin, and restarts the agent. By hand, set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart it. Without it, the machine reports its updates and never installs any for BmhDrives. The machine can hold BmhDrives to less: `BMHDRIVES_UPDATES=security` allows security updates only, and `BMHDRIVES_REBOOT=never` means BmhDrives never restarts it, whatever is asked from here.
+2. **In BmhDrives**, with **Install From BmhDrives** under the host's **Remote Updates** (administrators).
+
+BmhDrives never turns on the machine's side itself: that stays with whoever runs the machine, so a stolen administrator session alone can't start installs on a machine that didn't agree.
 
 The agent must connect over HTTPS set up by the install command, like agent updates. BmhDrives sends only which updates (security or all) and whether to restart if needed, never a command or a package name. The agent runs a fixed command for its package manager, from the repositories the machine already uses and keeping its configuration files, in a systemd unit of its own so that restarting services can't stop it halfway. Its output streams to the host's **Update History**. Updates can't be stopped once they start; one that is still waiting can be cancelled.
 
@@ -684,25 +674,27 @@ Each dialog says in one line what will happen before anything starts: how many u
 
 - **Install Updates** on a host: you type the host's name, and your password, to confirm.
 - **Update All**: pick the hosts (all, or only machines, VMs or containers), one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts, and your password, to confirm.
-- **Automatic Updates** in a host's Update Settings: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
-- **Restart Afterwards If Needed** restarts the host a minute after its updates, only when they need it. The host shows as restarting rather than not reporting. Proxmox hosts with running VMs or containers aren't restarted.
+- **Automatic Updates** under a host's Remote Updates: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
+- **Restart If Needed** restarts the host a minute after its updates, only when they need it. The host shows as restarting rather than not reporting. Proxmox hosts with running VMs or containers aren't restarted.
 
-The **Remote Updates** column on the Updates page shows for each host whether it takes updates from here: **Automatic** (on a schedule), **By hand**, **Not yet** (allowed here but not on the machine), **Off** or **Report only** (TrueNAS and Unraid update themselves).
+The **Remote Updates** column on the Updates page shows for each host whether it takes updates from here: **Automatic** (on a schedule), **Manual**, **Host Must Allow** (allowed here but not on the machine: its page has the command), **Off** or **Report Only** (TrueNAS and Unraid update themselves).
+
+<p align="center"><img src="docs/screenshot-remote-updates.png" alt="A VM's Updates tab: its score, updates and vulnerabilities, and Remote Updates with the command that allows updates on the machine, with Copy" width="900"></p>
 
 Only people can install updates: API keys can't, even with control access. The same password check guards adding an administrator, giving more access, resetting a password, making an API key and restoring a backup, so a stolen session can't make a second admin to get around it. Installing updates, Update All, and turning on remote updates or a wider schedule ask for the administrator's password again (people signed in through Home Assistant have none, so the typed confirmation stands alone); five wrong passwords pause it for a few minutes. Turning anything off never asks. Viewers don't see the Updates page, since it lists which hosts are vulnerable. Every update, scheduled ones included, every wrong password and every change to these settings is in the Activity log with who did it.
 
 <p align="center"><img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, by type, one at a time, stop at the first failure" width="700"></p>
 
-**Notifications for updates.** Send them anywhere a channel goes; on the Updates page, **Get A Telegram Message When Updates Finish Or New Ones Arrive** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
+**Notifications for updates.** Send them anywhere a channel goes; on the Updates page, **Telegram Alerts For Updates** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
 
 <p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel: three steps, Find My Chat, and the update notifications" width="600"></p>
 <p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>
 
 ### VMs, containers and VPSes
 
-A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Agent. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
+A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Host. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
 
-<p align="center"><img src="docs/screenshot-add-agent-vm.png" alt="Add Agent for a VM, CT or VPS: updates only, with Allow Updates From BmhDrives" width="900"></p>
+<p align="center"><img src="docs/screenshot-add-host-vm.png" alt="Add Host for a VM, CT or VPS: updates only, with Remote Updates" width="900"></p>
 
 ## Notification channels
 
@@ -800,7 +792,7 @@ actions:
 
 ## Backup and restore
 
-Administrators find these under **Settings → Backup And Restore**:
+Administrators find these under **Settings → Backups**:
 
 - **Download Backup** saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
   - A password (at least 8 characters) encrypts the file with AES-256-GCM.
@@ -810,7 +802,7 @@ Administrators find these under **Settings → Backup And Restore**:
   - **Keep Daily Backups** sets how many are kept (7 by default; 0 turns them off).
   - They sit on the same disk as BmhDrives, so download one now and then.
   - A failed daily backup sends a notification.
-  - **Save Backup Now** makes one right away.
+  - **Save On Server** makes one right away.
 - **Restore** works from the list or from **Restore From File**:
   1. It checks the file first: format, password, database integrity and version.
   2. It saves the current data as a **Before Restore** backup.
@@ -829,15 +821,15 @@ BmhDrives serves HTTPS on port **8443** with its own certificate. It makes the c
 
 **The web app uses HTTPS too.** A browser that opens BmhDrives over plain HTTP (port 8097) from another machine moves to HTTPS on 8443, so passwords and sessions never cross the network in the clear. Sign-in and sessions over plain HTTP are refused. Scripts and the Home Assistant integration can still use HTTP with an API key, and agents follow their own setting (below). Opening BmhDrives on the server itself (`localhost`) and Home Assistant's panel stay on HTTP.
 
-Browsers warn about BmhDrives' own certificate, because no public authority signed it. Accept the warning at your own risk, or put BmhDrives behind a reverse proxy with a trusted certificate (see [Security](#security)): a proxy that tells BmhDrives the request came over HTTPS (`X-Forwarded-Proto: https`) is never moved. **Download Certificate** under **Encryption** on the Agents page gives you the certificate and its SHA-256 fingerprint, if you'd rather trust it in your system; some browsers may still warn. To turn this off, use **Use HTTPS For The Web App** on the same page. If HTTPS can't be reached, set `WEB_HTTPS_ONLY=off` to get back in. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to it.
+Browsers warn about BmhDrives' own certificate, because no public authority signed it. Accept the warning at your own risk, or put BmhDrives behind a reverse proxy with a trusted certificate (see [Security](#security)): a proxy that tells BmhDrives the request came over HTTPS (`X-Forwarded-Proto: https`) is never moved. **Download Certificate** under **HTTPS** in Settings (in **Why browsers warn, and the certificate**) gives you the certificate and its SHA-256 fingerprint, if you'd rather trust it in your system; some browsers may still warn. To turn this off, use **Use HTTPS For The Web App** on the same page. If HTTPS can't be reached, set `WEB_HTTPS_ONLY=off` to get back in. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to it.
 
-Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** on the Agents page. BmhDrives then refuses plain-HTTP reports and agent downloads.
+Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** under **HTTPS** in Settings. BmhDrives then refuses plain-HTTP reports and agent downloads.
 
 To use your own certificate, set `TLS_CERT` and `TLS_KEY`. Agents then check the certificate against the system's certificate authorities instead of a pin. To add names such as `nas.home.lan` to BmhDrives' own certificate, set `TLS_NAMES`.
 
 ## Keep agents up to date
 
-A host's page shows its agent in detail:
+A host's **Settings** tab shows its agent:
 
 - its address
 - how long it has been running
@@ -855,7 +847,7 @@ A host's page shows its agent in detail:
 
 If the agent uses plain HTTP and BmhDrives uses your own trusted certificate, the same button moves it to HTTPS. The agent tries the new address first, and keeps the old one if that fails. With BmhDrives' own certificate, run the HTTPS install command on that machine once instead: a key pin sent over plain HTTP could come from anyone on the network, so agents refuse it, and they take new code only over HTTPS that the install command set up.
 
-**Update All** updates every agent that needs it. Agents from 0.2.0 can't update themselves, so run the new install command on those hosts once. The Home Assistant agent app and the Docker image update the usual way for their platform.
+**Update Agents** on the Hosts page updates every agent that needs it. Agents from 0.2.0 can't update themselves, so run the new install command on those hosts once. The Home Assistant agent app and the Docker image update the usual way for their platform.
 
 ## Ports and connections
 
@@ -872,7 +864,7 @@ Both listen on every network interface. Change them with `HTTP_PORT` and `HTTPS_
 
 What you can close:
 
-- **8097 from other machines**, once every agent shows **Encrypted** on the Agents page and nothing else uses it: you then reach BmhDrives on 8443 only, like Proxmox on 8006. Keep it open if the Home Assistant integration (outside the app) or a script talks to BmhDrives over HTTP, or a reverse proxy points at it.
+- **8097 from other machines**, once every agent shows **Encrypted** on the Hosts page and nothing else uses it: you then reach BmhDrives on 8443 only, like Proxmox on 8006. Keep it open if the Home Assistant integration (outside the app) or a script talks to BmhDrives over HTTP, or a reverse proxy points at it.
 - **8443**, in the Home Assistant app, if BmhDrives only reads Home Assistant's own drives and you open it from the sidebar: the sidebar panel and the integration reach the app inside Home Assistant. Keep 8097: Home Assistant's watchdog checks the app through it. Agents on other machines need 8443.
 - Never publish either port to the internet. BmhDrives is built for a local network; put it behind a VPN or a reverse proxy with sign-in if you need it from outside.
 
@@ -924,7 +916,7 @@ All of them are stored as hashes and can be revoked.
 - A host can report up to 256 drives, and Markdown in drive names stays literal in notifications.
 - Installing OS updates needs the machine's own consent (`BMHDRIVES_UPDATES=allow`, or `security` for security updates only; `BMHDRIVES_REBOOT=never` blocks restarts) and HTTPS set up by the install command. BmhDrives sends only which updates and whether to restart; package names come from the agent's own check and go to the package manager as arguments, never through a shell.
 - The security checks only read, and send yes or no and counts: no password hashes or account names from `/etc/shadow`.
-- The Enrollment Token stays on each agent host, so an agent can set itself up again after losing its key. After installing a batch of agents, select **Replace Enrollment Token** on the Add Agent page: hosts already set up keep their keys.
+- The Enrollment Token stays on each agent host, so an agent can set itself up again after losing its key. After installing a batch of agents, select **Replace** under Enrollment Token on the Add Host page: hosts already set up keep their keys.
 
 **Behind a reverse proxy**
 - Set `TRUST_PROXY=1`. Sign-in throttling then sees the real client address, and `X-Forwarded-Proto` counts as HTTPS.
@@ -971,17 +963,17 @@ All of them are stored as hashes and can be revoked.
 | Read Every | 60 min | Each host can change it. |
 | Host Not Reporting After | 0 | 0 means after three missed readings. |
 | Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
-| Read Hard Drives Only While Spinning | On | A sleeping drive is never woken to be read. |
-| Use HTTPS For The Web App | On | Agents page, under Encryption. Browsers on plain HTTP from another machine move to HTTPS. |
-| Password For Saved Backups | None | Under Backup And Restore. With one, daily and saved backups are encrypted and keep the HTTPS key and tokens. |
+| Never Wake A Sleeping Drive | On | A sleeping drive is never woken to be read. |
+| Use HTTPS For The Web App | On | Under HTTPS. Browsers on plain HTTP from another machine move to HTTPS. |
+| Password For Saved Backups | None | Under Backups. With one, daily and saved backups are encrypted and keep the HTTPS key and tokens. |
 | Look For New Drives Every | 6 hours | |
-| Wake A Sleeping Drive Every | Never | Shown when Read Hard Drives Only While Spinning is off. |
+| Wake Sleeping Drives Every | Never | Shown when Never Wake A Sleeping Drive is off. |
 | Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |
 | Keep Daily Backups | 7 | 0 turns daily backups off. |
 | Look Up Vulnerabilities On osv.dev | On | Sends installed package names and versions, never host names. |
-| Mark Known Exploited Vulnerabilities | On | CISA's list, once a day. |
+| Mark Exploited Vulnerabilities | On | CISA's list, once a day. |
 | Check For Updates Every | 6 hours | How often agents check for OS updates. |
-| Check Out Of Date After | 2 days | |
+| Flag A Check Older Than | 2 days | |
 | Security Updates Reminder | 7 days | 0 turns it off. |
 
 ## Troubleshooting
@@ -1003,21 +995,21 @@ All of them are stored as hashes and can be revoked.
 - Read the agent's log: `/var/log/bmhdrives-agent.log` on Linux and macOS, `%ProgramData%\BmhDrives\Agent\agent.log` on Windows.
 
 **Windows: "The underlying connection was closed: An unexpected error occurred on a send."**
-- Copy the Windows command again from **Add Agent**. Since 0.4.0, the command checks the server's certificate with a small compiled check. In older commands, the check was a PowerShell script block, which Windows PowerShell can run on a thread where it fails, and the download stopped before it began.
+- Copy the Windows command again from **Add Host**. Since 0.4.0, the command checks the server's certificate with a small compiled check. In older commands, the check was a PowerShell script block, which Windows PowerShell can run on a thread where it fails, and the download stopped before it began.
 - Use **Windows PowerShell** (as administrator), not PowerShell 7.
 - If it still fails, the BmhDrives log shows the reason, for example `HTTPS handshake with 10.0.0.25 failed: …`.
 
 **A new host doesn't appear.**
-- It's waiting for approval. Approve it at the top of the **Drives** or **Agents** page. The agent's log says `waiting for approval`.
-- If it isn't listed there, it may have been declined: look under **Declined** on the Agents page and select **Allow Again**.
+- It's waiting for approval. Approve it at the top of the **Drives** or **Hosts** page. The agent's log says `waiting for approval`.
+- If it isn't listed there, it may have been declined: look under **Declined** on the Hosts page and select **Allow Again**.
 
 **Windows: "'""' is not recognized as an internal or external command", or "Cannot index into a null array".**
 - Both came from installers before 0.5.0. Run the install command again: the agent now runs as `node.exe` directly, with its settings in `settings.json`, and a reinstall reads the old settings back safely.
 - If the agent still doesn't start, the installer shows the scheduled task's result and the end of the agent's log, and the command to run the agent by hand to see the error.
 
 **An agent shows Not Encrypted.**
-- Run the install command from **Add Agent** again on that host.
-- With your own trusted certificate, **Update** on the Agents page moves it to HTTPS too.
+- Run the install command from **Add Host** again on that host.
+- With your own trusted certificate, **Update** on the Hosts page moves it to HTTPS too.
 
 **Agents stopped connecting after the server was reinstalled.**
 - The server made a new HTTPS key, so the pin changed. Restore a backup to bring the old key back, or run the new install command on each host.
@@ -1035,7 +1027,7 @@ Each host's page in BmhDrives has the command that removes its agent, under **Re
 
 ## Support
 
-BmhDrives is free. If it saved a drive, or your data, you can [buy me a coffee](https://buymeacoffee.com/richardbmh). The link is also in the app's footer.
+BmhDrives is free. If it saved a drive, or your data, you can [buy me a coffee](https://buymeacoffee.com/richardbmh). The link is also at the bottom of the app's sidebar.
 
 ## Credits
 

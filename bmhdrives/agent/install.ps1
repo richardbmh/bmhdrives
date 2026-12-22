@@ -1,7 +1,7 @@
 # Installs or updates the BmhDrives agent on Windows 10, 11 and Server 2019 or newer.
 # In PowerShell as administrator:
 #   $env:BMHDRIVES_URL='https://SERVER:8443'; $env:BMHDRIVES_PIN='sha256//...'; $env:BMHDRIVES_CERT='...'; $env:BMHDRIVES_ENROLL='bde_...'; ...; irm https://SERVER:8443/agent/install.ps1 | iex
-# (the exact line is on Agents in BmhDrives; use Windows PowerShell). BMHDRIVES_CERT is the SHA-256 of
+# (the exact line is on Add Host in BmhDrives; use Windows PowerShell). BMHDRIVES_CERT is the SHA-256 of
 # BmhDrives' certificate: downloads are accepted only from the server holding it, and the agent then
 # checks BMHDRIVES_PIN on every connection. $env:BMHDRIVES_KEY='bda_...' works instead of the setup token.
 # It installs smartmontools and Node.js with winget if missing, and runs the agent at startup as the
@@ -66,10 +66,16 @@ if (-not $Key -and -not $Enroll) { $Key = $old['key']; $Enroll = $old['enroll'] 
 if (-not $Name) { $Name = $old['name'] }
 if (-not $Updates) { $Updates = $old['updates'] }
 if ($Updates -and $Updates -notin @('allow', 'off')) { Fail 'BMHDRIVES_UPDATES is allow or off.' }
+# Remote updates: when the command doesn't say and nothing is kept, ask (no is the default, and no console means no).
+if (-not $Updates) {
+  $answer = ''
+  try { if ([Environment]::UserInteractive -and $Host.Name -eq 'ConsoleHost') { $answer = Read-Host "Let BmhDrives install this PC's security and quality updates when an administrator asks? [y/N]" } } catch { }
+  $Updates = if ($answer -match '^[yY]') { 'allow' } else { 'off' }
+}
 if (-not $Pin -and -not $env:BMHDRIVES_URL) { $Pin = $old['pin'] }
 if ($Pin) {
-  if ($Pin -notmatch '^sha256//[A-Za-z0-9+/]{43}=$') { Fail 'BMHDRIVES_PIN isn''t a valid pin. Copy the whole line again from Agents in BmhDrives.' }
-  if ($Cert -and $Cert -notmatch '^[A-Fa-f0-9]{64}$') { Fail 'BMHDRIVES_CERT isn''t valid. Copy the whole line again from Agents in BmhDrives.' }
+  if ($Pin -notmatch '^sha256//[A-Za-z0-9+/]{43}=$') { Fail 'BMHDRIVES_PIN isn''t a valid pin. Copy the whole line again from Add Host in BmhDrives.' }
+  if ($Cert -and $Cert -notmatch '^[A-Fa-f0-9]{64}$') { Fail 'BMHDRIVES_CERT isn''t valid. Copy the whole line again from Add Host in BmhDrives.' }
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   if ($Cert) {
     $env:BMHDRIVES_CERT = $Cert.ToUpper()
@@ -80,7 +86,7 @@ if ($Pin) {
   }
 }
 if ($Url -notmatch '^https?://[A-Za-z0-9_.:/\[\]-]+$') { Fail "Set `$env:BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" }
-if ($Key -notmatch '^bda_[A-Za-z0-9_-]+$' -and $Enroll -notmatch '^bde_[A-Za-z0-9_-]+$') { Fail "Set `$env:BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." }
+if ($Key -notmatch '^bda_[A-Za-z0-9_-]+$' -and $Enroll -notmatch '^bde_[A-Za-z0-9_-]+$') { Fail "Set `$env:BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Host in BmhDrives)." }
 if ($Name -and $Name -notmatch '^[A-Za-z0-9_. -]+$') { Fail 'The name has characters that aren''t allowed.' }
 $Url = $Url.TrimEnd('/')
 # Reach BmhDrives before installing anything, and explain the usual mistake: "localhost" is this PC.
@@ -201,4 +207,4 @@ if ($state -eq 'waiting') {
   Say 'Done. The BmhDrives agent is running and this PC is in BmhDrives.'
 }
 Write-Host "    Log: $Log"
-Write-Host "    Remove: the command is under 'Remove the agent from a machine' on BmhDrives' Add Agent page."
+Write-Host "    Remove: the command is under 'Remove the agent from a machine' on BmhDrives' Add Host page."

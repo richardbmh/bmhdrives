@@ -2,13 +2,14 @@
 # Installs or updates the BmhDrives agent on Linux (Debian, Ubuntu, Proxmox VE, Fedora, RHEL,
 # Alpine, Arch, openSUSE, TrueNAS SCALE). Run as root:
 #   curl -fsSLk --pinnedpubkey sha256//… https://SERVER:8443/agent/install.sh | BMHDRIVES_URL=https://SERVER:8443 BMHDRIVES_PIN=sha256//… BMHDRIVES_ENROLL=bde_… sh
-# (the exact line is on Agents in BmhDrives). With BMHDRIVES_PIN every download and all of the agent's
+# (the exact line is on Add Host in BmhDrives). With BMHDRIVES_PIN every download and all of the agent's
 # traffic is encrypted and accepted only from the server holding that key. BMHDRIVES_KEY=bda_… works instead of the setup token.
 # It installs smartmontools if missing, uses Node.js 22+ if present or puts a private copy in
 # /opt/bmhdrives-agent/node, and runs the agent as the bmhdrives-agent service.
 # BMHDRIVES_UPDATES=allow lets BmhDrives install this machine's OS updates (off: it only reports them).
 # BMHDRIVES_DRIVES=off: a VM, container or VPS with no drives to read (no smartmontools, updates only).
 # Both are kept on a later run of this command unless set again (BMHDRIVES_UPDATES=off turns updates off).
+# Without BMHDRIVES_UPDATES (and none kept), it asks in the terminal; no is the default.
 set -eu
 
 DIR=/opt/bmhdrives-agent
@@ -42,7 +43,7 @@ case "$UPDATES" in ''|allow|off) ;; *) die "BMHDRIVES_UPDATES is allow or off." 
 case "$DRIVES" in ''|on|off) ;; *) die "BMHDRIVES_DRIVES is on or off." ;; esac
 URL=${URL%/}
 case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac
-case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Agent in BmhDrives)." ;; esac
+case "$KEY$ENROLL" in bda_*|bde_*) ;; *) die "Set BMHDRIVES_ENROLL to the setup token (copy the whole line from Add Host in BmhDrives)." ;; esac
 case "$KEY$ENROLL$NAME" in *[!A-Za-z0-9_.\ -]*) die "The key, token or name has characters that aren't allowed." ;; esac
 case "$URL" in *[!A-Za-z0-9_.:/\[\]-]*) die "The address has characters that aren't allowed." ;; esac
 command -v curl >/dev/null 2>&1 || die "curl is needed."
@@ -50,7 +51,7 @@ command -v curl >/dev/null 2>&1 || die "curl is needed."
 # by a public authority, so the pin is what makes it trusted).
 CURL="curl -fsSL"
 if [ -n "$PIN" ]; then
-  printf '%s' "$PIN" | grep -Eq '^sha256//[A-Za-z0-9+/]{43}=$' || die "BMHDRIVES_PIN isn't a valid pin. Copy the whole line again from Agents in BmhDrives."
+  printf '%s' "$PIN" | grep -Eq '^sha256//[A-Za-z0-9+/]{43}=$' || die "BMHDRIVES_PIN isn't a valid pin. Copy the whole line again from Add Host in BmhDrives."
   case "$URL" in https://*) ;; *) die "A pin needs an https:// address." ;; esac
   CURL="curl -fsSL -k --pinnedpubkey $PIN"
 fi
@@ -59,8 +60,16 @@ if ! $CURL -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
   case "$URL" in
     *://localhost*|*://127.*|*://\[::1\]*) die "Can't reach BmhDrives at $URL. localhost means this machine; use the address of the computer running BmhDrives instead (the address you open BmhDrives at from another device)." ;;
   esac
-  [ -n "$PIN" ] && curl -fsS -k -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null && die "The server at $URL doesn't hold the expected key, so nothing was installed. If BmhDrives was reinstalled, copy the line again from Agents."
+  [ -n "$PIN" ] && curl -fsS -k -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null && die "The server at $URL doesn't hold the expected key, so nothing was installed. If BmhDrives was reinstalled, copy the line again from Add Host."
   die "Can't reach BmhDrives at $URL. Check the address, that BmhDrives is running, and that its port isn't blocked."
+fi
+
+# Remote updates: when the command doesn't say and nothing is kept, ask whoever runs this, on the machine
+# itself (no is the default, and no terminal means no). TrueNAS has its own updater, so it isn't asked.
+if [ -z "$UPDATES" ] && ! command -v midclt >/dev/null 2>&1 && ( : </dev/tty ) 2>/dev/null; then
+  printf 'Let BmhDrives install this machine'"'"'s OS updates when an administrator asks? [y/N] ' >/dev/tty
+  answer=$(head -n 1 </dev/tty 2>/dev/null || true)
+  case "$answer" in [yY]*) UPDATES=allow ;; *) UPDATES=off ;; esac
 fi
 
 # ---- smartmontools (not on a machine without drives to read) ----

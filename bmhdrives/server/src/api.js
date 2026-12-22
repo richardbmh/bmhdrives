@@ -393,7 +393,7 @@ router.put('/api/enroll', role('admin'), async (req) => {
 });
 // With "agents over HTTPS only" on, plain-HTTP agent traffic is refused before the key is even read.
 export async function agentTransport(req) {
-  if (!isSecure(req) && (await prefs()).agentsHttpsOnly) throw new HttpError(403, 'BmhDrives only accepts agents over HTTPS. Install the agent again with the command from Agents in BmhDrives.');
+  if (!isSecure(req) && (await prefs()).agentsHttpsOnly) throw new HttpError(403, 'BmhDrives only accepts agents over HTTPS. Install the agent again with the command from Add Host in BmhDrives.');
 }
 router.get('/api/agent/hello', async (req) => {
   await agentTransport(req);

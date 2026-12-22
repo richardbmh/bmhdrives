@@ -7,7 +7,7 @@
 //   BMHDRIVES_URL     the server's address, such as https://192.168.1.10:8443
 //   BMHDRIVES_PIN     the server certificate's key pin (sha256//…), from the install command: the
 //                     agent then talks only to the server holding that key, fully encrypted
-//   BMHDRIVES_ENROLL  the setup token (bde_…) from Add Agent in BmhDrives: the agent sets itself up
+//   BMHDRIVES_ENROLL  the setup token (bde_…) from Add Host in BmhDrives: the agent sets itself up
 //   BMHDRIVES_KEY     or this host's own agent key (bda_…), from the host's page in BmhDrives
 //   BMHDRIVES_NAME    the name to show (default: this machine's name)
 //   BMHDRIVES_STATE   folder where the agent keeps its key after setting itself up
@@ -33,7 +33,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '1.0.0';
 const CAPS = ['update', 'tls', 'reading', 'power', 'packages'];
 const HA_OPTIONS = '/data/options.json';
 
@@ -85,11 +85,11 @@ const log = Object.fromEntries(Object.keys(LEVELS).map((l) => [l, (msg) => {
 process.on('uncaughtException', (e) => { log.error(e.stack || e.message); process.exit(1); });
 
 if (!/^https?:\/\/[^\s]+$/.test(cfg.url) || !(cfg.key.startsWith('bda_') || cfg.enroll.startsWith('bde_'))) {
-  log.error('Set BMHDRIVES_URL (such as https://192.168.1.10:8443) and BMHDRIVES_ENROLL (the setup token from Agents in BmhDrives).');
+  log.error('Set BMHDRIVES_URL (such as https://192.168.1.10:8443) and BMHDRIVES_ENROLL (the setup token from Add Host in BmhDrives).');
   process.exit(2);
 }
 const PIN_RE = /^sha256\/\/[A-Za-z0-9+/]{43}=$/;
-if (cfg.pin && !PIN_RE.test(cfg.pin)) { log.error('BMHDRIVES_PIN isn’t a valid pin (sha256//…). Copy the install command again from Agents in BmhDrives.'); process.exit(2); }
+if (cfg.pin && !PIN_RE.test(cfg.pin)) { log.error('BMHDRIVES_PIN isn’t a valid pin (sha256//…). Copy the install command again from Add Host in BmhDrives.'); process.exit(2); }
 
 // ---- the connection: plain, HTTPS checked against the system's authorities, or HTTPS pinned ----
 // The server can move an agent to a new address (to HTTPS, say) with the update command. That is
@@ -122,7 +122,7 @@ function pinnedCa(base) {
       const c = s.getPeerCertificate(); s.end(); // close politely: the server would log a reset
       if (!c?.raw) return reject(new Error(`${u.host} sent no certificate`));
       const got = pinOf(c.raw);
-      if (got !== base.pin) return reject(Object.assign(new Error(`the server at ${u.host} doesn’t hold the expected key (pin ${got}). If BmhDrives was reinstalled, copy the install command again from Agents.`), { pinMismatch: true }));
+      if (got !== base.pin) return reject(Object.assign(new Error(`the server at ${u.host} doesn’t hold the expected key (pin ${got}). If BmhDrives was reinstalled, copy the install command again from Add Host.`), { pinMismatch: true }));
       resolve(`-----BEGIN CERTIFICATE-----\n${c.raw.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`);
     });
     s.on('timeout', () => s.destroy(new Error(`connecting to ${u.host} timed out`)));
@@ -325,7 +325,7 @@ async function reportLoop() {
 }
 const soon = (ms) => setTimeout(() => reportNow?.(), ms);
 
-// How this agent is doing, for the Agents page.
+// How this agent is doing, for the Hosts page.
 const started = Date.now();
 function agentInfo() {
   return {
@@ -375,7 +375,7 @@ export function checkMove(from, next) {
   // Only to the same machine (its HTTPS port), so nobody can send this agent, and its key, to another server.
   if (new URL(next.url).hostname !== new URL(from.url).hostname) throw new Error(`The new address must be the same machine as ${from.url}.`);
   if (from.url.startsWith('https:') && !next.url.startsWith('https:')) throw new Error('The agent doesn’t move from HTTPS back to plain HTTP.');
-  if (!from.trusted && next.pin) throw new Error('A pinned key sent over plain HTTP can’t be trusted. Run the HTTPS install command from Agents in BmhDrives on this machine.');
+  if (!from.trusted && next.pin) throw new Error('A pinned key sent over plain HTTP can’t be trusted. Run the HTTPS install command from Add Host in BmhDrives on this machine.');
   return { ...next, trusted: from.trusted || next.url.startsWith('https:') };
 }
 
@@ -390,7 +390,7 @@ async function update(a) {
   // install command, or a trusted certificate), never over a connection that plain HTTP set up.
   const via = next || conn;
   const files = Object.entries(a.files || {});
-  if (files.length && (!via.url.startsWith('https:') || !via.trusted)) throw new Error('Updates come only over HTTPS set up by the install command. Install the agent again with the HTTPS command from Agents in BmhDrives.');
+  if (files.length && (!via.url.startsWith('https:') || !via.trusted)) throw new Error('Updates come only over HTTPS set up by the install command. Install the agent again with the HTTPS command from Add Host in BmhDrives.');
   const got = [];
   for (const [f, hash] of files) {
     if (!UPDATABLE.has(f) || !/^[a-f0-9]{64}$/.test(String(hash))) throw new Error(`The update lists an unexpected file ${f}.`);
@@ -987,7 +987,7 @@ export function updateCommand(det, mode, pkgs = []) {
 async function startRun(a) {
   if (!UPDATES_ALLOWED) throw new Error('Updates from BmhDrives aren’t allowed on this machine. To allow them, set BMHDRIVES_UPDATES=allow in the agent’s settings on this machine (or run the install command again with “Allow updates from BmhDrives” on), then restart the agent.');
   // Like new agent code, this runs as root: only over a connection whose identity the install command set up.
-  if (!conn.trusted || !conn.url.startsWith('https:')) throw new Error('Updates run only over HTTPS set up by the install command. Install the agent again with the HTTPS command from Agents in BmhDrives.');
+  if (!conn.trusted || !conn.url.startsWith('https:')) throw new Error('Updates run only over HTTPS set up by the install command. Install the agent again with the HTTPS command from Add Host in BmhDrives.');
   const mode = a.mode === 'security' ? 'security' : a.mode === 'all' ? 'all' : null;
   const reboot = a.reboot === 'if-needed' && REBOOTS_ALLOWED ? 'if-needed' : 'never';
   const id = String(a.run || '');
@@ -1163,7 +1163,7 @@ async function main() {
   const v = DRIVES_OFF ? null : await smartctlVersion().catch(() => null);
   const how = conn.url.startsWith('https:') ? (conn.pin ? 'encrypted, pinned key' : 'encrypted') : 'not encrypted';
   log.info(`BmhDrives agent ${VERSION} reporting to ${conn.url} (${how})${v ? `, smartctl ${v}` : ''}`);
-  if (!conn.url.startsWith('https:')) log.warn('the connection isn’t encrypted: use the HTTPS command from Agents in BmhDrives, or Update on the Agents page');
+  if (!conn.url.startsWith('https:')) log.warn('the connection isn’t encrypted: use the HTTPS command from Add Host in BmhDrives, or Update on the Hosts page');
   if (!v && !DRIVES_OFF) log.warn('smartctl wasn’t found. Install smartmontools 7 or newer, or set SMARTCTL to its path.');
   if (DRIVES_OFF) log.info('drives are off on this machine (BMHDRIVES_DRIVES=off): it reports its updates only');
   log.info(UPDATES_ALLOWED ? `updates from BmhDrives are allowed on this machine (${ALLOWED_MODES.length === 1 ? 'security updates only' : 'security and all updates'}${REBOOTS_ALLOWED ? '' : ', never restarting'})` : 'updates from BmhDrives aren’t allowed on this machine (BMHDRIVES_UPDATES=allow allows them): it only reports them');

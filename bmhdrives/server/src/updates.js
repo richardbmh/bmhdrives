@@ -332,8 +332,8 @@ export function cannotUpdate(h, u, mode) {
   if (!u) return 'It hasn’t checked for updates yet.';
   if (!u.supported) return u.reason === 'container' ? 'Its agent runs in a container, which can’t see the host’s packages.' : u.reason === 'homeassistant' ? 'Home Assistant updates itself: update it in Home Assistant.' : 'BmhDrives doesn’t know this system’s updates.';
   if (!u.installs) return u.manager === 'truenas' ? 'TrueNAS updates itself: update it in TrueNAS (System → Update).' : u.manager === 'unraid' ? 'Unraid updates itself: update it in Unraid (Tools → Update OS).' : u.manager === 'softwareupdate' ? 'macOS updates need the Mac’s owner: install them in System Settings → Software Update.' : 'BmhDrives only reports this system’s updates.';
-  if (!policy.allow) return 'Updates from BmhDrives are off for this host: turn them on in its update settings.';
-  if (!info.updates_allowed && !u.allowed) return 'The machine itself doesn’t allow updates from BmhDrives: run the install command again with “Allow updates from BmhDrives” on, or set BMHDRIVES_UPDATES=allow in the agent’s settings.';
+  if (!policy.allow) return 'Install From BmhDrives is off for this host: turn it on under Remote Updates on its Updates tab.';
+  if (!info.updates_allowed && !u.allowed) return 'The machine hasn’t allowed updates from BmhDrives yet: run the command under Remote Updates on its Updates tab.';
   if (!String(info.url || '').startsWith('https:') || info.trusted === false) return 'Its agent connects over plain HTTP, and updates run only over HTTPS set up by the install command. Install it again with the HTTPS command.';
   if (h.offline || !h.last_seen) return 'It isn’t reporting.';
   if (mode && !u.modes.includes(mode)) return 'This system has no separate security updates: choose all updates.';

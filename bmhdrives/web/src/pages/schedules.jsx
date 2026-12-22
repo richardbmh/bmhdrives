@@ -48,7 +48,7 @@ export function Schedules() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Schedules</h1><p>Regular self-tests catch failing drives early. Each schedule is also a Home Assistant switch.</p></div>
+        <h1>Schedules</h1>
         {can('operator') && <div class="actions"><button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Schedule</button></div>}
       </div>
       <div class="panel">

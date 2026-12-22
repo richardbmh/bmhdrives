@@ -19,7 +19,7 @@ export function Users() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Users</h1></div>
+        <h1>Users</h1>
         <div class="actions"><button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" />Add User</button></div>
       </div>
       <div class="panel">

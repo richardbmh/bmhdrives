@@ -52,11 +52,11 @@ export function About() {
   return (
     <>
       <div class="title-row">
-        <div><h1>About BmhDrives</h1><p>What it does to your drives, and the settings that keep them healthy longest.</p></div>
+        <h1>About BmhDrives</h1>
         {can('admin') && <div class="actions"><a class="btn" href="#/settings"><Icon name="cog" size={16} />Open Settings</a></div>}
       </div>
 
-      <Section title="Effect On Your Drives" desc="BmhDrives watches drives; it doesn’t work them. Here is everything it asks of a drive.">
+      <Section title="Effect On Your Drives" desc="It watches drives; it doesn’t work them. This is all it asks of one.">
         <div class="table-wrap">
           <table class="rows">
             <thead><tr><th>Action</th><th>Wear</th><th class="hide-sm">Why</th></tr></thead>

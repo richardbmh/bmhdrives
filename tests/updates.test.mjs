@@ -214,7 +214,7 @@ test('an update needs both sides to allow it, the HTTPS agent, the host’s name
   const shy = await newHost('shy-vm', agentInfo({ updates_allowed: false }));
   await call('/api/agent/updates', { method: 'POST', token: shy.key, body: { ...CHECK, allowed: false } });
   await call(`/api/hosts/${shy.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
-  assert.match((await call(`/api/hosts/${shy.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', confirm: 'shy-vm' } })).data.error, /machine itself doesn’t allow/);
+  assert.match((await call(`/api/hosts/${shy.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', confirm: 'shy-vm' } })).data.error, /machine hasn’t allowed updates/);
 });
 
 test('a run: the agent picks it up, sends its output (a resend isn’t doubled), and the result', async () => {
