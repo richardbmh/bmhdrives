@@ -162,6 +162,12 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 12px; resize: ver
 .log-row .what .sum { overflow-wrap: anywhere; }
 .log-row .what .act { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .log-row .ip { color: var(--faint); font-size: 12px; font-family: var(--mono); }
+@media (max-width: 640px) {
+  /* Phone: when and who on one line, then what happened at full width. */
+  .log-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 4px; }
+  .log-row > :nth-child(2) { display: flex; gap: 8px; align-items: baseline; justify-self: end; }
+  .log-row .what, .log-row > .toolbar { grid-column: 1 / -1; }
+}
 .changes { margin-top: 8px; display: grid; gap: 3px; font-size: 13px; }
 .changes div { display: grid; grid-template-columns: 140px 1fr; gap: 10px; }
 .changes .k { color: var(--muted); }

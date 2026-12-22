@@ -66,11 +66,11 @@ if (-not $Key -and -not $Enroll) { $Key = $old['key']; $Enroll = $old['enroll'] 
 if (-not $Name) { $Name = $old['name'] }
 if (-not $Updates) { $Updates = $old['updates'] }
 if ($Updates -and $Updates -notin @('allow', 'security', 'off')) { Fail 'BMHDRIVES_UPDATES is allow, security or off.' }
-# Remote updates: when the command doesn't say and nothing is kept, ask (no is the default, and no console means no).
+# Remote updates: when the command doesn't say and nothing is kept, ask (yes is the default, and no console means yes).
 if (-not $Updates) {
   $answer = ''
-  try { if ([Environment]::UserInteractive -and $Host.Name -eq 'ConsoleHost') { $answer = Read-Host "Let BmhDrives install this PC's security and quality updates when an administrator asks? [y/N]" } } catch { }
-  $Updates = if ($answer -match '^[yY]') { 'allow' } else { 'off' }
+  try { if ([Environment]::UserInteractive -and $Host.Name -eq 'ConsoleHost') { $answer = Read-Host "Let BmhDrives install this PC's security and quality updates when an administrator asks? [Y/n]" } } catch { }
+  $Updates = if ($answer -match '^[nN]') { 'off' } else { 'allow' }
 }
 if (-not $Pin -and -not $env:BMHDRIVES_URL) { $Pin = $old['pin'] }
 if ($Pin) {

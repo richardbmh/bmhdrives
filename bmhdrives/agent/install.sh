@@ -9,7 +9,7 @@
 # BMHDRIVES_UPDATES=allow lets BmhDrives install this machine's OS updates (off: it only reports them).
 # BMHDRIVES_DRIVES=off: a VM, container or VPS with no drives to read (no smartmontools, updates only).
 # Both are kept on a later run of this command unless set again (BMHDRIVES_UPDATES=off turns updates off).
-# Without BMHDRIVES_UPDATES (and none kept), it asks in the terminal; no is the default.
+# Without BMHDRIVES_UPDATES (and none kept), it asks in the terminal; yes is the default.
 set -eu
 
 DIR=/opt/bmhdrives-agent
@@ -65,12 +65,13 @@ if ! $CURL -m 10 -o /dev/null "$URL/agent/package.json" 2>/dev/null; then
 fi
 
 # Remote updates: when the command doesn't say and nothing is kept, ask whoever runs this, on the machine
-# itself (no is the default, and no terminal means no). TrueNAS has its own updater, so it isn't asked.
+# itself (yes is the default, and no terminal means yes). TrueNAS has its own updater, so it isn't asked.
 if [ -z "$UPDATES" ] && ! command -v midclt >/dev/null 2>&1 && ( : </dev/tty ) 2>/dev/null; then
-  printf 'Let BmhDrives install this machine'"'"'s OS updates when an administrator asks? [y/N] ' >/dev/tty
+  printf 'Let BmhDrives install this machine'"'"'s OS updates when an administrator asks? [Y/n] ' >/dev/tty
   answer=$(head -n 1 </dev/tty 2>/dev/null || true)
-  case "$answer" in [yY]*) UPDATES=allow ;; *) UPDATES=off ;; esac
+  case "$answer" in [nN]*) UPDATES=off ;; *) UPDATES=allow ;; esac
 fi
+[ -n "$UPDATES" ] || UPDATES=allow
 
 # ---- smartmontools (not on a machine without drives to read) ----
 if [ "$DRIVES" != off ] && ! command -v smartctl >/dev/null 2>&1; then

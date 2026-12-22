@@ -45,12 +45,13 @@ if [ -z "$KEY" ] && [ -z "$ENROLL" ] && root_owned "$DIR" && root_owned "$ENV_FI
   [ -n "$PIN" ] || PIN=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_PIN=//p')
   [ -n "$UPDATES" ] || UPDATES=$(printf '%s\n' "$old" | sed -n 's/^export BMHDRIVES_UPDATES=//p')
 fi
-# Remote updates: when the command doesn't say and nothing is kept, ask (no is the default, and no terminal means no).
+# Remote updates: when the command doesn't say and nothing is kept, ask (yes is the default, and no terminal means yes).
 if [ -z "$UPDATES" ] && ( : </dev/tty ) 2>/dev/null; then
-  printf 'Let BmhDrives install this Mac'"'"'s updates that need no restart, when an administrator asks? [y/N] ' >/dev/tty
+  printf 'Let BmhDrives install this Mac'"'"'s updates that need no restart, when an administrator asks? [Y/n] ' >/dev/tty
   answer=$(head -n 1 </dev/tty 2>/dev/null || true)
-  case "$answer" in [yY]*) UPDATES=allow ;; *) UPDATES=off ;; esac
+  case "$answer" in [nN]*) UPDATES=off ;; *) UPDATES=allow ;; esac
 fi
+[ -n "$UPDATES" ] || UPDATES=allow
 URL=${URL%/}
 case "$URL" in http://*|https://*) ;; *) die "Set BMHDRIVES_URL to the BmhDrives address, such as http://192.168.1.10:8097" ;; esac
 case "$URL" in *[!A-Za-z0-9_.:/\[\]-]*) die "The address has characters that aren't allowed." ;; esac

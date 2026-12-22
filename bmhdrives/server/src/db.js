@@ -118,3 +118,7 @@ export const DEFAULT_PREFS = {
 export async function prefs() {
   return { ...DEFAULT_PREFS, ...(await settings.get('prefs', {})) };
 }
+
+// New hosts start with Install From BmhDrives on. The machine's own side (BMHDRIVES_UPDATES) still decides,
+// and installs still ask for the password. Automatic Updates stay off until turned on.
+export const NEW_HOST_POLICY = JSON.stringify({ allow: true });
