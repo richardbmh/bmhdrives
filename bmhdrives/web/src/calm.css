@@ -72,14 +72,14 @@ main.page > :not(.overlay):not(.toasts):not(.test-notices) { max-width: 1280px; 
 .input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-color: var(--accent); }
 textarea.input { border-radius: var(--radius-inner); }
 .toggle[aria-checked='true'] { background: var(--accent); }
-.toggle[aria-checked='true']::after { background: #fff; }
+.toggle[aria-checked='true']::after { background: var(--knob); }
 
 /* A choice of a few: a grey track, the chosen one a white chip. */
 .seg { background: var(--raised); border: 0; border-radius: var(--radius-inner); padding: 3px; gap: 2px; }
 .seg button { height: 30px; padding: 0 12px; border-radius: 6px; font-size: 13px; color: var(--muted); }
 .seg button:hover { color: var(--text); }
-.seg button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, .08); }
-.seg.sliding::before { background: var(--surface); border-radius: 6px; box-shadow: 0 1px 2px rgba(16, 24, 40, .08); }
+.seg button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px var(--control-shadow); }
+.seg.sliding::before { background: var(--surface); border-radius: 6px; box-shadow: 0 1px 2px var(--control-shadow); }
 .seg.sliding button[aria-pressed='true'] { background: transparent; box-shadow: none; }
 .tabs { gap: 24px; margin: 6px 0 22px; }
 .tabs a { padding: 10px 0; font-size: 14px; }

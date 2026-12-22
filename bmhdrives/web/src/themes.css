@@ -69,3 +69,38 @@
   --sk: var(--raised); --sk-sheen: color-mix(in srgb, var(--text) 6%, transparent);
 }
 :root[data-mode='light'] { --overlay: rgba(16, 40, 43, .3); --shadow: 0 16px 40px rgba(16, 40, 43, .16); }
+
+/* The drive chassis is drawn as the metal box it is, the same in every theme. */
+:root {
+  --hw-led-healthy: #8fe3b8;
+  --hw-led-replace: #f5b84b;
+  --hw-led-unhealthy: #ff6b5e;
+  --hw-led-testing: #6cb6ff;
+  --hw-label: #a8a29e;
+  --hw-case-top: #262422;
+  --hw-case-bottom: #161514;
+  --hw-text: #e7e5e4;
+  --hw-bay-top: #2d2b29;
+  --hw-bay-bottom: #1e1d1c;
+  --hw-empty-top: #131211;
+  --hw-empty-bottom: #0d0c0c;
+  --hw-led-off: #3b3836;
+  --hw-name: #fafaf9;
+  --hw-grip-top: #1a1918;
+  --hw-grip-bottom: #2b2927;
+  --hw-stick-top: #1f2b24;
+  --hw-stick-bottom: #16201a;
+  --hw-edge: rgba(255,255,255,.07);
+  --hw-inset: rgba(0,0,0,.6);
+  --hw-drop: rgba(0,0,0,.25);
+  --hw-ridge: rgba(255,255,255,.025);
+  --hw-sheen: rgba(255,255,255,.06);
+  --hw-shadow: rgba(0,0,0,.5);
+  --hw-sheen-hover: rgba(255,255,255,.1);
+  --hw-hollow: rgba(0,0,0,.7);
+  --hw-stick-edge: rgba(143,227,184,.12);
+  --hw-slot: rgba(255,255,255,.14);
+  --logo-tile: #ffffff; --logo-ink: #000000; --knob: #ffffff; --control-shadow: rgba(16, 24, 40, .08); --menu-shadow: rgb(0 0 0 / .45);
+}
+/* On a light page the score bar's colours are a little deeper, so the bar shows against white. */
+:root[data-mode='light'] .score-bar, :root[data-mode='light'] .score-after.parts { --grade-a: #1f9d6b; --grade-b: #7f9d1c; --grade-c: #cf9000; --grade-d: #dd6b1f; --grade-f: #d63a55; }

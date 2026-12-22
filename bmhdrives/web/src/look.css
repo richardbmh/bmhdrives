@@ -191,7 +191,6 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
 .grade-filter .grade[aria-pressed='true'] { border-color: var(--g); background: color-mix(in srgb, var(--g) 16%, transparent); }
 
 /* Fills and dots can be brighter than letters on a light page. */
-:root[data-mode='light'] .score-bar, :root[data-mode='light'] .score-after.parts { --grade-a: #1f9d6b; --grade-b: #7f9d1c; --grade-c: #cf9000; --grade-d: #dd6b1f; --grade-f: #d63a55; }
 
 /* ---- a row's details, beside the list */
 .drawer-over { position: fixed; inset: 0; z-index: 45; }

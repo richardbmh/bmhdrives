@@ -7,8 +7,9 @@ import { api } from '../api.js';
 import { Icon, deviceIcon } from '../icons.jsx';
 import { HostLogo } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, countOf, intoGroups, GroupHead } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
+import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -50,45 +51,25 @@ const remoteLine = (h) => (h.auto?.enabled ? autoLine(h.auto) : h.manager && h.i
 
 const usePassword = () => useConfirmPassword('Updates install as root, so BmhDrives asks again');
 
-const byRisk = (a, b) => (b.vulns.kev - a.vulns.kev) || (b.vulns.critical - a.vulns.critical) || ((a.posture?.score ?? 101) - (b.posture?.score ?? 101));
-const GROUPS = [
-  ['vulnerable', 'Vulnerable', (h) => h.state === 'vulnerable'],
-  ['waiting', 'Updates Waiting', (h) => h.pending > 0],
-  ['hand', 'Needs A Hand', (h) => h.reboot?.required || h.state === 'agent_old' || h.state === 'waiting'],
-  ['unchecked', 'Not Checked', (h) => h.state === 'unsupported'],
-  ['current', 'Up To Date', () => true],
-];
-
-// The page's first sentence: the most urgent thing, and where to start.
-function headline(hosts) {
-  const vulnerable = hosts.filter((h) => h.state === 'vulnerable').sort(byRisk);
-  const first = vulnerable[0];
-  if (first) return `${countOf(vulnerable.length, 'host')} ${vulnerable.length === 1 ? 'has' : 'have'} urgent vulnerabilities. Start with ${first.name}${first.vulns.kev ? ', where one is already being exploited' : ''}.`;
-  const waiting = hosts.filter((h) => h.pending > 0).length;
-  if (waiting) return `${countOf(waiting, 'host')} ${waiting === 1 ? 'has' : 'have'} updates waiting.`;
-  return hosts.some((h) => h.checked_at) ? 'Every checked host is up to date.' : '';
-}
-
 export function Updates() {
   const { can } = useApp();
   const q = useLoad(() => api('api/updates'), [], { every: 30000, live: ['updates', 'drives'] });
-  const [kind, setKind] = useState(() => localStorage.getItem('bmhdrives.updatesKind') || 'all');
-  const pickKind = (k) => { setKind(k); try { localStorage.setItem('bmhdrives.updatesKind', k); } catch { /* private mode */ } };
-  const [grades, setGrades] = useState([]);
-  const [search, setSearch] = useState('');
+  // The filters live in the address (replaced, not added to the history), so a filtered list can be kept.
+  const [f, setF] = useState(() => readFilters(location.hash));
+  const setFilters = (next) => { const v = { ...f, ...next }; setF(v); try { history.replaceState(null, '', filtersHash(v)); } catch { /* sandboxed */ } };
+  useEffect(() => { const on = () => { if (location.hash.split('?')[0] === '#/updates') setF(readFilters(location.hash)); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
+  const { kind, grades, search } = f;
   const [open, setOpen] = useState(null);
   const [showCurrent, setShowCurrent] = useState(false);
   const [dialog, setDialog] = useState(null); // { host } or { all: true }
   if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton tiles={0} rows={6} />;
   const { hosts } = q.data;
-  const filtering = kind !== 'all' || grades.length > 0 || Boolean(search);
-  const clear = () => { pickKind('all'); setGrades([]); setSearch(''); };
-  const shown = hosts.filter((h) => (kind === 'all' || h.kind === kind) && (!grades.length || grades.includes(h.posture?.grade)) && (!search || `${h.name} ${h.os} ${h.hostname}`.toLowerCase().includes(search.trim().toLowerCase())));
-  const groups = intoGroups([...shown].sort((a, b) => (a.state === 'vulnerable' && b.state === 'vulnerable' ? byRisk(a, b) : (b.security || 0) - (a.security || 0) || (b.pending || 0) - (a.pending || 0) || a.name.localeCompare(b.name))), GROUPS);
+  const filtering = isFiltering(f);
+  const clear = () => setFilters(NO_FILTERS);
+  const shown = hosts.filter((h) => matches(h, f));
+  const groups = groupHosts(shown);
   const checkAll = async () => { try { const r = await api('api/updates/check', { method: 'POST' }); toast(`Asked ${r.asked} host${r.asked === 1 ? '' : 's'} to check for updates`); } catch (e) { toast(e.message, 'negative'); } };
-  // As many as Update All starts with: the hosts it can give security updates, or else any updates.
-  const takes = (h, mode) => h.can_update && h.modes?.includes(mode) && (!h.allowed_modes || h.allowed_modes.includes(mode)) && (mode === 'all' ? h.pending : h.security) > 0;
-  const ready = hosts.filter((h) => takes(h, 'security')).length || hosts.filter((h) => takes(h, 'all')).length;
+  const ready = readyCount(hosts);
   const sel = open && hosts.find((h) => h.id === open);
   const canInstall = (h) => can('admin') && h.can_update && (h.pending || h.reboot?.required) && !h.run;
   return (
@@ -104,9 +85,9 @@ export function Updates() {
       {!hosts.length ? <Empty icon="download" title="No Hosts Yet" action={can('admin') ? <a class="btn" href="#/hosts/add">Add Host</a> : null}>Each host’s updates show here once it has the agent.</Empty> : (
         <>
           <div class="filters">
-            <label class="search"><Icon name="search" size={16} /><input class="input" type="search" placeholder="Search Hosts" aria-label="Search Hosts" value={search} onInput={(e) => setSearch(e.currentTarget.value)} /></label>
-            {new Set(hosts.map((h) => h.kind).filter(Boolean)).size > 1 && <KindSeg value={kind} onChange={pickKind} hosts={hosts} />}
-            <div class="grade-filter" role="group" aria-label="Grade"><span>Grade</span>{['A', 'B', 'C', 'D', 'F'].map((g) => <button key={g} type="button" class={`grade g-${g.toLowerCase()}`} aria-label={`Grade ${g}`} aria-pressed={grades.includes(g)} onClick={() => setGrades(grades.includes(g) ? grades.filter((x) => x !== g) : [...grades, g])}>{g}</button>)}</div>
+            <label class="search"><Icon name="search" size={16} /><input class="input" type="search" placeholder="Search Hosts" aria-label="Search Hosts" value={search} onInput={(e) => setFilters({ search: e.currentTarget.value })} /></label>
+            {new Set(hosts.map((h) => h.kind).filter(Boolean)).size > 1 && <KindSeg value={kind} onChange={(k) => setFilters({ kind: k })} hosts={hosts} />}
+            <div class="grade-filter" role="group" aria-label="Grade"><span>Grade</span>{['A', 'B', 'C', 'D', 'F'].map((g) => <button key={g} type="button" class={`grade g-${g.toLowerCase()}`} aria-label={`Grade ${g}`} aria-pressed={grades.includes(g)} onClick={() => setFilters({ grades: grades.includes(g) ? grades.filter((x) => x !== g) : [...grades, g] })}>{g}</button>)}</div>
           </div>
           {!shown.length ? <Empty icon="search" title="No Hosts Match" action={<button class="btn small" onClick={clear}>Clear Filters</button>} /> : (
             <div class="table-wrap">

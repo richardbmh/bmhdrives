@@ -85,8 +85,8 @@ export function Mark({ size = 26 }) {
       <path d="M11 32 H53" stroke="currentColor" stroke-width="3.4" />
       <rect x="18" y="20.2" width="21" height="4.6" rx="2.3" fill="currentColor" opacity=".32" />
       <circle cx="45.5" cy="22.5" r="2.6" fill="currentColor" opacity=".32" />
-      <rect x="18" y="39.2" width="21" height="4.6" rx="2.3" fill="var(--accent, #8fe3b8)" />
-      <circle cx="45.5" cy="41.5" r="2.6" fill="var(--accent, #8fe3b8)" />
+      <rect x="18" y="39.2" width="21" height="4.6" rx="2.3" fill="var(--accent)" />
+      <circle cx="45.5" cy="41.5" r="2.6" fill="var(--accent)" />
     </svg>
   );
 }

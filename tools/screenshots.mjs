@@ -1,6 +1,6 @@
 // Screenshots of a running BmhDrives (start one with tools/demo.mjs), with headless Chrome over the
 // DevTools protocol. Set CHROME to the browser's path when it isn't in the usual macOS place.
-// Each route may end in |Button Text (click it first) and @width; THEME=light, MAXH=pixels,
+// Each route may end in |Button Text (click it first) and @width; THEME=plum (any theme id; it is saved to the demo account), MAXH=pixels,
 // NOTICES=1 to show the self-test results of the last day (otherwise only ones that finish later),
 // HOST_MAP=name to open the app under a made-up host name that points at this computer.
 // node tools/screenshots.mjs <base> <session token> <outdir> <route>...
@@ -27,7 +27,9 @@ await send('Runtime.enable'); await send('Page.enable');
 await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: base + '/' }); await sleep(800);
-await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'dark'}'); ${process.env.NOTICES ? "localStorage.setItem('bmhdrives.test-notices', JSON.stringify({ from: 0, gone: [] }))" : "localStorage.removeItem('bmhdrives.test-notices')"}` });
+// The account's theme wins once signed in, so set it there too.
+await fetch(`${base.replace(/\/\/[^:/]+/, "//127.0.0.1")}/api/me`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: process.env.THEME || 'petrol' }) }).catch(() => {});
+await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'petrol'}'); ${process.env.NOTICES ? "localStorage.setItem('bmhdrives.test-notices', JSON.stringify({ from: 0, gone: [] }))" : "localStorage.removeItem('bmhdrives.test-notices')"}` });
 for (const r of routes) {
   const [spec, w] = r.split('@');
   const [route, click] = spec.split('|');
