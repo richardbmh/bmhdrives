@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8 (2026-12-23)
+
+Agent 1.0.4: the Docker image (Docker, Unraid and TrueNAS) takes agent updates from BmhDrives and keeps them in its /state volume. The Home Assistant agent app still updates in Home Assistant. Released with BmhDrives 1.0.8: see the BmhDrives app's changelog.
+
 ## 1.0.7 (2026-12-23)
 
 Agent 1.0.3: in Docker on TrueNAS SCALE it reports TrueNAS (from the kernel it shares with the host) instead of the container's Debian, and says that TrueNAS updates itself. Released with BmhDrives 1.0.7: see the BmhDrives app's changelog.

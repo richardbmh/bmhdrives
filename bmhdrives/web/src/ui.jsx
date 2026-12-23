@@ -1,5 +1,5 @@
 // Shared building blocks: form controls, modal, formatting, photos.
-import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
+import { useEffect, useRef, useState, useCallback, useLayoutEffect } from 'preact/hooks';
 import { createContext } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useContext } from 'preact/hooks';
@@ -306,6 +306,32 @@ export function confirmAsk(message, { title = 'Are You Sure?', yes = 'Continue',
 }
 
 // One row's details beside the list. Escape, Close or a press outside closes it, and focus goes back to the row.
+// A small card beside the button that opened it (anchor is that button's rectangle): below it,
+// or above when there's no room. A press outside or Escape closes it.
+export function Popover({ anchor, title: t, onClose, children, width = 380 }) {
+  const ref = useRef();
+  useLayer(onClose);
+  const [pos, setPos] = useState({ top: anchor.bottom + 8, left: Math.max(12, anchor.right - width) });
+  useLayoutEffect(() => {
+    const h = ref.current?.offsetHeight || 0;
+    const below = anchor.bottom + 8 + h <= innerHeight - 12;
+    setPos({ top: below ? anchor.bottom + 8 : Math.max(12, anchor.top - 8 - h), left: Math.max(12, Math.min(anchor.right - width, innerWidth - width - 12)) });
+    ref.current?.focus({ preventScroll: true });
+    // It stays beside its button, so a scroll closes it rather than leaving it adrift.
+    const away = (e) => { if (!(e.target instanceof Node && ref.current?.contains(e.target))) close.current(); };
+    addEventListener('scroll', away, { capture: true, passive: true });
+    return () => removeEventListener('scroll', away, { capture: true });
+  }, []);
+  const close = useRef(onClose); close.current = onClose;
+  return onTop(
+    <div class="pop-over" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div class="popover" role="dialog" aria-label={t} ref={ref} tabIndex={-1} style={{ top: `${pos.top}px`, left: `${pos.left}px`, width: `${Math.min(width, innerWidth - 24)}px` }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function Drawer({ title: t, icon, sub, onClose, children }) {
   const ref = useRef();
   useLayer(onClose);
@@ -453,6 +479,7 @@ export const GRADE = {
 export function GradePill({ d }) {
   if (!d) return null;
   if (d.missing) return <Pill tone="negative" icon="close">Missing</Pill>;
+  if (d.test_running && d.test_stuck) return <Pill tone="warning" icon="alert">Test Stuck{d.test_remaining != null ? ` · ${100 - d.test_remaining}%` : ''}</Pill>;
   if (d.test_running) return <Pill tone="info" icon="pulse">Testing{d.test_remaining != null ? ` · ${100 - d.test_remaining}%` : ''}</Pill>;
   const g = GRADE[d.grade];
   if (!g) return <Pill icon="clock">{d.asleep ? 'Asleep' : 'Waiting'}</Pill>;
@@ -480,11 +507,12 @@ export function age(hours) {
 export const temp = (c, unit = 'C') => (c == null ? '—' : unit === 'F' ? `${fmt(c * 9 / 5 + 32)}°F` : `${fmt(c)}°C`);
 export const TYPE_LABEL = { hdd: 'Hard Drive', ssd: 'SSD', nvme: 'NVMe SSD' };
 export const PLATFORM = { linux: 'Linux', proxmox: 'Proxmox', truenas: 'TrueNAS', unraid: 'Unraid', windows: 'Windows', macos: 'macOS', homeassistant: 'Home Assistant', darwin: 'macOS', win32: 'Windows' };
-// "Ubuntu 24.04 LTS", "TrueNAS SCALE 24.10", "Proxmox · Debian 12": the platform only when the OS
+// "Ubuntu 24.04 LTS", "TrueNAS 24.10", "Proxmox · Debian 12": the platform only when the OS
 // name doesn't already say it (and plain Linux never, since the OS name is more precise).
 export function osLine(h) {
   const p = PLATFORM[h.platform] || h.platform || '';
-  const os = String(h.os || '').replace(/ GNU\/Linux/, '').trim();
+  // TrueNAS SCALE is TrueNAS: the edition isn't shown.
+  const os = String(h.os || '').replace(/ GNU\/Linux/, '').replace(/^TrueNAS SCALE\b/i, 'TrueNAS').trim();
   if (!os) return p || null;
   if (!p || h.platform === 'linux' || os.toLowerCase().startsWith(p.toLowerCase().split(' ')[0])) return os;
   return `${p} · ${os}`;

@@ -41,3 +41,32 @@ test('installers ask on the machine before allowing remote updates, and yes is t
   const ps = fs.readFileSync(new URL('../bmhdrives/agent/install.ps1', import.meta.url), 'utf8');
   assert.match(ps, /if \(-not \$Updates\) \{[\s\S]*?Read-Host[\s\S]*?\$Updates = if \(\$answer -match '\^\[nN\]'\) \{ 'off' \} else \{ 'allow' \}/);
 });
+
+test('the Docker agent starts the update kept in /state when it is newer than the image, and the image otherwise', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmh-start-'));
+  const img = path.join(tmp, 'image'); const kept = path.join(tmp, 'state', 'agent');
+  fs.mkdirSync(img, { recursive: true }); fs.mkdirSync(kept, { recursive: true });
+  fs.copyFileSync(new URL('../bmhdrives/agent/start.js', import.meta.url), path.join(img, 'start.js'));
+  const put = (dir, v, body) => {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ type: 'module', version: v }));
+    fs.writeFileSync(path.join(dir, 'agent.js'), body);
+    fs.writeFileSync(path.join(dir, 'collector.js'), 'export {};');
+  };
+  const run = () => execFileSync(process.execPath, [path.join(img, 'start.js')], { env: { PATH: process.env.PATH, BMHDRIVES_UPDATE_DIR: kept }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    put(img, '1.0.4', "console.log('image');");
+    put(kept, '1.0.5', "console.log('kept');");
+    assert.equal(run(), 'kept', 'a newer kept update runs');
+    put(kept, '1.0.4', "console.log('kept');");
+    assert.equal(run(), 'image', 'the same version: the image runs');
+    put(kept, '1.0.3', "console.log('kept');");
+    assert.equal(run(), 'image', 'a newer image wins once it’s pulled');
+    put(kept, '1.0.9', 'this is not javascript {');
+    assert.equal(run(), 'image', 'a kept copy that won’t load falls back to the image');
+    put(kept, '1.0.9', "console.log('kept');"); fs.rmSync(path.join(kept, 'collector.js'));
+    assert.equal(run(), 'image', 'a kept copy with a file missing isn’t used');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

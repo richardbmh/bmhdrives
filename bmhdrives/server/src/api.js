@@ -614,13 +614,12 @@ const updatesStepUp = (req, password) => {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t install updates or change who may. Sign in as an administrator.');
   return stepUp(req, password, 'updates');
 };
-// Installing on a host asks for the password the first time each administrator does it there; after
-// that, typing the host's name is enough. Allowing installs, or a wider schedule, still asks every time.
-const confirmedBy = (h, user) => Boolean(user && !user.isKey && (parseJson(h?.update_policy, {}) || {}).confirmed?.[user.id]);
-async function installStepUp(req, hosts, password) {
+// Installing updates on a host takes an administrator signed in as a person and the host's name (or the
+// number of hosts) typed to confirm, with no password: installs come from each host's own repositories,
+// on a host whose owner allowed them there. Allowing installs, or a wider schedule, still takes the password.
+const confirmedBy = (h, user) => Boolean(user && !user.isKey);
+async function installStepUp(req) {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t install updates or change who may. Sign in as an administrator.');
-  if (hosts.length && hosts.every((h) => confirmedBy(h, req.user))) return;
-  await updatesStepUp(req, password);
 }
 async function markConfirmed(ids, user) {
   for (const id of ids) {
@@ -669,8 +668,7 @@ router.get('/api/updates/plan', role('admin'), async (req) => {
 router.post('/api/updates/run', role('admin'), async (req) => {
   const b = await readJson(req);
   const ready = (await updates.plan(b.mode === 'all' ? 'all' : 'security', Array.isArray(b.hosts) ? b.hosts.map(String) : null)).ready;
-  const rows = await Promise.all(ready.map((x) => db.get('SELECT id, update_policy FROM hosts WHERE id = ?', [x.id])));
-  await installStepUp(req, rows.filter(Boolean), b.password);
+  await installStepUp(req);
   const out = await updates.runMany({ ...b, by: req.user?.username });
   await markConfirmed(ready.map((x) => x.id), req.user);
   await audit({ req, action: 'updates.run_many', summary: `Started ${b.mode === 'all' ? 'all updates' : 'security updates'} on ${out.hosts.length} host${out.hosts.length === 1 ? '' : 's'} (${out.started} at a time${b.reboot === 'if-needed' ? ', restarting where needed' : ''}): ${out.hosts.join(', ')}` });
@@ -701,7 +699,7 @@ router.post('/api/hosts/:id/os-update', role('admin'), async (req) => {
   const b = await readJson(req);
   const target = await db.get('SELECT id, update_policy FROM hosts WHERE id = ?', [req.params.id]);
   if (!target) throw new HttpError(404, 'That host wasn’t found.');
-  await installStepUp(req, [target], b.password);
+  await installStepUp(req);
   const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username });
   await markConfirmed([target.id], req.user);
   const h = await db.get('SELECT name FROM hosts WHERE id = ?', [req.params.id]);

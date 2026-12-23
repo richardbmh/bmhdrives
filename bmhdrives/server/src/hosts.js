@@ -561,7 +561,9 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
   if (!info?.caps?.includes('update')) throw new HttpError(409, `The agent on ${h.name} is too old to update itself. Run the install command from Add Host on that machine once; after that, updates are one click.`);
   const rel = agentRelease();
   const args = { version: rel.version };
-  const container = info.managed === 'homeassistant' || info.managed === 'docker' || PLATFORM_APP.has(h.platform);
+  // A Docker agent from 1.0.4 keeps updates in its /state volume and takes them like any other agent.
+  const selfUpdating = info.managed === 'docker' && info.caps.includes('self-update');
+  const container = !selfUpdating && (info.managed === 'homeassistant' || info.managed === 'docker' || PLATFORM_APP.has(h.platform));
   const behind = newer(rel.version, info.version); // never send an older agent than the one running
   if (!container && behind) args.files = rel.files;
   let move = secure ? secureAddressFor(info.url) : null;

@@ -33,8 +33,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.3';
-const CAPS = ['update', 'tls', 'reading', 'power', 'packages'];
+export const VERSION = '1.0.4';
+// In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
+// volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
+const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
+const CAPS = ['update', 'tls', 'reading', 'power', 'packages', ...(UPDATE_DIR ? ['self-update'] : [])];
 const HA_OPTIONS = '/data/options.json';
 
 function settings() {
@@ -399,9 +402,11 @@ async function update(a) {
     if (sha256(r.body).toString('hex') !== hash) throw new Error(`${f} didn’t match its checksum, so nothing was changed.`);
     got.push([f, r.body]);
   }
-  if (got.length && process.env.BMHDRIVES_NO_SELF_UPDATE) throw new Error('This agent is updated with its app or image, not remotely.');
-  for (const [f, b] of got) fs.writeFileSync(path.join(HERE, `${f}.new`), b);
-  for (const [f] of got) fs.renameSync(path.join(HERE, `${f}.new`), path.join(HERE, f));
+  if (got.length && process.env.BMHDRIVES_NO_SELF_UPDATE && !UPDATE_DIR) throw new Error('This agent is updated with its app or image, not remotely.');
+  const dir = UPDATE_DIR || HERE;
+  if (got.length && UPDATE_DIR) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const [f, b] of got) fs.writeFileSync(path.join(dir, `${f}.new`), b);
+  for (const [f] of got) fs.renameSync(path.join(dir, `${f}.new`), path.join(dir, f));
   if (next) {
     fs.mkdirSync(cfg.state, { recursive: true, mode: 0o700 });
     fs.writeFileSync(connFile(), JSON.stringify({ from: cfg.url, url: next.url, pin: next.pin, trusted: next.trusted }), { mode: 0o600 });

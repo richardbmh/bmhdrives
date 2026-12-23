@@ -149,7 +149,7 @@ export function system() {
     else if (truenas) {
       flavour = 'truenas';
       const v = /\d+\.\d+(?:\.\d+)*/.exec(readText('/etc/host-version') || readText('/etc/version'))?.[0];
-      if (!/truenas/i.test(osName)) osName = `TrueNAS SCALE${v ? ` ${v}` : ''}`;
+      if (!/truenas/i.test(osName)) osName = `TrueNAS${v ? ` ${v}` : ''}`;
     }
     else if (fs.existsSync('/etc/unraid-version')) flavour = 'unraid';
     else if (process.env.SUPERVISOR_TOKEN) flavour = 'homeassistant';
