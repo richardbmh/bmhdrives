@@ -10,7 +10,7 @@ import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel, agentState, UpdateCell, sendUpdate } from './agents.jsx';
 import { HostUpdates } from './updates.jsx';
-import { poolsOf, poolBad, scanLine, poolTitle, memberDrive } from '../pools.js';
+import { poolsOf, poolBad, poolFull, scanLine, poolTitle, memberDrive } from '../pools.js';
 
 export function HostStatus({ h }) {
   if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
@@ -138,6 +138,12 @@ export function Host({ id, tab, from }) {
   const sys = h.system || {};
   const live = drives.filter((d) => !d.archived);
   const bad = live.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon').length;
+  // A drive whose own health reads fine can still be the member its pool marks degraded: its row says so.
+  const inPool = new Map();
+  for (const p of poolsOf(h.storage)) for (const m of p.members || []) {
+    if (!m.state || /^(online|avail|inuse)$/i.test(m.state)) continue;
+    const d = memberDrive(m, drives); if (d) inPool.set(d.id, `${titleCase(String(m.state).toLowerCase())} in ${p.name}`);
+  }
   // This server's machine with the updates agent on it: its Updates tab shows the agent's updates.
   const twin = h.local ? (list.data?.hosts || []).find((x) => x.twin_of === h.id) : null;
   // Nothing to read here (an updates-only agent, or this server where its container can't see drives):
@@ -165,18 +171,22 @@ export function Host({ id, tab, from }) {
       {poolsOf(h.storage).filter(poolBad).map((p) => (
         <div class="reason unhealthy reasons" key={p.name}><Icon name="alert" /><span>{poolTitle(p)} is {String(p.health).toLowerCase()}. {poolProblem(p, drives)} <a href={`#/h/${id}#pools`} onClick={(e) => { e.preventDefault(); if (t !== 'drives') location.hash = `#/h/${id}`; setTimeout(() => document.getElementById('pools')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>See Pools</a></span></div>
       ))}
+      {poolsOf(h.storage).filter((p) => poolFull(p) && !poolBad(p)).map((p) => (
+        <div class="reason replace_soon reasons" key={`full-${p.name}`}><Icon name="alert" /><span>{poolTitle(p)} is {Math.round((p.used / p.size) * 100)}% full ({bytes(p.used, 1)} of {bytes(p.size, 0)}). A pool slows down as it fills and stops writing when it’s full: free some space or add drives.</span></div>
+      ))}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. The install command is on <a href="#/hosts/add">Add Host</a>.</div>}
       {s.outdated && can('admin') && t !== 'settings' && <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}><span class="grow">Agent v{s.version} is out of date: v{latest} is out.</span><UpdateCell h={h} s={s} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} admin /></div>}
       {tabs.length > 1 && (
         <nav class="tabs" aria-label="Host" ref={tabsRef}>
-          {tabs.map(([k, label]) => <a key={k} href={`#/h/${id}/${k}`} aria-current={t === k ? 'page' : undefined}>{label}{k === 'drives' && bad ? <span class="n">{bad}</span> : null}</a>)}
+          {tabs.map(([k, label]) => <a key={k} href={`#/h/${id}/${k}`} aria-current={t === k ? 'page' : undefined}>{label}{k === 'drives' && live.length ? <span class="n">{live.length}</span> : null}{k === 'drives' && bad ? <span class="tab-alert" title={`${bad} need${bad === 1 ? 's' : ''} attention`}><Icon name="alert" size={13} /><span class="sr">, {bad} need{bad === 1 ? 's' : ''} attention</span></span> : null}</a>)}
         </nav>
       )}
       {t === 'drives' && (
         <>
-          <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} quiet={h.offline ? new Set([h.id]) : null} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see its drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : updatesOnly ? 'Drives are off on this host: it reports updates only.' : 'Nothing reported yet.'}</Empty>}</div>
+          <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} quiet={h.offline ? new Set([h.id]) : null} why={inPool.size ? (d) => inPool.get(d.id) || null : null} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see its drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : updatesOnly ? 'Drives are off on this host: it reports updates only.' : 'Nothing reported yet.'}</Empty>}</div>
           <Storage st={h.storage || {}} drives={drives} agentOld={!h.local && s.outdated} />
-          {!updatesOnly && <HostBays host={h} drives={drives} onChange={q.reload} />}
+          {/* A VM's virtual disks sit in no bay: the drives behind them do, on their own host. */}
+          {!updatesOnly && !(live.length && live.every((d) => d.virtual)) && <HostBays host={h} drives={drives} onChange={q.reload} />}
         </>
       )}
       {t === 'updates' && <HostUpdates id={twin?.id || h.id} host={twin || h} />}

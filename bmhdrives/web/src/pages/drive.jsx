@@ -252,8 +252,8 @@ function Tests({ d }) {
             {can('operator') && <button class="btn small" onClick={cancelWait}>Cancel Self-Test</button>}
           </div>
         )}
-        {d.tests_supported === false && <div class="notice">This drive doesn’t support self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.</div>}
-        {!q.data ? <Skeleton rows={4} title={false} cols={3} /> : !tests.length ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run Short Self-Test to check the drive in about 2 minutes.</Empty>) : (
+        {d.tests_supported === false && <div class="notice">{d.virtual ? 'A virtual disk has no self-tests of its own. Test the drive behind it on its host.' : 'This drive doesn’t support self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.'}</div>}
+        {!q.data ? <Skeleton rows={4} title={false} cols={3} /> : !tests.length || d.virtual ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run Short Self-Test to check the drive in about 2 minutes.</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Self-Test</th><th>Result</th><th>When</th><th class="right hide-sm">Drive Age (Hours)</th><th class="hide-sm">Notes</th></tr></thead>

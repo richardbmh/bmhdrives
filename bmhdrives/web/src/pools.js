@@ -6,6 +6,10 @@ export const poolBad = (p) => Boolean(p?.health) && !/^(online|healthy|clean|act
 // Every pool and array of a host, arrays shaped like pools.
 export const poolsOf = (st) => [...(st?.pools || []), ...(st?.arrays || []).map((a) => ({ ...a, kind: a.level ? a.level.toUpperCase() : 'RAID', members: (a.members || []).map((m) => (typeof m === 'string' ? { path: m, state: '', disk: m } : m)) }))];
 
+// Nearly full: 90% or more of a pool in use. ZFS slows down well before it's full, and stops writing at the end.
+export const poolFull = (p) => p?.size > 0 && p.used != null && p.used / p.size >= 0.9;
+export const fullPools = (hosts) => hosts.filter((h) => !h.disabled).flatMap((h) => poolsOf(h.storage).filter(poolFull).map((pool) => ({ host: h, pool })));
+
 // The pools and arrays across hosts that aren't healthy, each with its host.
 export const badPools = (hosts) => hosts.filter((h) => !h.disabled).flatMap((h) => poolsOf(h.storage).filter(poolBad).map((pool) => ({ host: h, pool })));
 

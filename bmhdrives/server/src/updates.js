@@ -351,7 +351,7 @@ export function cannotUpdate(h, u, mode) {
   if (h.disabled) return 'This host is turned off in BmhDrives.';
   if (!info.caps?.includes('packages')) return 'Its agent is too old to check updates: update the agent first.';
   if (!u) return 'It hasn’t checked for updates yet.';
-  if (!u.supported) return u.reason === 'container' ? 'Its agent runs in a container, which can’t see the host’s packages.' : u.reason === 'homeassistant' ? 'Home Assistant updates itself: update it in Home Assistant.' : 'BmhDrives doesn’t know this system’s updates.';
+  if (!u.supported) return u.reason === 'container' ? 'Its agent runs in a container, which can’t see the host’s packages.' : u.reason === 'homeassistant' ? 'Home Assistant updates itself: update it in Home Assistant.' : u.reason === 'truenas_api' ? 'TrueNAS updates itself: update it in TrueNAS (System → Update). To see its updates here, give the agent TrueNAS’s middleware: add /var/run/middleware:/var/run/middleware to the app’s volumes.' : 'BmhDrives doesn’t know this system’s updates.';
   if (!u.installs) return u.manager === 'truenas' ? 'TrueNAS updates itself: update it in TrueNAS (System → Update).' : u.manager === 'unraid' ? 'Unraid updates itself: update it in Unraid (Tools → Update OS).' : u.manager === 'softwareupdate' ? 'macOS updates need the Mac’s owner: install them in System Settings → Software Update.' : 'BmhDrives only reports this system’s updates.';
   if (!policy.allow) return 'Install From BmhDrives is off for this host: turn it on under Remote Updates on its Updates tab.';
   if (!info.updates_allowed && !u.allowed) return 'The machine hasn’t allowed updates from BmhDrives yet: run the command under Remote Updates on its Updates tab.';
@@ -377,6 +377,8 @@ export async function hostSummary(h, runs = null) {
   else if (!info.caps?.includes('packages')) state = 'agent_old';
   else if (!u) state = 'waiting';
   else if (!u.supported) state = 'unsupported';
+  // A check that failed and found nothing proves nothing: it isn't called up to date or scored.
+  else if (u.error && !u.pending.length) state = 'failed';
   else if (v.urgent) state = 'vulnerable';
   else if (u.security) state = 'security';
   else if (u.reboot?.required) state = 'reboot';
@@ -407,7 +409,7 @@ export async function overview() {
   }
   const counts = { current: 0, behind: 0, security: 0, vulnerable: 0, reboot: 0, unchecked: 0, total: list.length };
   for (const s of list) {
-    if (['agent_old', 'waiting', 'unsupported'].includes(s.state)) counts.unchecked++;
+    if (['agent_old', 'waiting', 'unsupported', 'failed'].includes(s.state)) counts.unchecked++;
     else counts[s.state]++;
     if (s.reboot?.required && s.state !== 'reboot') counts.reboot++;
   }

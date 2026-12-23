@@ -16,6 +16,11 @@
 //                     security: security updates only
 //   BMHDRIVES_REBOOT  never: BmhDrives never restarts this machine, even after updates that need it
 //   BMHDRIVES_DRIVES  off: no drives to read (a VM, container or VPS): updates only, no smartctl
+//   BMHDRIVES_TRUENAS_SOCKET  TrueNAS's middleware socket, for the Docker agent on TrueNAS to read its
+//                     updates (default /var/run/middleware/middlewared.sock, when mounted into the container)
+//   BMHDRIVES_TRUENAS_URL, BMHDRIVES_TRUENAS_API_KEY  or TrueNAS's address (wss://… or https://…) and an
+//                     API key: read-only use, for update.status. BMHDRIVES_TRUENAS_PIN (sha256//…) pins its
+//                     certificate when it is TrueNAS's own self-signed one
 //   LOG_LEVEL         debug, info (default), warn or error
 // or from settings.json next to this file (Windows: url, pin, key, enroll, name, state, smartctl,
 // updates, drives, log_level, log_file), for anything the environment doesn't set.
@@ -29,11 +34,12 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import tls from 'node:tls';
+import net from 'node:net';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.4';
+export const VERSION = '1.0.5';
 // In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
 // volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
 const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
@@ -626,6 +632,139 @@ export function parseTrueNAS(json) {
   return { current: st.current_version?.version || d.current_version || null, latest: next || null };
 }
 
+// ---- TrueNAS's middleware -----------------------------------------------------------------------------
+// TrueNAS's own update check, update.status (25.10) or update.check_available (older), asked of its middleware
+// over a WebSocket: on the host with midclt; from the Docker agent through the middleware socket mounted into
+// the container (the socket is root's, so no key), or over the network with an API key. Read-only calls only.
+const truenasSocket = () => process.env.BMHDRIVES_TRUENAS_SOCKET || '/var/run/middleware/middlewared.sock';
+const TRUENAS_CALLS = ['system.version', 'update.status', 'update.check_available'];
+
+// One WebSocket frame, masked as a client must. Text frames only.
+export function wsFrame(text, opcode = 1) {
+  const data = Buffer.from(text);
+  const n = data.length;
+  const head = n < 126 ? Buffer.from([0x80 | opcode, 0x80 | n]) : n < 65536 ? Buffer.from([0x80 | opcode, 0x80 | 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | opcode, 0x80 | 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(n)); return b; })()]);
+  const mask = crypto.randomBytes(4);
+  const body = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) body[i] = data[i] ^ mask[i & 3];
+  return Buffer.concat([head, mask, body]);
+}
+// Whole frames from the start of buf: [{ fin, opcode, data }, rest].
+export function wsRead(buf) {
+  const out = [];
+  let at = 0;
+  while (buf.length - at >= 2) {
+    const fin = (buf[at] & 0x80) !== 0; const opcode = buf[at] & 15; const masked = (buf[at + 1] & 0x80) !== 0;
+    let len = buf[at + 1] & 127; let p = at + 2;
+    if (len === 126) { if (buf.length < p + 2) break; len = buf.readUInt16BE(p); p += 2; } else if (len === 127) { if (buf.length < p + 8) break; len = Number(buf.readBigUInt64BE(p)); p += 8; }
+    if (len > 16 * 1024 * 1024) throw new Error('a message from TrueNAS was too large');
+    const key = masked ? buf.subarray(p, p + 4) : null; if (masked) p += 4;
+    if (buf.length < p + len) break;
+    let data = Buffer.from(buf.subarray(p, p + len));
+    if (key) for (let i = 0; i < data.length; i++) data[i] ^= key[i & 3];
+    out.push({ fin, opcode, data }); at = p + len;
+  }
+  return [out, buf.subarray(at)];
+}
+
+// Calls methods on TrueNAS's middleware at `path` (/api/current speaks JSON-RPC 2.0; /websocket the older
+// DDP). Resolves { results: { method: value | { error } } }; rejects when it can't connect.
+function trueNasSession({ socketPath, url, apiKey, pin, path, methods, timeout = 60000 }) {
+  return new Promise((resolve, reject) => {
+    const u = url ? new URL(url.replace(/^http/, 'ws')) : null;
+    const secure = u?.protocol === 'wss:';
+    const sock = socketPath ? net.connect(socketPath)
+      : secure ? tls.connect({ host: u.hostname, port: Number(u.port) || 443, servername: net.isIP(u.hostname) ? undefined : u.hostname, rejectUnauthorized: !pin, checkServerIdentity: pin ? (_h, cert) => (pinOf(cert.raw) === pin ? undefined : new Error('TrueNAS’s certificate doesn’t match BMHDRIVES_TRUENAS_PIN')) : undefined })
+        : net.connect({ host: u.hostname, port: Number(u.port) || 80 });
+    const jsonrpc = path === '/api/current';
+    let buf = Buffer.alloc(0); let open = false; let text = ''; let id = 0;
+    const want = new Map(); const results = {};
+    const done = (err) => { clearTimeout(timer); sock.destroy(); if (err) reject(err); else resolve({ results }); };
+    const timer = setTimeout(() => done(new Error('TrueNAS didn’t answer in time')), timeout);
+    const send = (o) => sock.write(wsFrame(JSON.stringify(o)));
+    const call = (method, params = []) => new Promise((ok) => {
+      const n = String(++id); want.set(n, ok);
+      send(jsonrpc ? { jsonrpc: '2.0', id: Number(n), method, params } : { msg: 'method', id: n, method, params });
+    });
+    const run = async () => {
+      if (apiKey) {
+        const r = await call('auth.login_with_api_key', [apiKey]);
+        if (r.error || r.result === false) return done(Object.assign(new Error('TrueNAS refused the API key'), { auth: true }));
+      }
+      for (const m of methods) { const r = await call(m); results[m] = r.error ? { error: r.error } : r.result; }
+      done();
+    };
+    const onMessage = (m) => {
+      let o; try { o = JSON.parse(m); } catch { return; }
+      if (!jsonrpc && o.msg === 'connected') return run().catch(done);
+      if (!jsonrpc && o.msg === 'failed') return done(new Error('TrueNAS refused the connection'));
+      const key = o.id != null ? String(o.id) : null;
+      if (key && want.has(key)) { const ok = want.get(key); want.delete(key); ok({ result: o.result, error: o.error || null }); }
+    };
+    sock.on(socketPath || !secure ? 'connect' : 'secureConnect', () => {
+      sock.write(`GET ${path} HTTP/1.1\r\nHost: ${u?.host || 'localhost'}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    });
+    sock.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!open) {
+        const end = buf.indexOf('\r\n\r\n'); if (end < 0) return;
+        const status = /^HTTP\/1\.1 (\d+)/.exec(buf.subarray(0, end).toString())?.[1];
+        if (status !== '101') return done(Object.assign(new Error(`TrueNAS answered ${status || 'something else'} at ${path}`), { status }));
+        open = true; buf = buf.subarray(end + 4);
+        if (jsonrpc) run().catch(done); else send({ msg: 'connect', version: '1', support: ['1'] });
+      }
+      try {
+        const [frames, rest] = wsRead(buf); buf = rest;
+        for (const f of frames) {
+          if (f.opcode === 9) { sock.write(wsFrame(f.data.toString(), 10)); continue; }
+          if (f.opcode === 8) return done(new Error('TrueNAS closed the connection'));
+          if (f.opcode === 1 || f.opcode === 0) { text += f.data.toString(); if (f.fin) { const m = text; text = ''; onMessage(m); } }
+        }
+      } catch (e) { done(e); }
+    });
+    sock.on('error', (e) => done(e));
+  });
+}
+
+// TrueNAS's updates, from wherever its middleware can be reached. { ok, current, latest } on success;
+// { unreachable } when the Docker agent has neither the socket nor an API key; { error } otherwise.
+export async function trueNasUpdates({ container }) {
+  if (!container) {
+    let r = await sh('midclt', ['call', 'update.status'], { timeout: 120000 });
+    if (r.code !== 0) r = await sh('midclt', ['call', 'update.check_available'], { timeout: 120000 });
+    const t = r.code === 0 ? parseTrueNAS(r.stdout) : null;
+    return t ? { ok: true, ...t } : { error: `The TrueNAS update check failed${r.stderr ? `: ${r.stderr.trim().split('\n').pop().slice(0, 200)}` : '.'}` };
+  }
+  const url = process.env.BMHDRIVES_TRUENAS_URL; const apiKey = process.env.BMHDRIVES_TRUENAS_API_KEY; const pin = process.env.BMHDRIVES_TRUENAS_PIN;
+  const ways = [];
+  if (fs.existsSync(truenasSocket())) ways.push({ socketPath: truenasSocket() });
+  if (url && apiKey) {
+    // TrueNAS revokes an API key that's sent over plain HTTP, so only an encrypted address takes it.
+    if (!/^(wss|https):/i.test(url)) return { error: 'BMHDRIVES_TRUENAS_URL has to start with https:// or wss://: TrueNAS revokes API keys sent unencrypted.' };
+    if (pin && !PIN_RE.test(pin)) return { error: 'BMHDRIVES_TRUENAS_PIN isn’t a valid pin (sha256//…).' };
+    ways.push({ url, apiKey, pin });
+  }
+  if (!ways.length) return { unreachable: true };
+  let last = null;
+  for (const way of ways) {
+    for (const path of ['/api/current', '/websocket']) {
+      try {
+        const { results } = await trueNasSession({ ...way, path, methods: TRUENAS_CALLS });
+        const t = parseTrueNAS(results['update.status']?.error ? results['update.check_available'] : results['update.status'] ?? results['update.check_available']);
+        const current = t?.current || (typeof results['system.version'] === 'string' ? results['system.version'].replace(/^TrueNAS-(SCALE-)?/, '') : null);
+        if (t) return { ok: true, current, latest: t.latest };
+        last = new Error('TrueNAS answered, but not with its update status');
+      } catch (e) {
+        last = e;
+        if (e.auth) return { error: e.message };
+        if (e.status === '404' || e.status === '400') continue; // the other protocol
+        break;
+      }
+    }
+  }
+  return { error: `TrueNAS couldn’t be asked for its updates: ${last?.message || 'no answer'}` };
+}
+
 // "6.8.12-4-pve" < "6.8.12-5-pve": numbers compared as numbers.
 export function versionCompare(a, b) {
   const pa = String(a).split(/[^0-9]+/).filter(Boolean).map(Number); const pb = String(b).split(/[^0-9]+/).filter(Boolean).map(Number);
@@ -794,11 +933,15 @@ async function checkUpdates({ refresh = true } = {}) {
       const w = r.code === 0 ? parseWindows(r.stdout.trim()) : null;
       if (w) { res.pending = w.updates; res.reboot = { required: w.reboot, reason: w.reboot ? 'Windows is waiting to restart to finish updates' : null }; } else fail(r, 'Windows Update');
     } else if (det.manager === 'truenas') {
-      let r = await sh('midclt', ['call', 'update.status'], { timeout: 120000 });
-      if (r.code !== 0) r = await sh('midclt', ['call', 'update.check_available'], { timeout: 120000 });
-      const t = r.code === 0 ? parseTrueNAS(r.stdout) : null;
-      if (t?.latest) res.pending = [{ name: 'TrueNAS', from: t.current || sys.os, to: t.latest, repo: 'TrueNAS', security: false }];
-      if (!t) fail(r, 'TrueNAS update check');
+      const t = await trueNasUpdates({ container });
+      if (t.ok) {
+        if (t.latest) res.pending = [{ name: 'TrueNAS', from: t.current || sys.os, to: t.latest, repo: 'TrueNAS', security: false }];
+        if (t.current) res.version = t.current;
+      } else if (t.unreachable) {
+        // The Docker agent can't reach TrueNAS's middleware: say where updates come from, and don't guess.
+        Object.assign(res, { supported: false, reason: 'truenas_api' });
+        if (t.error) res.error = t.error;
+      } else res.error = t.error || 'The TrueNAS update check failed.';
     } else if (det.manager === 'unraid') {
       const cur = /version="([^"]+)"/.exec(read('/etc/unraid-version'))?.[1];
       const next = /ENTITY\s+version\s+"([^"]+)"/.exec(read('/tmp/plugins/unRAIDServer.plg'))?.[1];

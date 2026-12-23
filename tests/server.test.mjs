@@ -753,3 +753,30 @@ test('What’s New: someone added starts from this version; a version they saw i
   assert.equal((await call('/api/me', { method: 'PUT', token: admin, body: { seen_version: '<b>' } })).data.user.seen_version, null);
 });
 
+
+test('a nearly full pool is news once, and again only after it has had room', async () => {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Fullbox' } });
+  const send = (used) => call('/api/agent/report', { method: 'POST', token: made.data.key, body: { drives: [], agent_version: 'test', storage: { volumes: [], arrays: [], pools: [{ name: 'BigPool', kind: 'zfs', size: 100, used, free: 100 - used, health: 'online', members: [] }] } } });
+  const told = async () => (await call('/api/events?limit=300', { token: admin })).data.events.filter((e) => e.kind === 'pool_full' && /Fullbox/.test(e.title));
+  await send(50); assert.equal((await told()).length, 0);
+  await send(97); await send(96);
+  const t = await told();
+  assert.equal(t.length, 1); assert.match(t[0].title, /^The BigPool pool on Fullbox is 97% full$/); assert.equal(t[0].level, 'critical');
+  await send(88); await send(93);
+  assert.equal((await told()).length, 1, 'not again while it hovers near the line');
+  await send(70); await send(92);
+  assert.equal((await told()).length, 2, 'again once it had room and filled up');
+});
+
+test('a virtual disk that leaves its VM is put away, not reported missing', async () => {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'vm-disks' } });
+  const disk = (dev, serial, model) => ({ device: { name: dev, type: 'sat' }, smart: { model_name: model, serial_number: serial, user_capacity: { bytes: 42.9e9 }, smart_status: { passed: true } } });
+  const send = (drives) => call('/api/agent/report', { method: 'POST', token: made.data.key, body: { drives, agent_version: 'test', scan_ok: true } });
+  assert.equal((await send([disk('/dev/sda', 'QM00001', 'QEMU HARDDISK'), disk('/dev/sdb', 'REAL1', 'WDC WD40EFRX')])).status, 200);
+  await send([]);
+  const all = (await call('/api/drives?archived=1', { token: admin })).data.drives.filter((d) => d.host_name === 'vm-disks');
+  assert.equal(all.find((d) => d.serial === 'QM00001')?.archived, true, 'the virtual disk is archived');
+  assert.equal(all.find((d) => d.serial === 'REAL1')?.archived, false, 'a real disk is missing, not archived');
+  const missing = (await call('/api/events?limit=300', { token: admin })).data.events.filter((e) => e.kind === 'drive_missing' && /vm-disks/.test(e.title));
+  assert.equal(missing.length, 1, 'only the real disk is news');
+});

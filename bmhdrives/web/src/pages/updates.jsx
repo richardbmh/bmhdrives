@@ -9,7 +9,7 @@ import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Popover, GroupHead, clockStr, timeStr } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
-import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode, readRunLog, runStep, logHeading } from '../updates-logic.js';
+import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode, readRunLog, runStep, logHeading, cleanLogLine } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -20,6 +20,7 @@ export const UPDATE_STATE = {
   waiting: ['', 'clock', 'Not Checked'],
   agent_old: ['', 'alert', 'Agent Too Old'],
   unsupported: ['', 'eye', 'Not Checked'],
+  failed: ['warning', 'alert', 'Check Failed'],
 };
 export const UpdateState = ({ s }) => { const [tone, icon, label] = UPDATE_STATE[s.state] || UPDATE_STATE.unsupported; return <Pill tone={tone} icon={icon}>{label}</Pill>; };
 const MANAGER = { apt: 'APT', dnf: 'DNF', yum: 'YUM', apk: 'APK', pacman: 'pacman', zypper: 'zypper', windows: 'Windows Update', softwareupdate: 'Software Update', truenas: 'TrueNAS', unraid: 'Unraid', homeassistant: 'Home Assistant' };
@@ -27,7 +28,7 @@ const SEV = { critical: ['negative', 'Critical'], high: ['negative', 'High'], me
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const virtLabel = (v) => (v?.kind === 'vm' || v?.kind === 'container' ? kindLabel(v.kind, v.type) : null);
 const localSetup = (s) => s.local && s.state === 'unsupported';
-const notChecked = (s) => (localSetup(s) ? 'Add the updates agent on this machine' : s.state === 'agent_old' ? 'Update the agent to check' : s.reason === 'container' ? 'The agent runs in a container' : s.reason === 'homeassistant' ? 'Updated by Home Assistant' : s.state === 'waiting' ? 'Checks soon after the agent starts' : 'Not checked');
+const notChecked = (s) => (localSetup(s) ? 'Add the updates agent on this machine' : s.state === 'agent_old' ? 'Update the agent to check' : s.reason === 'container' ? 'The agent runs in a container' : s.reason === 'homeassistant' ? 'Updated by Home Assistant' : s.reason === 'truenas_api' ? 'Updated in TrueNAS' : s.state === 'waiting' ? 'Checks soon after the agent starts' : 'Not checked');
 export const autoLine = (a) => (a?.enabled ? `${a.mode === 'all' ? 'All' : 'Security'} updates ${a.frequency === 'daily' ? 'daily' : a.frequency === 'weekly' ? `on ${WEEKDAYS[a.weekday]}s` : a.monthday ? `on day ${a.monthday} monthly` : `on the first ${WEEKDAYS[a.weekday]} monthly`} at ${clockStr(a.time)}${a.reboot === 'if-needed' ? ', restarting if needed' : ''}` : null);
 
 // "1 exploited, 2 high": the urgent ones, worst first.
@@ -35,12 +36,13 @@ const vulnLine = (v) => [v?.kev && `${v.kev} exploited`, v?.critical && `${v.cri
 // The same count as the host's Updates tab: exploited, or critical and high with a fix out.
 const urgentLine = (v) => (v?.urgent ? `${v.urgent} urgent vulnerabilit${v.urgent === 1 ? 'y' : 'ies'}` : null);
 const updatesLine = (h) => (h.pending == null ? null : !h.pending ? 'nothing waiting' : `${h.pending} update${h.pending === 1 ? '' : 's'} (${h.security ? `${h.security} for security` : 'none for security'})`);
-const unchecked = (h) => ['waiting', 'agent_old', 'unsupported'].includes(h.state);
+const unchecked = (h) => ['waiting', 'agent_old', 'unsupported', 'failed'].includes(h.state);
 
 // What's waiting on a host: the most serious thing first, then the rest in grey.
 function waitingFor(h) {
   const restart = h.reboot?.required ? 'restart needed' : null;
   const join = (...x) => x.filter(Boolean).join(', ');
+  if (h.state === 'failed') return ['The check failed', h.error ? h.error.replace(/^.*?:\s*/, '').slice(0, 80) : 'Check again', true];
   if (unchecked(h)) return [h.state === 'agent_old' ? 'Agent too old to check' : 'Not checked', h.state === 'agent_old' ? 'Update the agent first' : notChecked(h)];
   if (h.state === 'vulnerable') return [urgentLine(h.vulns) || 'Vulnerable', join(h.vulns.kev && `${h.vulns.kev} exploited`, updatesLine(h), restart), h.vulns.kev > 0 || h.vulns.critical_fix > 0];
   if (h.pending) return [`${h.pending} update${h.pending === 1 ? '' : 's'}`, join(h.security ? `${h.security} for security` : 'None for security', restart)];
@@ -293,7 +295,7 @@ function Runs({ runs, onOpen }) {
         {!runs.length ? <Empty icon="clock" title="No Updates Run Yet" /> : (
           <div class="table-wrap">
             <table class="rows">
-              <thead><tr><th>Started</th><th>Updates</th><th>Result</th><th class="hide-sm">By</th><th class="right hide-sm">Left After</th></tr></thead>
+              <thead><tr><th>Started</th><th>Updates</th><th>Result</th><th class="hide-sm">By</th><th class="right hide-sm">Updates Left</th></tr></thead>
               <tbody>
                 {runs.map((r) => (
                   <tr key={r.id} class="link" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => e.key === 'Enter' && onOpen(r.id)}>
@@ -318,7 +320,7 @@ const CVE = (v) => v.aliases?.find((a) => /^CVE-/.test(a)) || v.id;
 const STEPS = ['Waiting', 'Checking', 'Downloading', 'Installing', 'Finished'];
 // The output as written, with the agent's own markers as headings and the lines that warn or fail marked.
 function LogLines({ log }) {
-  return String(log).split('\n').map((l, i) => {
+  return String(log).split('\n').map(cleanLogLine).map((l, i) => {
     const h = logHeading(l);
     if (h) return <div key={i} class="log-head"><strong>{h.what}</strong>{h.at && <span class="muted"> · {timeStr(h.at)}</span>}<div class="log-cmd">{h.cmd}</div></div>;
     const bad = /^(?:E:|Err:)|^(?:error|fatal|failed)\b/i.test(l.trim()) ? 'log-bad' : /^W:|^warning\b/i.test(l.trim()) ? 'log-warn' : '';
@@ -332,7 +334,7 @@ function SecurityCheck({ p }) {
   const fixed = p.fixed || [];
   const left = p.scanned ? p.remaining || [] : [];
   const bad = left.some((v) => v.kev) || (p.introduced || []).length > 0;
-  const row = (v, i) => <li key={i}><span class="mono">{CVE(v)}</span><span>{v.package}{v.version ? ` ${v.version}` : ''}</span>{v.severity && <Pill tone={/critical|high/i.test(v.severity) ? 'negative' : /medium|moderate/i.test(v.severity) ? 'warning' : ''}>{v.severity}</Pill>}{v.kev && <Pill tone="negative">Exploited</Pill>}</li>;
+  const row = (v, i) => <li key={i}><span class="mono">{CVE(v)}</span><span>{v.package}{v.version ? ` ${v.version}` : ''}</span>{v.severity && <Pill tone={/critical|high/i.test(v.severity) ? 'negative' : /medium|moderate/i.test(v.severity) ? 'warning' : ''}>{SEV[String(v.severity).toLowerCase()]?.[1] || String(v.severity).replace(/^./, (c) => c.toUpperCase())}</Pill>}{v.kev && <Pill tone="negative">Exploited</Pill>}</li>;
   return (
     <section class={`sec-check ${bad ? 'warn' : 'ok'}`} aria-label="Security check before installing">
       <div class="sec-head"><Icon name="shield" size={16} /><strong>Security Check Before Installing</strong><span class="muted">{p.ecosystem ? `osv.dev, ${p.ecosystem}` : 'osv.dev'}{p.at ? ` · ${timeStr(p.at)}` : ''}</span></div>

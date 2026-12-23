@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.9 (2026-12-23)
+
+TrueNAS's own update status shows on Updates, a failed check no longer reads Up To Date, nearly full pools are flagged, and nine fixes from testing 1.0.8. Agent 1.0.5: update it from Hosts.
+
+**New**
+
+- **TrueNAS updates from TrueNAS itself.** The agent in its TrueNAS app asks TrueNAS's middleware for its update status, read-only, through the middleware socket or an API key. Add Host's YAML now has the socket line. For an agent installed before, edit the app's YAML, add `- /var/run/middleware:/var/run/middleware` under `volumes`, and save. Without either, the host reads Updated in TrueNAS and isn't scored.
+- **A failed check reads Check Failed,** with its reason, and isn't scored. It used to read Up To Date with a score of 100.
+- **Nearly full pools are flagged.** At 90% full, a pool gets a notice on its host and on Drives, and a notification (new: A storage pool is nearly full). It's told again only after the pool has had room.
+
+**Drives and pools**
+
+- A drive that its pool marks degraded says so in its row on the host, under its health.
+- A host's Drives tab shows how many drives it has, with a warning mark when some need attention. The number used to count only those.
+- Virtual disks show no self-tests: their self-test log is made up by the hypervisor, so they read Stopped.
+- A virtual disk that leaves its VM is put away (archived), not reported missing. Ones already missing are put away too.
+- A VM made only of virtual disks no longer offers to draw its bays.
+
+**Update output**
+
+- Progress that redraws itself on one line, like apt's "(Reading database ... 5%", shows only its last state.
+- Update History's Left After column is now Updates Left: it counts updates, not vulnerabilities.
+- Severities in the security check start with a capital letter.
+- The note in the Restart and Update dialogs has its own background, so its text no longer looks indented.
+
 ## 1.0.8 (2026-12-23)
 
 TrueNAS and other Docker agents update from BmhDrives, installs no longer ask for your password, and an update's window leads with its security check. Agent 1.0.4: pull its image once, then it updates from Hosts.

@@ -175,3 +175,10 @@ test('What’s New: the releases someone hasn’t seen, from the changelog', asy
   assert.ok(s.some((x) => x.title === 'New' && x.items.length >= 2));
   assert.ok(s.every((x) => x.items.every((i) => !i.startsWith('- '))));
 });
+
+test('update output: progress redrawn on one line keeps only its last state', async () => {
+  const U = await import(path.join(src, 'updates-logic.js'));
+  assert.equal(U.cleanLogLine('(Reading database ... 5%(Reading database ... 10%(Reading database ... 45678 files and directories currently installed.)'), '(Reading database ... 45678 files and directories currently installed.)');
+  assert.equal(U.cleanLogLine('Progress: [ 10%]\rProgress: [ 50%]\rDone'), 'Done');
+  assert.equal(U.cleanLogLine('Setting up sudo (1.9.16p2-3+deb13u9) ...'), 'Setting up sudo (1.9.16p2-3+deb13u9) ...');
+});
