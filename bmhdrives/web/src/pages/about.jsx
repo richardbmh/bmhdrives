@@ -43,7 +43,7 @@ export function About() {
     ['Look For New Drives Every', '6 hours or more', p.standby ? `${p.scanHours} hours` : 'Every reading', p.standby && p.scanHours >= 6],
     ['Wake A Sleeping Drive', 'Never (read only while spinning), or every 24 hours', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Never (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
     ['Schedules That Wake Sleeping Drives', 'None', waking ? `${waking} schedule${waking === 1 ? '' : 's'}` : 'None', Boolean(p.standby) && !waking],
-    ['Short Self-Test', 'Weekly or monthly', on('short') ? (shortDaily ? 'Daily' : 'Scheduled') : 'Not scheduled', on('short') && !shortDaily],
+    ['Short Self-Test', 'Weekly or monthly', on('short') ? (shortDaily ? 'Daily' : on('short', 'weekly') ? 'Weekly' : 'Monthly') : 'Not scheduled', on('short') && !shortDaily],
     ['Long Self-Test', 'Every 3–4 months', longEvery == null ? 'Not scheduled' : longEvery >= 1 ? (longEvery === 1 ? 'Monthly' : `Every ${longEvery} months`) : 'More than monthly', longEvery != null && longEvery >= 3 && longEvery <= 4],
     ['Hard Drive Heat Limit', '55°C', `${p.tempLimitHdd}°C`, p.tempLimitHdd <= 55],
     ['SSD Heat Limit', '70°C', `${p.tempLimitSsd}°C`, p.tempLimitSsd <= 70],

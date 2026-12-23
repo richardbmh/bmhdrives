@@ -115,7 +115,7 @@ export async function listHosts() {
   // its twin, so Hosts shows one row and This Server's Updates tab shows the agent's updates.
   const local = shown.find((h) => h.local);
   const twin = local && sameMachine(local, shown);
-  return Promise.all(shown.map(async (h) => publicHost(h, { interval: await intervalFor(h), reading: await readingFor(h), ...(twin && h.id === twin.id ? { twin_of: local.id } : {}), ...(twin && h.id === local.id ? { twin_id: twin.id } : {}) })));
+  return Promise.all(shown.map(async (h) => publicHost(h, { interval: await intervalFor(h), reading: await readingFor(h), ...(twin && h.id === twin.id ? { twin_of: local.id } : {}), ...(twin && h.id === local.id ? { twin_id: twin.id, kind: hostKind(twin).kind || 'machine', virt: hostKind(twin).type } : {}) })));
 }
 
 // The agent host on the same machine as this server: same host name, reporting updates.
@@ -540,6 +540,10 @@ export async function requestUpdate(hostId, { secure = true } = {}) {
   }
   const howToUpdate = info.managed === 'docker' ? `${h.name} runs the agent in Docker: pull the new bmhdrives-agent image and recreate the container.` : `${h.name} runs the agent as a Home Assistant app: update it in Home Assistant.`;
   if (!args.files && !args.url) throw new HttpError(409, container && behind ? howToUpdate : `${h.name} is already up to date${h.secure ? ' and encrypted' : ''}.`);
+  // Asked twice in a row (a double press, Update Agents right after Update): the first one is still on its way.
+  if (await db.get("SELECT id FROM commands WHERE host_id = ? AND action = 'update' AND status IN ('pending','sent') AND created_at > ?", [h.id, Date.now() - 10 * 60000])) {
+    throw new HttpError(409, `The agent on ${h.name} was just asked to update. It restarts once it has.`);
+  }
   await queueCommand(h.id, { action: 'update', args });
   return { queued: true, version: args.files ? rel.version : null, url: args.url || null };
 }

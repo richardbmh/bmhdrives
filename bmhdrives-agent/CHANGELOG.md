@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6 (2026-12-23)
+
+Agent 1.0.1, unchanged. Released with BmhDrives 1.0.6: see the BmhDrives app's changelog.
+
 ## 1.0.5 (2026-12-23)
 
 Agent 1.0.1: Restart If Needed restarts the machine even while VMs or containers run (Proxmox shuts them down cleanly first). Released with BmhDrives 1.0.5: see the BmhDrives app's changelog.

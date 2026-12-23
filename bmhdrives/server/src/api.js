@@ -485,7 +485,7 @@ router.post('/api/hosts/:id/update', role('admin'), async (req) => {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [req.params.id]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
   const out = await requestUpdate(h.id, { secure: b.secure !== false });
-  await audit({ req, action: 'host.update', entity_type: 'host', entity_id: h.id, summary: `Asked the agent on ${h.name} to ${[out.version && `update to ${out.version}`, out.url && 'switch to HTTPS'].filter(Boolean).join(' and ')}` });
+  await audit({ req, action: 'host.agent_update', entity_type: 'host', entity_id: h.id, summary: `Asked the agent on ${h.name} to ${[out.version && `update to ${out.version}`, out.url && 'switch to HTTPS'].filter(Boolean).join(' and ')}` });
   return out;
 });
 router.post('/api/enroll/new', role('admin'), async (req) => {

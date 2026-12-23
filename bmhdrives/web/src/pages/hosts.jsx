@@ -125,9 +125,11 @@ export function Host({ id, tab }) {
   const sys = h.system || {};
   const live = drives.filter((d) => !d.archived);
   const bad = live.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon').length;
-  const updatesOnly = h.agent?.drives === false && !drives.length;
   // This server's machine with the updates agent on it: its Updates tab shows the agent's updates.
   const twin = h.local ? (list.data?.hosts || []).find((x) => x.twin_of === h.id) : null;
+  // Nothing to read here (an updates-only agent, or this server where its container can't see drives):
+  // the page is about updates, so it opens on them and leaves out the Drives tab.
+  const updatesOnly = (h.agent?.drives === false || Boolean(twin)) && !drives.length;
   const updates = can('operator');
   const tabs = [...(updatesOnly && updates ? [] : [['drives', 'Drives']]), ...(updates ? [['updates', 'Updates']] : []), ...(can('admin') ? [['settings', 'Settings']] : [])];
   const t = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
@@ -162,7 +164,7 @@ export function Host({ id, tab }) {
         </>
       )}
       {t === 'updates' && <HostUpdates id={twin?.id || h.id} host={twin || h} />}
-      {t === 'settings' && <HostSettings h={h} twin={twin} latest={latest} last={list.data?.updates?.[h.id]} twinLast={twin ? list.data?.updates?.[twin.id] : null} onChange={reload} />}
+      {t === 'settings' && <HostSettings h={h} twin={twin} noDrives={updatesOnly} latest={latest} last={list.data?.updates?.[h.id]} twinLast={twin ? list.data?.updates?.[twin.id] : null} onChange={reload} />}
     </>
   );
 }
@@ -215,7 +217,7 @@ function Storage({ st }) {
   );
 }
 
-function HostSettings({ h, twin, latest, last, twinLast, onChange }) {
+function HostSettings({ h, twin, noDrives, latest, last, twinLast, onChange }) {
   const o = h.options || {};
   const [f, setF] = useState({ name: h.name, interval_min: o.interval_min, standby: o.standby, scan_hours: o.scan_hours, wake_hours: o.wake_hours, storage: o.storage !== false, extra: (o.extra || []).map((x) => `${x.name}${x.type ? `:${x.type}` : ''}`).join('\n'), exclude: (o.exclude || []).join('\n') });
   const [key, setKey] = useState(null);
@@ -237,7 +239,7 @@ function HostSettings({ h, twin, latest, last, twinLast, onChange }) {
   };
   const standby = f.standby ?? h.standby_default ?? true;
   const def = h.reading_default || {};
-  const reads = h.agent?.drives !== false;
+  const reads = h.agent?.drives !== false && !noDrives;
   return (
     <>
       {!h.local && <AgentPanel h={h} latest={latest} last={last} onChange={onChange} />}

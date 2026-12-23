@@ -228,9 +228,13 @@ function AttrHistory({ d, a }) {
 
 function Tests({ d }) {
   const q = useLoad(() => api(`api/drives/${d.id}/tests`), [d.id], { live: ['tests', 'drives'] });
-  const tests = q.data?.tests || [];
+  // A self-test the drive runs that BmhDrives didn't start (another tool, the drive's own schedule):
+  // listed as running too, so the list matches the banner above it.
+  const listed = q.data?.tests || [];
+  const outside = d.test_running && !listed.some((t) => ['queued', 'running'].includes(t.status));
+  const tests = outside ? [{ id: 'outside', kind: d.test_kind || 'other', source: 'outside', status: 'running', hours: d.power_on_hours ?? null, message: d.test_remaining != null ? `${100 - d.test_remaining}% done` : null }, ...listed] : listed;
   const kind = (t) => ({ short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Other');
-  const src = (t) => (t.source === 'schedule' ? (t.requested_by && t.requested_by !== 'schedule' ? 'Schedule run by hand' : 'Scheduled') : { manual: 'Started in BmhDrives', drive: 'Found in the drive’s log' }[t.source] || t.source);
+  const src = (t) => (t.source === 'schedule' ? (t.requested_by && t.requested_by !== 'schedule' ? 'Schedule run by hand' : 'Scheduled') : { manual: 'Started in BmhDrives', drive: 'Found in the drive’s log', outside: 'Started outside BmhDrives' }[t.source] || t.source);
   const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '', until_awake: '' };
   const { can } = useApp();
   const waiting = tests.find((t) => t.status === 'until_awake');

@@ -304,7 +304,7 @@ export function AgentPanel({ h, latest, last, onChange, title = 'Agent', more = 
   ];
   return (
     <>
-      <div class="section-row"><h2>{title}</h2>{more}{can('admin') && <UpdateCell h={h} s={s} latest={latest} last={last} onChange={onChange} admin />}</div>
+      <div class="section-row"><span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><h2>{title}</h2>{more}</span>{can('admin') && <UpdateCell h={h} s={s} latest={latest} last={last} onChange={onChange} admin />}</div>
       <div class="facts agent-facts">
         {facts.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
       </div>

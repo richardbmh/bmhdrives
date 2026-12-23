@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.0.6 (2026-12-23)
+
+Fixes from testing the live app in a browser. Agent 1.0.1, unchanged.
+
+**Drives**
+
+- **Self-test pop-ups stay current.** A passed self-test pops up only for half an hour after it ends, and several at once show as one line ("4 self-tests passed"). Failed and stopped ones still stay until dismissed. The pop-ups now sit at the bottom right, clear of the sidebar, and behind open dialogs and panels so they never cover a form.
+- **The Drives table fits the page.** Its Type moves under each drive's name (the Show buttons still filter by it), so Last Self-Test is no longer cut off.
+- **Virtual disks are listed apart.** A virtual machine's own disks (QEMU, VirtualBox, VMware, Hyper-V) show under Virtual Disks, with no 0°C temperature and no grade, and they don't count toward the health line. They are often a drive another host already reports.
+- **Charts label each value once:** no "25°, 25°, 24°" on the side or "Dec 17, Dec 17" along the bottom, and counts go up in whole numbers.
+- **A self-test BmhDrives didn't start** (another tool, or the drive's own schedule) is listed as running on the drive's Self-Tests tab, as the banner above it says.
+
+**Updates**
+
+- **The first sentence says when no fix is out.** When every vulnerable host's exploited hole has no fix yet, it says so instead of "Install their fixes first".
+- **Vulnerability totals say when none has a fix,** with thousands separators ("1,339 known, no fixes yet").
+- Lower-case "nothing waiting" in the middle of a line, and finished updates no longer end with "0 updates still waiting" (older ones are cleaned up too).
+- **The update dialog lists the packages** when opened from the Updates page, and doesn't offer Security Updates (0) when other updates are waiting.
+
+**Hosts and This Server**
+
+- **This Server has one type:** when the updates agent runs on its machine, Hosts uses that machine's type (Container, VM or Machine), as Updates does.
+- **This Server opens on Updates** when its container can't see the machine's drives, without the empty Drives tab, the bays prompt or the drive-reading settings.
+- Manage sits next to the Updates Agent heading.
+- **Update and Update Agents can't ask twice:** a second request for the same agent within ten minutes is refused while the first is on its way.
+
+**Elsewhere**
+
+- Activity labels read Update All, Agent Update, Host Settings, Joined, Approved and the like, instead of Run Many, Enroll or a plain Update.
+- "New drive on …" notifications name the host the drive is on now.
+- About shows the short self-test's schedule as Weekly or Monthly.
+- In Settings, a field alone on its row keeps the width of its neighbours.
+- A focused tab's outline is no longer clipped.
+- A test that failed about once in 60 runs at the turn of a minute no longer does.
+
 ## 1.0.5 (2026-12-23)
 
 Fixes from a full pass over the live app.

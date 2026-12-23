@@ -19,13 +19,14 @@ function useWidth() {
   return [ref, w];
 }
 
-export function niceTicks(min, max, count = 4) {
+export function niceTicks(min, max, count = 4, minStep = 0) {
   if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
   if (min === max) { const pad = Math.abs(min) * 0.1 || 1; min -= pad; max += pad; }
   const span = max - min;
   const step0 = span / count;
   const mag = 10 ** Math.floor(Math.log10(step0));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0) || 10 * mag;
+  // Whole numbers (degrees, counts) never get ticks between them: 24°, 24° would repeat a label.
+  const step = Math.max(minStep, [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0) || 10 * mag);
   const lo = Math.floor(min / step) * step;
   const hi = Math.ceil(max / step) * step;
   const out = [];
@@ -133,7 +134,8 @@ export function BarChart({ labels, series, stacked = true, height = 220, fmtVal 
 function timeTicks(from, to, max) {
   const span = to - from;
   const steps = [3600e3, 3 * 3600e3, 6 * 3600e3, 12 * 3600e3, 864e5, 2 * 864e5, 7 * 864e5, 14 * 864e5, 30 * 864e5, 91 * 864e5, 182 * 864e5, 365 * 864e5];
-  const step = steps.find((s) => span / s <= max) || steps[steps.length - 1];
+  // Past two days the labels are dates, so a tick is at least a day apart (no "Dec 17, Dec 17").
+  const step = steps.find((s) => span / s <= max && (span <= 2 * 864e5 || s >= 864e5)) || steps[steps.length - 1];
   const out = [];
   const d = new Date(from);
   if (step < 864e5) { d.setMinutes(0, 0, 0); d.setHours(Math.ceil(d.getHours() / (step / 3600e3)) * (step / 3600e3)); }
@@ -162,7 +164,7 @@ export function LineChart({ series: input, height = 200, fmtVal = (v) => short(v
   const x1 = to ?? Math.max(...all.map((p) => p[0]));
   const vals = all.map((p) => p[1]);
   const lo = yMin ?? Math.min(...vals); const hi = yMax ?? Math.max(...vals);
-  const ticks = niceTicks(lo, hi, 4);
+  const ticks = niceTicks(lo, hi, 4, vals.every((v) => Number.isInteger(v)) ? 1 : 0);
   const t0 = yMin ?? ticks[0]; const t1 = yMax ?? ticks[ticks.length - 1];
   const left = Math.max(28, Math.max(...ticks.map((t) => fmtVal(t, true).length)) * 7 + 10);
   const pad = { l: left, r: 8, t: 10, b: 24 };

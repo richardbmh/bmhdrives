@@ -295,6 +295,7 @@ The home page, **Drives**, tells you first whether any drive needs you:
 
 - **The summary row** counts **Drives** (with any missing or running a self-test), **Healthy**, **Replace Soon** and **Unhealthy**. Select **Drives**, **Replace Soon** or **Unhealthy** to show those drives in the list below.
 - **Needs Attention** lists every drive that isn't Healthy, with its first reason, plus Healthy drives that are **Trending Worse**. When a trend projects the next grade, the row says when: *Unhealthy in about 5 weeks at this pace*.
+- **Virtual Disks**: a virtual machine's own disks (QEMU, VirtualBox, VMware, Hyper-V) are listed apart. They have no SMART data of their own and are often a drive another host already reports, so they don't count toward the drives' health.
 - **All Drives** lists every drive with its host, health, temperature, power-on time, size and last self-test.
   - **Search Drives** finds a drive by name, model, serial number, device, host or location. Press `/` to jump to the search box, and `Esc` to clear it.
   - **Show** narrows the list to **Needs Attention**, **HDD**, **SSD** or **NVMe**.

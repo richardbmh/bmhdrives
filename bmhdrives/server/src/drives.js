@@ -14,6 +14,11 @@ const capWarned = new Set();
 const NEXT_STEP = { unhealthy: 'Back up its data and replace the drive.', replace_soon: 'Plan a replacement and keep backups current.' };
 const KIND_LABEL = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline', other: '' };
 
+// A virtual machine's own disk (QEMU, VirtualBox, VMware, Hyper-V): it has no SMART data of its own and
+// is often the same physical drive another host already reports, so it stays out of the health counts.
+export const isVirtual = (d) => /^(QEMU|VBOX|VMware|Virtual|Msft Virtual|Red Hat VirtIO)\b/i.test(String(d?.model || ''));
+const VIRTUAL_SQL = "(model LIKE 'QEMU%' OR model LIKE 'VBOX%' OR model LIKE 'VMware%' OR model LIKE 'Virtual%' OR model LIKE 'Msft Virtual%' OR model LIKE 'Red Hat VirtIO%')";
+
 export function publicDrive(d, host) {
   if (!d) return null;
   return {
@@ -22,6 +27,8 @@ export function publicDrive(d, host) {
     missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running), tests_supported: d.tests_supported == null ? null : Boolean(d.tests_supported),
     smart_passed: d.smart_passed == null ? null : Boolean(d.smart_passed),
     name: driveName(d),
+    virtual: isVirtual(d),
+    temp: isVirtual(d) && !d.temp ? null : d.temp,
     host_name: host?.name ?? d.host_name ?? null,
     warranty_until: d.warranty_until || warrantyEnd(d),
   };
@@ -245,12 +252,13 @@ export async function driveDetail(id) {
 }
 
 export async function counts() {
-  const rows = await db.all('SELECT grade, COUNT(*) AS n FROM drives WHERE archived = 0 AND missing = 0 GROUP BY grade');
+  const rows = await db.all(`SELECT grade, COUNT(*) AS n FROM drives WHERE archived = 0 AND missing = 0 AND NOT ${VIRTUAL_SQL} GROUP BY grade`);
   const c = { healthy: 0, replace_soon: 0, unhealthy: 0 };
   for (const r of rows) if (r.grade in c) c[r.grade] = r.n;
-  const missing = (await db.get('SELECT COUNT(*) AS n FROM drives WHERE archived = 0 AND missing = 1')).n;
+  const missing = (await db.get(`SELECT COUNT(*) AS n FROM drives WHERE archived = 0 AND missing = 1 AND NOT ${VIRTUAL_SQL}`)).n;
   const running = (await db.get('SELECT COUNT(*) AS n FROM drives WHERE archived = 0 AND test_running = 1')).n;
-  return { ...c, missing, running, total: c.healthy + c.replace_soon + c.unhealthy + missing };
+  const virtual = (await db.get(`SELECT COUNT(*) AS n FROM drives WHERE archived = 0 AND ${VIRTUAL_SQL}`)).n;
+  return { ...c, missing, running, virtual, total: c.healthy + c.replace_soon + c.unhealthy + missing };
 }
 
 // Daily check: warranties ending within the warning window (one event per drive and end date).

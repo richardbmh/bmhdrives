@@ -5,6 +5,11 @@ import { Icon } from '../icons.jsx';
 import { Pill, toast, title } from '../ui.jsx';
 
 const tone = (a) => (/failed|delete|revoke/.test(a) ? 'negative' : /create|login$|start/.test(a) ? 'positive' : /update|reset|change/.test(a) ? 'info' : '');
+// The label beside each entry: the second half of its action, with clearer words where that reads oddly.
+const LABEL = { 'updates.run_many': 'Update All', 'host.agent_update': 'Agent Update', 'host.update_policy': 'Update Settings', 'host.updates_setup': 'Updates Setup',
+  'enroll.new': 'New Token', 'enroll.update': 'Join Setting', 'host.create': 'Host Added', 'host.key': 'New Key', 'host.layout': 'Bays', 'join.forget': 'Forgot Request', 'host.enroll': 'Joined', 'host.reenroll': 'Rejoined', 'join.approve': 'Approved', 'join.decline': 'Declined' };
+const label = (r) => LABEL[r.action] || (r.action === 'host.update' && /^Asked the agent/.test(r.summary || '') ? 'Agent Update' : r.action === 'host.update' ? 'Host Settings'
+  : title(r.action.split('.')[1] || r.action));
 const show = (x) => (x == null || x === '' ? '∅' : typeof x === 'object' ? JSON.stringify(x) : String(x));
 
 export function Activity() {
@@ -42,7 +47,7 @@ export function Activity() {
                 )}
               </div>
               <div class="toolbar">
-                <Pill tone={tone(r.action)}>{title(r.action.split('.')[1] || r.action)}</Pill>
+                <Pill tone={tone(r.action)}>{label(r)}</Pill>
                 {changes?.length > 0 && <button class="btn small quiet" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>{changes.length} Change{changes.length > 1 ? 's' : ''}<Icon name="down" size={14} /></button>}
               </div>
             </div>
