@@ -364,7 +364,13 @@ export function Asks() {
   const [typed, setTyped] = useState('');
   useEffect(() => { pushAsk = (x) => { setTyped(''); setQ(x); }; return () => { pushAsk = null; }; }, []);
   if (!q) return null;
-  const answer = (yes) => { setQ(null); q.resolve(yes); };
+  // The dialog goes as the press lands: the rest of that press (a click a browser sends late, or on
+  // what's now under the pointer) is held back for a moment, so it can't open the row behind.
+  const answer = (yes) => {
+    const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+    addEventListener('click', stop, true); setTimeout(() => removeEventListener('click', stop, true), 350);
+    setQ(null); q.resolve(yes);
+  };
   // `type`: a name to type before the button goes ahead, for a step that can't be undone.
   const ready = !q.type || typed.trim() === q.type;
   return (

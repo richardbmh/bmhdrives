@@ -740,6 +740,10 @@ A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM,
 
 <p align="center"><img src="docs/screenshot-add-host-vm.png" alt="Add Host for a VM, CT or VPS: updates only, with Remote Updates" width="900"></p>
 
+### Restarts and kernels
+
+A host needs a restart when its package manager says so (`/var/run/reboot-required` on Debian and Ubuntu, `needs-restarting` on Fedora and RHEL), or when a newer kernel is installed than the one running. A machine that has restarted since that kernel came but still runs the older one boots that older kernel: it's pinned (`proxmox-boot-tool kernel pin` on Proxmox) or isn't the boot loader's default. Another restart wouldn't change that, so BmhDrives doesn't count it as a restart waiting. Its Updates tab says which kernel it boots and which is installed, and on Proxmox gives the command to see or change it.
+
 ### TrueNAS updates
 
 TrueNAS installs its own updates (**System → Update**), and BmhDrives shows whether one is out. The agent asks TrueNAS's middleware for `update.status`, read-only. Run as a TrueNAS custom app, it needs one of these:

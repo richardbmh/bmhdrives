@@ -327,3 +327,15 @@ details.skipped[open] summary .icon { transform: rotate(90deg); }
 .tabs a .tab-alert { display: inline-flex; margin-left: 4px; color: var(--pill-warning-ink); vertical-align: -2px; }
 /* In a dialog the notice sits on the dialog's own colour: a tone step shows its edge, so its text doesn't read as indented. */
 .modal .notice { background: var(--ground); }
+/* An agent update as it goes: four steps, the one under way pulsing, and its words beside. */
+.agent-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.agent-progress .steps { display: inline-flex; gap: 3px; }
+.agent-progress .steps span { width: 14px; height: 4px; border-radius: 2px; background: var(--border); }
+.agent-progress .steps span.on { background: var(--accent); }
+.agent-progress .steps span.now { background: var(--accent); animation: agent-step 1.2s ease-in-out infinite; }
+.agent-progress.done .label { color: var(--positive); }
+.agent-progress.done .steps span { background: var(--positive); }
+@keyframes agent-step { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .agent-progress .steps span.now { animation: none; opacity: .6; } }
+/* The install steps start apart from the switch or notice above them. */
+.switch-row + ol.steps, .notice + ol.steps { margin-top: 16px; }

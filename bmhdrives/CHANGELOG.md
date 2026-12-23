@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0.10 (2026-12-23)
+
+Agent updates show their progress, a machine that boots an older kernel no longer asks for another restart, and twelve fixes from testing 1.0.9. Agent 1.0.6: update it from Hosts.
+
+**New**
+
+- **Agent updates show how they're going.** Each agent's row shows Sent, Downloading, Restarting, then On 1.0.6 once the agent reports back on the new version. Update Agents tells you how many it started, instead of one note per agent.
+- **Restarts on a machine that boots an older kernel.** When a host has restarted since a newer kernel was installed but still runs the older one, the older one is what it boots: pinned with proxmox-boot-tool, or not the boot loader's default. Another restart wouldn't change it, so it no longer reads Restart Needed. Its Updates tab says which kernel it boots and which is installed, and on Proxmox gives the command that changes it.
+
+**TrueNAS**
+
+- TrueNAS hosts show their version, such as TrueNAS 25.10.9, read from TrueNAS's middleware.
+- A host whose Docker agent is older than 1.0.4 says why Update Agents leaves it out: pull the new image once, and later updates come from BmhDrives. Its row reads Pull The Image Once.
+- An old agent's failed TrueNAS check says what fixes it (the newer agent and the middleware line), not "spawn midclt ENOENT".
+- A failed check no longer shows Up To Date under Updates Waiting: what's waiting isn't known.
+- The Install Updates button is gone from hosts that install their own updates, like TrueNAS.
+
+**Smaller fixes**
+
+- A restart with nothing to install is called Restart in its window and in Update History, and has no security check.
+- A drive its pool marks degraded reads Degraded In (the pool's name), in red, with what the drive itself reads under it.
+- Confirming a dialog can no longer open the row behind it.
+- The Drives page's first sentence mentions a nearly full pool.
+- Add Host's install steps have room under the switch above them.
+- The sidebar's hidden count reads "1 needs attention".
+
 ## 1.0.9 (2026-12-23)
 
 TrueNAS's own update status shows on Updates, a failed check no longer reads Up To Date, nearly full pools are flagged, and nine fixes from testing 1.0.8. Agent 1.0.5: update it from Hosts.

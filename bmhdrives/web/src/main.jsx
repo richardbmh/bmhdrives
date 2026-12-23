@@ -142,7 +142,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
   const inSettings = ['settings', 'alerts', 'notifications', 'users', 'about'];
   const nav = [['', 'Drives', 'drive', attention], ...(sees ? [['updates', 'Updates', 'download', updatesAttention]] : []), ['hosts', 'Hosts', 'server'], ['schedules', 'Schedules', 'calendar'], ...(admin ? [['activity', 'Activity', 'activity']] : [])];
   const current = route[0] === 'd' ? '' : ['h', 'agents'].includes(route[0]) ? 'hosts' : inSettings.includes(route[0]) ? 'settings' : route[0] || '';
-  const link = ([p, label, icon, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}><Icon name={icon} size={18} /><span>{label}</span>{n ? <span class="n" title={`${n} need attention`}>{n}</span> : null}</a>;
+  const link = ([p, label, icon, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}><Icon name={icon} size={18} /><span>{label}</span>{n ? <span class="n" title={`${n} need${n === 1 ? 's' : ''} attention`}>{n}</span> : null}</a>;
   return (
     <div class={`app ${menu ? 'menu-open' : ''}`}>
       <aside class="side">

@@ -8,7 +8,7 @@ import { JoinRequests } from '../joins.jsx';
 import { useApp, useLoad, title as titleCase, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, osLine, cpuName, Copy, age, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useIndicator, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
-import { RemoveSteps, uninstallFor, AgentPanel, agentState, UpdateCell, sendUpdate } from './agents.jsx';
+import { RemoveSteps, uninstallFor, AgentPanel, agentState, UpdateCell, sendUpdate, imageNote } from './agents.jsx';
 import { HostUpdates } from './updates.jsx';
 import { poolsOf, poolBad, poolFull, scanLine, poolTitle, memberDrive } from '../pools.js';
 
@@ -60,18 +60,21 @@ export function Hosts() {
   const pickKind = (k) => { setKind(k); try { localStorage.setItem('bmhdrives.hostsKind', k); } catch { /* private mode */ } };
   const { apply, Head } = useSort('bmhdrives.hostsSort', HOST_COLS);
   const hosts = apply(all.filter((h) => kind === 'all' || h.kind === kind));
-  const pendingAny = Object.values(d?.updates || {}).some((u) => ['pending', 'sent'].includes(u.status) && Date.now() - u.created_at < 10 * 60000);
+  // Faster while an agent update is under way, up to a minute after it says it's restarting.
+  const pendingAny = Object.values(d?.updates || {}).some((u) => Date.now() - u.created_at < 10 * 60000 && (['pending', 'sent'].includes(u.status) || (u.status === 'done' && Date.now() - (u.done_at || 0) < 90000)));
   useEffect(() => setFast(pendingAny), [pendingAny]);
   const updatable = every.filter((h) => !h.local).map((h) => [h, agentState(h, latest)]).filter(([, s]) => s.canUpdate && s.status !== 'off' && ((s.outdated && !s.viaApp) || s.secure === false));
   const updateAll = async () => {
     // Names the hosts, and the out-of-date ones this can't update (their agent comes with an image or an app).
     const names = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
     const byApp = every.filter((h) => !h.local && !h.twin_of).map((h) => [h, agentState(h, latest)]).filter(([, s]) => s.outdated && s.viaApp && s.status !== 'off');
-    const image = byApp.filter(([, s]) => s.viaImage).map(([h]) => h.name);
+    const image = byApp.filter(([, s]) => s.viaImage).map(([h, s]) => `${h.name} (agent ${s.version})`);
     const ha = byApp.filter(([, s]) => !s.viaImage).map(([h]) => h.name);
-    const left = [image.length && `${names(image)}: pull the new agent image`, ha.length && `${names(ha)}: update it in Home Assistant`].filter(Boolean).join('. ');
+    const left = [image.length && `${names(image)}, whose Docker agent${image.length === 1 ? ' is' : 's are'} older than 1.0.4 and can’t update from here: pull the new image once, and later updates come from BmhDrives`, ha.length && `${names(ha)}: update it in Home Assistant`].filter(Boolean).join('. ');
     if (!(await confirmAsk(`Update the agent on ${names(updatable.map(([h]) => h.name))} to ${latest}? Each downloads it from this server, checks it and restarts.${left ? ` Not included: ${left}.` : ''}`, { title: `Update ${updatable.length} Agent${updatable.length === 1 ? '' : 's'}?`, yes: 'Update' }))) return;
-    for (const [h] of updatable) await sendUpdate(h);
+    let sent = 0;
+    for (const [h] of updatable) if (await sendUpdate(h, null, { quiet: true })) sent++;
+    if (sent) toast(`Updating ${sent} agent${sent === 1 ? '' : 's'}. Each row shows how it’s going.`, 'positive');
     q.reload();
   };
   const go = (h) => { location.hash = `#/h/${h.id}`; };
@@ -142,7 +145,7 @@ export function Host({ id, tab, from }) {
   const inPool = new Map();
   for (const p of poolsOf(h.storage)) for (const m of p.members || []) {
     if (!m.state || /^(online|avail|inuse)$/i.test(m.state)) continue;
-    const d = memberDrive(m, drives); if (d) inPool.set(d.id, `${titleCase(String(m.state).toLowerCase())} in ${p.name}`);
+    const d = memberDrive(m, drives); if (d) inPool.set(d.id, `${titleCase(String(m.state).toLowerCase())} In ${p.name}`);
   }
   // This server's machine with the updates agent on it: its Updates tab shows the agent's updates.
   const twin = h.local ? (list.data?.hosts || []).find((x) => x.twin_of === h.id) : null;
@@ -175,7 +178,7 @@ export function Host({ id, tab, from }) {
         <div class="reason replace_soon reasons" key={`full-${p.name}`}><Icon name="alert" /><span>{poolTitle(p)} is {Math.round((p.used / p.size) * 100)}% full ({bytes(p.used, 1)} of {bytes(p.size, 0)}). A pool slows down as it fills and stops writing when it’s full: free some space or add drives.</span></div>
       ))}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. The install command is on <a href="#/hosts/add">Add Host</a>.</div>}
-      {s.outdated && can('admin') && t !== 'settings' && <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}><span class="grow">Agent v{s.version} is out of date: v{latest} is out.</span><UpdateCell h={h} s={s} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} admin /></div>}
+      {s.outdated && can('admin') && t !== 'settings' && <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}><span class="grow">Agent v{s.version} is out of date: v{latest} is out.{s.viaImage ? <span class="muted"> {imageNote(s)}</span> : null}</span><UpdateCell h={h} s={s} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} admin /></div>}
       {tabs.length > 1 && (
         <nav class="tabs" aria-label="Host" ref={tabsRef}>
           {tabs.map(([k, label]) => <a key={k} href={`#/h/${id}/${k}`} aria-current={t === k ? 'page' : undefined}>{label}{k === 'drives' && live.length ? <span class="n">{live.length}</span> : null}{k === 'drives' && bad ? <span class="tab-alert" title={`${bad} need${bad === 1 ? 's' : ''} attention`}><Icon name="alert" size={13} /><span class="sr">, {bad} need{bad === 1 ? 's' : ''} attention</span></span> : null}</a>)}
@@ -183,7 +186,7 @@ export function Host({ id, tab, from }) {
       )}
       {t === 'drives' && (
         <>
-          <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} quiet={h.offline ? new Set([h.id]) : null} why={inPool.size ? (d) => inPool.get(d.id) || null : null} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see its drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : updatesOnly ? 'Drives are off on this host: it reports updates only.' : 'Nothing reported yet.'}</Empty>}</div>
+          <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} quiet={h.offline ? new Set([h.id]) : null} pool={inPool.size ? inPool : null} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see its drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : updatesOnly ? 'Drives are off on this host: it reports updates only.' : 'Nothing reported yet.'}</Empty>}</div>
           <Storage st={h.storage || {}} drives={drives} agentOld={!h.local && s.outdated} />
           {/* A VM's virtual disks sit in no bay: the drives behind them do, on their own host. */}
           {!updatesOnly && !(live.length && live.every((d) => d.virtual)) && <HostBays host={h} drives={drives} onChange={q.reload} />}
