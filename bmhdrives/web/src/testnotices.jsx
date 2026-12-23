@@ -1,6 +1,7 @@
-// Self-test results, shown at the bottom left of every page as each test finishes.
-// A passed test fades away after a while; a failed or stopped one stays until it's dismissed.
-// Results from while the page was closed show the next time it opens (up to a day back).
+// Self-test results, shown at the bottom right of every page as each test finishes.
+// A passed test fades away after a while, and several at once show as one line; a failed or stopped
+// one stays until it's dismissed. Failed and stopped ones from while the page was closed show the next
+// time it opens (up to a day back); passes only from the last half hour, so old news doesn't pile up.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, onLive } from './api.js';
 import { Icon } from './icons.jsx';
@@ -11,6 +12,7 @@ const KEY = 'bmhdrives.test-notices';
 const DAY = 86400000;
 const SHOWN = 4; // at most this many at once
 const PASSED_FOR = 15000; // a passed test shows this long
+const PASSED_BACK = 30 * 60000; // passes older than this aren't shown at all
 
 const outcome = (e) => (e.kind === 'test_passed' ? 'passed' : e.level === 'critical' ? 'failed' : 'stopped');
 const LOOK = { passed: { icon: 'check', word: 'Passed' }, failed: { icon: 'alert', word: 'Failed' }, stopped: { icon: 'stop', word: 'Stopped' } };
@@ -49,7 +51,7 @@ export function TestNotices() {
         if (!alive) return;
         const m = mem.current;
         const floor = Math.max(m.from, Date.now() - DAY);
-        const found = events.filter((e) => (e.kind === 'test_passed' || e.kind === 'test_failed') && e.ts > floor && !m.gone.includes(e.id));
+        const found = events.filter((e) => (e.kind === 'test_passed' || e.kind === 'test_failed') && e.ts > floor && !m.gone.includes(e.id) && (e.kind !== 'test_passed' || Date.now() - e.ts < PASSED_BACK));
         setList((l) => {
           const have = new Set(l.map((x) => x.id));
           const added = found.filter((e) => !have.has(e.id)).map((e) => ({ ...e, result: outcome(e) }));
@@ -66,9 +68,13 @@ export function TestNotices() {
   }, []);
 
   if (!list.length) return null;
+  // Two or more passes at once (a schedule finishing on every drive): one line for all of them.
+  const passes = list.filter((e) => e.result === 'passed');
+  const shown = passes.length >= 2 ? [{ id: 'passes', result: 'passed', ts: passes[0].ts, title: `${passes.length} self-tests passed`, many: passes, out: passes.every((e) => e.out) }, ...list.filter((e) => e.result !== 'passed')] : list;
+  const close = (e) => (e.many ? e.many.forEach((x) => dismiss(x.id)) : dismiss(e.id));
   return (
     <div class="test-notices" role="status" aria-live="polite" aria-label="Self-test results">
-      {list.map((e) => {
+      {shown.map((e) => {
         const look = LOOK[e.result];
         const line = e.result === 'passed' ? '' : String(e.message || '').split('\n')[0];
         return (
@@ -79,11 +85,11 @@ export function TestNotices() {
               <strong>{e.title}</strong>
               {line && <span class="tn-line">{line}</span>}
               <span class="tn-foot">
-                {e.drive_id && <a href={`#/d/${e.drive_id}/tests`} onClick={() => dismiss(e.id)}>Open Self-Tests</a>}
+                {e.many ? <a href="#/" onClick={() => close(e)}>Open Drives</a> : e.drive_id && <a href={`#/d/${e.drive_id}/tests`} onClick={() => dismiss(e.id)}>Open Self-Tests</a>}
                 <span class="faint">{ago(e.ts)}</span>
               </span>
             </div>
-            <button type="button" class="tn-x" onClick={() => dismiss(e.id)} aria-label="Dismiss" title="Dismiss"><Icon name="close" size={16} /></button>
+            <button type="button" class="tn-x" onClick={() => close(e)} aria-label="Dismiss" title="Dismiss"><Icon name="close" size={16} /></button>
           </div>
         );
       })}

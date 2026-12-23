@@ -608,7 +608,7 @@ async function finishRun(run, { status, message = null, exit = null, after = {},
     await emit('update_run', {
       level: status === 'done' ? 'positive' : 'warning', host: h,
       title: status === 'done' ? `${what} installed on ${h.name}` : `${what} failed on ${h.name}`,
-      message: [message, status === 'done' && after.pending != null ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'A restart is needed to finish.' : null].filter(Boolean).join('\n'),
+      message: [message, status === 'done' && after.pending ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'A restart is needed to finish.' : null].filter(Boolean).join('\n'),
     });
   }
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });

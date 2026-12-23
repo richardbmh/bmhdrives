@@ -42,7 +42,7 @@ main.page > :not(.overlay):not(.drawer-over):not(.toasts):not(.test-notices) { m
 .section > .box > .btn, .section > .box > .pill { flex: 0 0 auto; }
 .section > .box > .field { flex: 1 1 260px; }
 .section > .box > .switch-row { flex: 1 1 380px; }
-.section .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px 24px; }
+.section .form-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 20px 24px; }
 .section .facts, .section .strip { margin-bottom: 8px; }
 .section .plain-list { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 8px 32px; }
 .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; align-items: start; }
@@ -301,3 +301,11 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
 .host-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .host-name .device { color: inherit; }
 .load-older { text-align: center; margin-top: 14px; }
+/* The tab strip scrolls sideways on a phone, which clips an outline drawn outside a tab: keep it inside. */
+.tabs a:focus-visible { outline-offset: -2px; }
+
+/* Schedules: what a run left out, under Last Run. */
+details.skipped { margin-top: 4px; font-size: 13px; }
+details.skipped summary { cursor: pointer; color: var(--warning); list-style: none; }
+details.skipped summary::-webkit-details-marker { display: none; }
+details.skipped ul { margin: 6px 0 0; padding-left: 16px; max-width: 360px; white-space: normal; }

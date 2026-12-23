@@ -1,5 +1,78 @@
 # Changelog
 
+## 1.0.6 (2026-12-23)
+
+Fixes from testing the live app in a browser, a second pass over every page, and a detailed review of a live install. Agent 1.0.2: update agents to see which drive each pool member is on.
+
+**Pools and drive health**
+
+- **A degraded pool is news.** A ZFS pool or RAID array that is degraded, faulted or missing a member now shows at the top of the Drives page, on its host (with the drive and the last scrub's errors), and as a Pool Degraded pill in Hosts. It is a notification of its own (Pool Degraded, on by default; Pool Back Online, off by default), sent once, not at every reading.
+- **Pools say which drive is which.** Each member shows the drive's name and state, and the last scrub reads "Last scrub Dec 16: 2 errors, took 5 hr 31 min" instead of zpool's own line.
+- **SSDs are graded as SSDs.** A SATA SSD is no longer graded with hard-drive failure rates: one reallocated sector made a healthy SSD Unhealthy. Its errors still count (Replace Soon, "1 (should be 0)"), and no Unhealthy date is projected from a hard drive's odds.
+- **No false past failure.** An attribute whose worst value reads 0 beside a perfect current value (Intel SSDs report it so) is noted, not graded Replace Soon.
+- **Maker-specific attributes use smartctl's own name** (Percent Lifetime Remain on Crucial, Wear Leveling Count on Samsung) instead of a general name that meant something else, and life used and data written are read from them where the drive has no standard ones.
+- **A stuck self-test says so.** A self-test that hasn't moved in half an hour (six hours for a long one) shows as Test Stuck on Drives and "seems stuck" on the drive, with when it last moved and what to do.
+- **Self-test dates past 65,535 hours are right.** A drive whose power-on counter has gone past 65,535 hours listed its newest self-tests as years old, and stopped recording new ones. Both are fixed.
+
+**Updates**
+
+- The main button says what it installs: Install Security Updates On 3 Hosts or Install Updates On 3 Hosts.
+- Each host's line reads "8 updates (3 for security)".
+- A host opened from Updates goes back to Updates, and the sidebar keeps Hosts or Updates lit as you came.
+
+**Hosts**
+
+- **Delete Host asks you to type the host's name,** like other steps that can't be undone.
+- A host whose drives are read by This Server shows Updates Only in the Drives column.
+- The host's Drives table fits its Warranty column: the drive's type moves under its name.
+- The Wake Hours help says what 0 and empty mean.
+
+**Schedules, settings and the rest**
+
+- **A schedule's last run lists what it skipped and why** (asleep, host offline, a test already running), under Last Run.
+- **Wake Sleeping Drives** is one switch in Settings and About, instead of a setting worded as its opposite.
+- About no longer shows "Not scheduled" for a moment while it loads.
+- Users shows each person's role and how they sign in (Password only, Password and code) in their own columns.
+- Activity names every kind of change (Sign-In, Two-Factor On, Schedule Run, Schedule Changed, API Key Added and the rest), marks only failures and deletions in red, and says when a search matches nothing.
+- Alerts history shows 20 a page.
+- Bays: the fields are labelled Layout and Name.
+- Agents: Up To Date and Last Update Failed.
+- A drive's attribute units read 98% and 41°C, without a space; an LBA error line ends its sentence before "First error at LBA".
+- Warranty dates read Sep 14, 2027.
+- A chart's top line is never below its highest value, and a week on a phone shows a date every three days.
+- **Loading looks like the page.** While a page loads it shows a flat outline of its title, buttons, filters, tiles and rows, full width, instead of grey cards at half width. Activity no longer says "No activity yet" while it loads, and Hosts no longer shows empty headings.
+
+**Drives page**
+
+- **Self-test pop-ups stay current.** A passed self-test pops up only for half an hour after it ends, and several at once show as one line ("4 self-tests passed"). Failed and stopped ones still stay until dismissed. The pop-ups now sit at the bottom right, clear of the sidebar, and behind open dialogs and panels so they never cover a form.
+- **The Drives table fits the page.** Its Type moves under each drive's name (the Show buttons still filter by it), so Last Self-Test is no longer cut off.
+- **Virtual disks are listed apart.** A virtual machine's own disks (QEMU, VirtualBox, VMware, Hyper-V) show under Virtual Disks, with no 0°C temperature and no grade, and they don't count toward the health line. They are often a drive another host already reports.
+- **Charts label each value once:** no "25°, 25°, 24°" on the side or "Dec 17, Dec 17" along the bottom, and counts go up in whole numbers.
+- **A self-test BmhDrives didn't start** (another tool, or the drive's own schedule) is listed as running on the drive's Self-Tests tab, as the banner above it says.
+
+**Updates**
+
+- **The first sentence says when no fix is out.** When every vulnerable host's exploited hole has no fix yet, it says so instead of "Install their fixes first".
+- **Vulnerability totals say when none has a fix,** with thousands separators ("1,339 known, no fixes yet").
+- Lower-case "nothing waiting" in the middle of a line, and finished updates no longer end with "0 updates still waiting" (older ones are cleaned up too).
+- **The update dialog lists the packages** when opened from the Updates page, and doesn't offer Security Updates (0) when other updates are waiting.
+
+**Hosts and This Server**
+
+- **This Server has one type:** when the updates agent runs on its machine, Hosts uses that machine's type (Container, VM or Machine), as Updates does.
+- **This Server opens on Updates** when its container can't see the machine's drives, without the empty Drives tab, the bays prompt or the drive-reading settings.
+- Manage sits next to the Updates Agent heading.
+- **Update and Update Agents can't ask twice:** a second request for the same agent within ten minutes is refused while the first is on its way.
+
+**Elsewhere**
+
+- Activity labels read Update All, Agent Update, Host Settings, Joined, Approved and the like, instead of Run Many, Enroll or a plain Update.
+- "New drive on …" notifications name the host the drive is on now.
+- About shows the short self-test's schedule as Weekly or Monthly.
+- In Settings, a field alone on its row keeps the width of its neighbours.
+- A focused tab's outline is no longer clipped.
+- A test that failed about once in 60 runs at the turn of a minute no longer does.
+
 ## 1.0.5 (2026-12-23)
 
 Fixes from a full pass over the live app.

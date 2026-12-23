@@ -9,7 +9,7 @@ import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead, clockStr } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
-import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount } from '../updates-logic.js';
+import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -34,7 +34,7 @@ export const autoLine = (a) => (a?.enabled ? `${a.mode === 'all' ? 'All' : 'Secu
 const vulnLine = (v) => [v?.kev && `${v.kev} exploited`, v?.critical && `${v.critical} critical`, v?.high && `${v.high} high`].filter(Boolean).join(', ');
 // The same count as the host's Updates tab: exploited, or critical and high with a fix out.
 const urgentLine = (v) => (v?.urgent ? `${v.urgent} urgent vulnerabilit${v.urgent === 1 ? 'y' : 'ies'}` : null);
-const updatesLine = (h) => (h.pending == null ? null : !h.pending ? 'Nothing waiting' : h.security ? `${h.security} security of ${h.pending} update${h.pending === 1 ? '' : 's'}` : `${h.pending} update${h.pending === 1 ? '' : 's'}, none for security`);
+const updatesLine = (h) => (h.pending == null ? null : !h.pending ? 'nothing waiting' : `${h.pending} update${h.pending === 1 ? '' : 's'} (${h.security ? `${h.security} for security` : 'none for security'})`);
 const unchecked = (h) => ['waiting', 'agent_old', 'unsupported'].includes(h.state);
 
 // What's waiting on a host: the most serious thing first, then the rest in grey.
@@ -65,7 +65,7 @@ export function Updates() {
   const [open, setOpen] = useState(null);
   const [showCurrent, setShowCurrent] = useState(false);
   const [dialog, setDialog] = useState(null); // { host } or { all: true }
-  if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton tiles={0} rows={6} />;
+  if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton rows={6} action filters tiles={1} cols={3} />;
   const { hosts } = q.data;
   const filtering = isFiltering(f);
   const clear = () => setFilters(NO_FILTERS);
@@ -81,7 +81,7 @@ export function Updates() {
         <div><h1>Updates</h1><p class="lede">{headline(hosts)}</p></div>
         <div class="actions">
           {can('operator') && hosts.length > 0 && <BusyButton min={2000} class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
-          {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install On {ready} Host{ready === 1 ? '' : 's'}…</button>}
+          {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install {readyMode(hosts) === 'security' ? 'Security Updates' : 'Updates'} On {ready} Host{ready === 1 ? '' : 's'}…</button>}
         </div>
       </div>
       {hosts.length > 0 && <ScoreLine posture={q.data.posture} />}
@@ -127,15 +127,15 @@ export function Updates() {
         <Drawer title={sel.name} sub={[osLine(sel), sel.kind && sel.kind !== 'machine' && kindLabel(sel.kind, sel.virt?.type)].filter(Boolean).join(', ')} icon={<HostIcon h={sel} size={26} />} onClose={() => setOpen(null)}>
           <dl class="kv">
             <dt>Score</dt><dd><GradeBadge p={sel.posture} after /></dd>
-            <dt>Vulnerabilities</dt><dd class={sel.vulns?.urgent ? 'neg-text' : ''}>{unchecked(sel) ? 'Not checked' : !sel.vulns?.total ? 'None known' : `${sel.vulns.urgent ? `${sel.vulns.urgent} urgent, ` : ''}${sel.vulns.total} known${vulnLine(sel.vulns) ? ` (${vulnLine(sel.vulns)})` : ''}`}</dd>
-            <dt>Updates</dt><dd>{updatesLine(sel) || 'Not checked'}</dd>
+            <dt>Vulnerabilities</dt><dd class={sel.vulns?.urgent ? 'neg-text' : ''}>{unchecked(sel) ? 'Not checked' : !sel.vulns?.total ? 'None known' : `${sel.vulns.urgent ? `${sel.vulns.urgent} urgent, ` : ''}${sel.vulns.total.toLocaleString()} known${sel.vulns.fixable ? '' : ', no fixes yet'}${vulnLine(sel.vulns) ? ` (${vulnLine(sel.vulns)})` : ''}`}</dd>
+            <dt>Updates</dt><dd>{(updatesLine(sel) || 'not checked').replace(/^./, (c) => c.toUpperCase())}</dd>
             {sel.reboot?.required && <><dt>Restart</dt><dd>Needed{sel.reboot.reason ? <span class="sub muted">{sel.reboot.reason}</span> : null}</dd></>}
             {sel.manager && <><dt>Installed With</dt><dd>{MANAGER[sel.manager] || sel.manager}</dd></>}
             <dt>Remote Updates</dt><dd>{unchecked(sel) ? '—' : remoteLine(sel)}</dd>
             <dt>Last Checked</dt><dd>{sel.checked_at ? ago(sel.checked_at) : 'Never'}</dd>
           </dl>
           {canInstall(sel) && <button class="btn primary" onClick={() => setDialog({ host: sel })}>Install Updates…</button>}
-          <a class="btn" href={`#/h/${sel.id}/updates`}>Packages, Checks And History</a>
+          <a class="btn" href={`#/updates/${sel.id}`}>Packages, Checks And History</a>
           {!canInstall(sel) && sel.why_not && (sel.pending || sel.state === 'agent_old') ? <p class="muted">{sel.why_not}</p> : null}
         </Drawer>
       )}
@@ -182,7 +182,7 @@ export function HostUpdates({ id, host }) {
         <div class="strip" style={{ '--n': 4 }}>
           <div><span>Security Score</span><strong class="with-grade">{d.posture?.scored ? <>{d.posture.score}<Grade g={d.posture.grade} /></> : '—'}</strong><em>{d.posture?.scored ? (d.posture.gain ? `${d.posture.after} ${s.pending ? 'with the updates in' : 'after a restart'}` : null) : 'Not scored yet'}</em></div>
           <div><span>Updates Waiting</span><strong class={s.pending ? '' : 'zero'}>{s.pending}</strong>{s.security ? <em>{s.security} security{s.security_since && Date.now() - s.security_since > 86400000 ? `, for ${ago(s.security_since).replace(/ ago$/, '')}` : ''}</em> : null}</div>
-          <div><span>Urgent Vulnerabilities</span><strong class={s.vulns.urgent ? 'unhealthy' : 'zero'}>{s.vulns.urgent}</strong><em>{s.vulns.total ? `${s.vulns.total} known${s.vulns.kev ? `, ${s.vulns.kev} exploited` : ''}` : 'None known'}</em></div>
+          <div><span>Urgent Vulnerabilities</span><strong class={s.vulns.urgent ? 'unhealthy' : 'zero'}>{s.vulns.urgent}</strong><em>{s.vulns.total ? `${s.vulns.total.toLocaleString()} known${s.vulns.kev ? `, ${s.vulns.kev} exploited` : ''}${s.vulns.fixable ? '' : ', no fixes yet'}` : 'None known'}</em></div>
           <div><span>Restart</span><strong>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.full || s.reboot.reason}>{s.reboot.reason}</em> : null}</div>
         </div>
       )}
@@ -354,14 +354,18 @@ export function RunLog({ id, onClose }) {
 }
 
 // ---- update one host ---------------------------------------------------------------------------------------
-export function UpdateDialog({ host: s, pending, onClose, onDone }) {
+export function UpdateDialog({ host: s, pending: given, onClose, onDone }) {
+  // From the Updates list the packages aren't loaded yet: fetch them, so the dialog lists them as on the host's tab.
+  const fetched = useLoad(() => (given ? Promise.resolve(null) : api(`api/hosts/${s.id}/updates`)), [s.id]);
+  const pending = given || fetched.data?.pending;
   // Nothing waiting but a restart owed: the dialog restarts the host (a run of all updates, which finds none).
   const restartOnly = !s.pending && Boolean(s.reboot?.required) && s.reboots !== false;
   const [mode, setMode] = useState(restartOnly ? (s.modes.includes('all') && (!s.allowed_modes || s.allowed_modes.includes('all')) ? 'all' : 'security') : s.modes.includes('security') && s.security ? 'security' : s.modes.includes('all') ? 'all' : 'security');
   const [reboot, setReboot] = useState(restartOnly);
   const [confirm, setConfirm] = useState('');
   const pw = usePassword(s.needs_password !== false);
-  const modes = s.modes.filter((m) => !s.allowed_modes || s.allowed_modes.includes(m));
+  // Security Updates (0) isn't a choice when other updates are waiting.
+  const modes = s.modes.filter((m) => (!s.allowed_modes || s.allowed_modes.includes(m)) && !(m === 'security' && s.security === 0 && s.pending > 0 && s.modes.includes('all')));
   const list = (pending || []).filter((p) => mode === 'all' || p.security);
   const count = mode === 'all' ? s.pending : s.security;
   const restarts = reboot && s.reboots !== false;
@@ -577,7 +581,7 @@ const setHidden = async (id, hidden, onChange) => {
 function HiddenHosts({ list, admin, onChange }) {
   return (
     <p class="muted hidden-hosts">
-      Left off this page: {list.map((h, i) => <span key={h.id}>{i ? ', ' : ''}<a href={`#/h/${h.id}/updates`}>{h.name}</a></span>)}.
+      Left off this page: {list.map((h, i) => <span key={h.id}>{i ? ', ' : ''}<a href={`#/updates/${h.id}`}>{h.name}</a></span>)}.
       {admin && list.length === 1 && <> <button type="button" class="btn small quiet" onClick={() => setHidden(list[0].id, false, onChange)}>Show Again</button></>}
     </p>
   );

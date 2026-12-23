@@ -10,7 +10,7 @@ import { logger } from './log.js';
 const log = logger('schedules');
 
 export function publicSchedule(s) {
-  return { ...s, enabled: Boolean(s.enabled), wake_drives: Boolean(s.wake_drives), targets: parseJson(s.targets, { all: true }) };
+  return { ...s, enabled: Boolean(s.enabled), wake_drives: Boolean(s.wake_drives), targets: parseJson(s.targets, { all: true }), last_skipped: parseJson(s.last_skipped, []) };
 }
 
 export function cleanSchedule(b) {
@@ -111,7 +111,7 @@ export async function runSchedule(s, by = 'schedule') {
     } catch (e) { skipped.push(`${d.name}: ${e.message}`); }
   }
   const ran = Date.now();
-  await db.run('UPDATE schedules SET last_run = ?, next_run = ? WHERE id = ?', [ran, s.enabled ? nextRun({ ...publicSchedule(s), last_run: ran }) : null, s.id]);
+  await db.run('UPDATE schedules SET last_run = ?, next_run = ?, last_skipped = ? WHERE id = ?', [ran, s.enabled ? nextRun({ ...publicSchedule(s), last_run: ran }) : null, JSON.stringify(skipped.slice(0, 200)), s.id]);
   log.info(`${s.name}: started ${started} self-test(s)${waiting ? `, ${waiting} waiting for a sleeping drive` : ''}${skipped.length ? `, skipped ${skipped.length}` : ''}`);
   bus.emit('changed', { kinds: ['schedules', 'tests'] });
   return { started, waiting, skipped };

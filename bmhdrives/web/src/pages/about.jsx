@@ -41,14 +41,17 @@ export function About() {
     ['Leave Sleeping Drives Asleep', 'On', p.standby ? 'On' : 'Off', Boolean(p.standby)],
     ['Use HTTPS For The Web App', 'On (or a reverse proxy with HTTPS)', p.webHttpsOnly ? 'On' : 'Off', Boolean(p.webHttpsOnly) || location.protocol === 'https:'],
     ['Look For New Drives Every', '6 hours or more', p.standby ? `${p.scanHours} hours` : 'Every reading', p.standby && p.scanHours >= 6],
-    ['Wake A Sleeping Drive', 'Never (read only while spinning), or every 24 hours', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Never (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
+    ['Wake Sleeping Drives', 'Off (read only while spinning), or every 24 hours', p.standby ? (p.wakeHours ? `Every ${p.wakeHours} hours` : 'Off (only while spinning)') : 'Every reading', p.standby && (p.wakeHours === 0 || p.wakeHours >= 24)],
     ['Schedules That Wake Sleeping Drives', 'None', waking ? `${waking} schedule${waking === 1 ? '' : 's'}` : 'None', Boolean(p.standby) && !waking],
-    ['Short Self-Test', 'Weekly or monthly', on('short') ? (shortDaily ? 'Daily' : 'Scheduled') : 'Not scheduled', on('short') && !shortDaily],
+    ['Short Self-Test', 'Weekly or monthly', on('short') ? (shortDaily ? 'Daily' : on('short', 'weekly') ? 'Weekly' : 'Monthly') : 'Not scheduled', on('short') && !shortDaily],
     ['Long Self-Test', 'Every 3–4 months', longEvery == null ? 'Not scheduled' : longEvery >= 1 ? (longEvery === 1 ? 'Monthly' : `Every ${longEvery} months`) : 'More than monthly', longEvery != null && longEvery >= 3 && longEvery <= 4],
     ['Hard Drive Heat Limit', '55°C', `${p.tempLimitHdd}°C`, p.tempLimitHdd <= 55],
     ['SSD Heat Limit', '70°C', `${p.tempLimitSsd}°C`, p.tempLimitSsd <= 70],
     ['SSD Life Used Limit', '90%', `${p.nvmeWearPct}%`, p.nvmeWearPct <= 90],
   ];
+  // Until the schedules have loaded, their two rows say so rather than "Not scheduled".
+  const loaded = Boolean(sch.data);
+  if (!loaded) for (const r of rows) if (/Self-Test$/.test(r[0])) { r[2] = 'Checking…'; r[3] = null; }
   const good = rows.filter((r) => r[3]).length;
   return (
     <>
@@ -67,17 +70,17 @@ export function About() {
         </div>
       </Section>
 
-      <Section title="Recommended Settings" desc={`${good} of ${rows.length} match the recommendation.`}>
+      <Section title="Recommended Settings" desc={loaded ? `${good} of ${rows.length} match the recommendation.` : 'Checking your settings…'}>
         <div class="table-wrap">
           <table class="rows rec">
             <thead><tr><th>Setting</th><th>Recommended</th><th>Yours</th><th class="right">Status</th></tr></thead>
             <tbody>{rows.map(([k, rec, yours, ok]) => (
               <tr key={k}><td class="wrap"><span class="main">{k}</span></td><td class="muted wrap">{rec}</td><td class="wrap">{yours}</td>
-                <td class="right">{ok ? <Pill tone="positive" icon="check">Recommended</Pill> : <Pill tone="warning" icon="alert">Review</Pill>}</td></tr>
+                <td class="right">{ok == null ? null : ok ? <Pill tone="positive" icon="check">Recommended</Pill> : <Pill tone="warning" icon="alert">Review</Pill>}</td></tr>
             ))}</tbody>
           </table>
         </div>
-        {!on('short') && can('operator') && <a class="btn small" style={{ justifySelf: 'start' }} href="#/schedules">Add Recommended Schedules</a>}
+        {loaded && !on('short') && can('operator') && <a class="btn small" style={{ justifySelf: 'start' }} href="#/schedules">Add Recommended Schedules</a>}
         {can('admin') && <a class="btn small" href="#/settings/general"><Icon name="cog" size={16} />Open Settings</a>}
       </Section>
 

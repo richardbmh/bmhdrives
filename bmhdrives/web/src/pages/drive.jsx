@@ -20,7 +20,7 @@ export function Drive({ id, tab }) {
   const [asked, setAsked] = useState(null);
   useEffect(() => setAsked(null), [id]);
   if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Drive</strong><span>{q.error}</span><a class="btn" href="#/">Back To Drives</a></div>;
-  if (!q.data) return <Skeleton tiles={4} rows={3} />;
+  if (!q.data) return <Skeleton tiles={4} rows={0} action chart />;
   const { drive: got, host, detail } = q.data;
   const d = asked && !got.test_running && !got.test_pending ? { ...got, test_pending: asked } : got;
   const tone = d.missing ? 'missing' : d.grade || '';
@@ -162,8 +162,9 @@ function RunningTest({ d }) {
   const done = !starting && d.test_remaining != null ? 100 - d.test_remaining : null;
   return (
     <div class="running-test" role="status">
-      <div><strong><Icon name="pulse" size={16} /> {kind ? `${titleCase(kind)} self-test` : 'Self-test'} {starting ? 'starting' : 'running'}</strong><span>{starting ? `Sent to ${d.host_name || 'the host'}` : done != null ? `${done}% done` : 'Started'}</span></div>
+      <div><strong><Icon name={d.test_stuck ? 'alert' : 'pulse'} size={16} /> {kind ? `${titleCase(kind)} self-test` : 'Self-test'} {starting ? 'starting' : d.test_stuck ? 'seems stuck' : 'running'}</strong><span>{starting ? `Sent to ${d.host_name || 'the host'}` : done != null ? `${done}% done` : 'Started'}</span></div>
       <div class={`progress${done == null ? ' waiting' : ''}`}><i style={done == null ? null : { width: `${done}%` }} /></div>
+      {d.test_stuck && <p class="muted" style={{ margin: '8px 0 0' }}>It hasn’t moved since {dateTime(d.test_moved_at)}. Stop it, then run it again when the drive is idle. If it sticks again, the drive may not be able to finish one.</p>}
     </div>
   );
 }
@@ -195,7 +196,7 @@ function Attributes({ d, detail, onChange }) {
                 <tr key={a.id} class={`link ${a.status} ${a.ignored ? 'ignored' : ''}`} tabIndex={0} onClick={() => setOpen(open === a.id ? null : a.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(open === a.id ? null : a.id)}>
                   <td><span class="main">{a.name}{a.critical && <span class="faint" title="Critical attribute"> ●</span>}</span><span class="sub">{ata ? `ID ${a.id}` : a.id}{a.reason ? ` · ${a.reason}` : ''}</span></td>
                   <td>{a.ignored ? <Pill icon="eyeOff">Ignored</Pill> : <Pill tone={STATUS_TONE[a.status]}>{STATUS_LABEL[a.status]}</Pill>}</td>
-                  <td class="right num">{a.raw_string && a.raw_string !== String(a.raw) ? a.raw_string : fmt(a.raw)}{a.unit && a.unit !== '%' ? ` ${a.unit}` : a.unit || ''}</td>
+                  <td class="right num">{a.raw_string && a.raw_string !== String(a.raw) ? a.raw_string : fmt(a.raw)}{a.unit && !['%', '°C'].includes(a.unit) ? ` ${a.unit}` : a.unit || ''}</td>
                   {ata && <td class="right num hide-sm">{a.value ?? '—'}</td>}
                   {ata && <td class="right num hide-sm">{a.worst ?? '—'}</td>}
                   <td class="right num hide-sm">{a.thresh ?? '—'}</td>
@@ -228,9 +229,13 @@ function AttrHistory({ d, a }) {
 
 function Tests({ d }) {
   const q = useLoad(() => api(`api/drives/${d.id}/tests`), [d.id], { live: ['tests', 'drives'] });
-  const tests = q.data?.tests || [];
+  // A self-test the drive runs that BmhDrives didn't start (another tool, the drive's own schedule):
+  // listed as running too, so the list matches the banner above it.
+  const listed = q.data?.tests || [];
+  const outside = d.test_running && !listed.some((t) => ['queued', 'running'].includes(t.status));
+  const tests = outside ? [{ id: 'outside', kind: d.test_kind || 'other', source: 'outside', status: 'running', hours: d.power_on_hours ?? null, message: d.test_remaining != null ? `${100 - d.test_remaining}% done` : null }, ...listed] : listed;
   const kind = (t) => ({ short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Other');
-  const src = (t) => (t.source === 'schedule' ? (t.requested_by && t.requested_by !== 'schedule' ? 'Schedule run by hand' : 'Scheduled') : { manual: 'Started in BmhDrives', drive: 'Found in the drive’s log' }[t.source] || t.source);
+  const src = (t) => (t.source === 'schedule' ? (t.requested_by && t.requested_by !== 'schedule' ? 'Schedule run by hand' : 'Scheduled') : { manual: 'Started in BmhDrives', drive: 'Found in the drive’s log', outside: 'Started outside BmhDrives' }[t.source] || t.source);
   const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '', until_awake: '' };
   const { can } = useApp();
   const waiting = tests.find((t) => t.status === 'until_awake');
@@ -247,7 +252,7 @@ function Tests({ d }) {
           </div>
         )}
         {d.tests_supported === false && <div class="notice">This drive doesn’t support self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.</div>}
-        {!tests.length ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run Short Self-Test to check the drive in about 2 minutes.</Empty>) : (
+        {!q.data ? <Skeleton rows={4} title={false} cols={3} /> : !tests.length ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run Short Self-Test to check the drive in about 2 minutes.</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Self-Test</th><th>Result</th><th>When</th><th class="right hide-sm">Drive Age (Hours)</th><th class="hide-sm">Notes</th></tr></thead>
@@ -257,8 +262,8 @@ function Tests({ d }) {
                     <td><span class="main">{kind(t)}</span><span class="sub">{src(t)}{t.requested_by && t.requested_by !== 'schedule' && t.source !== 'drive' ? ` · ${t.requested_by}` : ''}</span></td>
                     <td><Pill tone={tone[t.status]}>{t.status === 'until_awake' ? (t.wake_at ? `Waits Until ${dateStr(t.wake_at)}` : 'Waits For Spin-Up') : titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
                     <td class="muted">{t.finished_at ? (t.source === 'drive' ? <span title="Worked out from the drive’s power-on hours">About {dateStr(t.finished_at)}</span> : dateTime(t.finished_at)) : t.started_at ? `Started ${dateTime(t.started_at)}` : t.requested_at ? dateTime(t.requested_at) : '—'}</td>
-                    <td class="right num hide-sm">{t.hours != null ? fmt(t.hours) : '—'}</td>
-                    <td class="hide-sm wrap muted">{t.message}{t.lba != null ? ` First error at LBA ${t.lba}.` : ''}</td>
+                    <td class="right num hide-sm">{(t.age_hours ?? t.hours) != null ? fmt(t.age_hours ?? t.hours) : '—'}</td>
+                    <td class="hide-sm wrap muted">{t.message}{t.lba != null ? `${t.message && !/[.!?]$/.test(t.message) ? '.' : ''} First error at LBA ${t.lba}.` : ''}</td>
                   </tr>
                 ))}
               </tbody>

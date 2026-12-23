@@ -125,6 +125,12 @@ test('why a restart is needed, short: several kernels read as one new kernel', a
   assert.equal(shortRestart('Kernel 6.8 is installed; 6.5 is running'), 'Kernel 6.8 is installed; 6.5 is running');
 });
 
+test('a virtual machine’s own disks are known as virtual', async () => {
+  const { isVirtual } = await import(path.join(root, 'bmhdrives/server/src/drives.js'));
+  for (const m of ['QEMU QEMU HARDDISK', 'VBOX HARDDISK', 'VMware Virtual disk', 'Virtual HD', 'Msft Virtual Disk']) assert.equal(isVirtual({ model: m }), true, m);
+  for (const m of ['WDC WD40EZAZ-00SF3B0', 'Samsung SSD 980 PRO 1TB', 'ST8000NM0055-1RM112', '', null]) assert.equal(isVirtual({ model: m }), false, String(m));
+});
+
 // ---- end to end ----------------------------------------------------------------------------------------
 const VULNS = {
   'DEBIAN-CVE-2024-1111': { id: 'DEBIAN-CVE-2024-1111', modified: '2024-06-01T00:00:00Z', upstream: ['CVE-2024-1111'], summary: 'openssl: a remote crash', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' }], affected: [{ package: { name: 'openssl', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '3.0.11-1~deb12u2' }] }] }] },
@@ -356,7 +362,10 @@ test('scheduled updates: they need updates allowed, start on time, and say when 
   const BAD = { ...CHECK, installed_hash: 'eeeeffff00001111', pending: [{ name: 'badpkg', from: '1.0', to: '1.1', repo: 'Debian-Security:12/stable-security', security: true }] };
   await call('/api/agent/updates', { method: 'POST', token: held.key, body: BAD });
   await call('/api/agent/updates', { method: 'POST', token: held.key, body: { ...BAD, installed: [{ name: 'badpkg', version: '1.0', source: 'badpkg', source_version: '1.0' }] } });
-  const at = new Date(Date.now() + 60000);
+  // A minute from now, at the start of that minute: kept well clear of the boundary, so the requests
+  // below can't take it into the past (which made this test fail about once in 60 runs).
+  let at = new Date(Date.now() + 60000);
+  if (at.getSeconds() > 45) at = new Date(at.getTime() + 20000);
   const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   const auto = { enabled: true, mode: 'all', reboot: 'never', frequency: 'daily', time };
   assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: false } })).status, 200);

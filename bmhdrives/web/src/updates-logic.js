@@ -27,7 +27,9 @@ export function headline(hosts) {
   const first = vulnerable[0];
   const exploited = vulnerable.filter((h) => h.vulns.kev > 0);
   // Every one has an exploited hole: no single place to start, so say what they share.
-  if (vulnerable.length > 1 && exploited.length === vulnerable.length) return `${countOf(vulnerable.length, 'host')} have vulnerabilities that attackers already use. Install their fixes first.`;
+  // Install their fixes only when a fix is waiting: often the exploited hole has none for this release yet.
+  const fixes = exploited.some((h) => h.vulns.kev_pending > 0);
+  if (vulnerable.length > 1 && exploited.length === vulnerable.length) return `${countOf(vulnerable.length, 'host')} have vulnerabilities that attackers already use. ${fixes ? 'Install their fixes first.' : 'No fix is out for them yet.'}`;
   if (first) return `${countOf(vulnerable.length, 'host')} ${vulnerable.length === 1 ? 'has' : 'have'} urgent vulnerabilities.${vulnerable.length > 1 ? ` Start with ${first.name}${first.vulns.kev ? `, where ${first.vulns.kev === 1 ? 'one is' : `${first.vulns.kev} are`} already being exploited` : ''}.` : first.vulns.kev ? ` ${first.vulns.kev === 1 ? 'One is' : `${first.vulns.kev} are`} already being exploited.` : ''}`;
   const waiting = hosts.filter((h) => h.pending > 0).length;
   if (waiting) return `${countOf(waiting, 'host')} ${waiting === 1 ? 'has' : 'have'} updates waiting.`;
@@ -66,3 +68,5 @@ export function filtersHash(f, base = '#/updates') {
 // security updates, or, when none can, the hosts that can take any updates.
 const takes = (h, mode) => h.can_update && h.modes?.includes(mode) && (!h.allowed_modes || h.allowed_modes.includes(mode)) && (mode === 'all' ? h.pending : h.security) > 0;
 export const readyCount = (hosts) => hosts.filter((h) => takes(h, 'security')).length || hosts.filter((h) => takes(h, 'all')).length;
+// Which kind that run installs, for the button's label: security updates when any host can take them.
+export const readyMode = (hosts) => (hosts.some((h) => takes(h, 'security')) ? 'security' : 'all');

@@ -140,7 +140,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
   // Notifications, users and About are sections of Settings, so its link stays lit on them.
   const inSettings = ['settings', 'alerts', 'notifications', 'users', 'about'];
   const nav = [['', 'Drives', 'drive', attention], ...(sees ? [['updates', 'Updates', 'download', updatesAttention]] : []), ['hosts', 'Hosts', 'server'], ['schedules', 'Schedules', 'calendar'], ...(admin ? [['activity', 'Activity', 'activity']] : [])];
-  const current = route[0] === 'd' ? '' : route[0] === 'h' && route[2] === 'updates' && sees ? 'updates' : ['h', 'agents'].includes(route[0]) ? 'hosts' : inSettings.includes(route[0]) ? 'settings' : route[0] || '';
+  const current = route[0] === 'd' ? '' : ['h', 'agents'].includes(route[0]) ? 'hosts' : inSettings.includes(route[0]) ? 'settings' : route[0] || '';
   const link = ([p, label, icon, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}><Icon name={icon} size={18} /><span>{label}</span>{n ? <span class="n" title={`${n} need attention`}>{n}</span> : null}</a>;
   return (
     <div class={`app ${menu ? 'menu-open' : ''}`}>
@@ -226,7 +226,7 @@ function App() {
   else if (a === 'hosts' || a === 'agents') page = <Hosts />;
   else if (a === 'h' && b) page = <Host id={b} tab={c || 'drives'} key={b} />;
   else if (a === 'updates' && !can('operator')) page = <Overview />;
-  else if (a === 'updates' && b) page = <Host id={b} tab="updates" key={b} />;
+  else if (a === 'updates' && b) page = <Host id={b} tab="updates" from="updates" key={b} />;
   else if (a === 'updates') page = <Updates />;
   else if (a === 'schedules') page = <Schedules />;
   else if (a === 'alerts' || a === 'notifications') page = <SettingsFrame at="alerts"><Alerts preset={b} key={b || ''} /></SettingsFrame>;

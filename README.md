@@ -64,7 +64,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
   - **Settings → About** checks your settings against the recommendations.
 - **Bays.** Draw each host as it looks: a desktop NAS, a rack server or a PC. Each bay lights up with its drive's health, and notifications say which tray to pull.
 - **Warranty and ownership.** Each drive keeps its purchase date, seller, price, warranty, location and notes. You get a reminder before the warranty ends.
-- **Pools, RAID and volumes.** Each host shows its ZFS pools, its Linux RAID arrays and how full each volume is.
+- **Pools, RAID and volumes.** Each host shows its ZFS pools, its Linux RAID arrays and how full each volume is. A pool or array that turns degraded shows at the top of the Drives page with the drive at fault, and sends a **Pool Degraded** notification.
 - **No agent on the server's own host.** The BmhDrives server reads its own drives directly.
 - **Agents that need no open port.** Agents connect out to BmhDrives and long-poll for commands, so nothing listens on the hosts with the drives.
 - **Encrypted agents with one-click updates.** Agent connections are encrypted and pinned to the server's key by default. Updates are one click and are checked against checksums.
@@ -295,6 +295,7 @@ The home page, **Drives**, tells you first whether any drive needs you:
 
 - **The summary row** counts **Drives** (with any missing or running a self-test), **Healthy**, **Replace Soon** and **Unhealthy**. Select **Drives**, **Replace Soon** or **Unhealthy** to show those drives in the list below.
 - **Needs Attention** lists every drive that isn't Healthy, with its first reason, plus Healthy drives that are **Trending Worse**. When a trend projects the next grade, the row says when: *Unhealthy in about 5 weeks at this pace*.
+- **Virtual Disks**: a virtual machine's own disks (QEMU, VirtualBox, VMware, Hyper-V) are listed apart. They have no SMART data of their own and are often a drive another host already reports, so they don't count toward the drives' health.
 - **All Drives** lists every drive with its host, health, temperature, power-on time, size and last self-test.
   - **Search Drives** finds a drive by name, model, serial number, device, host or location. Press `/` to jump to the search box, and `Esc` to clear it.
   - **Show** narrows the list to **Needs Attention**, **HDD**, **SSD** or **NVMe**.
@@ -338,7 +339,7 @@ A host's page shows whether it's connected, what it runs, its processor and memo
 
 - **Drives**: every drive on the host with its warranty, then **Pools And Arrays** (ZFS pools and Linux RAID with their health, drives and last scrub or rebuild), **Volumes** (how full each is) and **Bays** (its chassis, drawn as it looks). **Read Now** asks for a fresh reading, and **Edit Bays** draws its bays (see [Bays](#bays)). A VM, container or VPS with drives turned off has no Drives tab.
 - **Updates** (operators and administrators): its security score, updates, vulnerabilities, update history and **Remote Updates**. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
-- **Settings** (administrators): the **Agent** (its version with **Update**, its connection, last contact, how long it has run and its memory), the **Host** reading options for this host only (name, how often to read it, sleeping drives, pools, and under **Extra And Skipped Drives**, drives behind a RAID card and drives to skip; empty fields use the defaults from Settings), and **Manage**: **Turn Off** to stop reading it for a while, **Replace Agent Key**, **Delete Host** to remove it with its drives and history, and the command to remove the agent from the machine.
+- **Settings** (administrators): the **Agent** (its version with **Update**, its connection, last contact, how long it has run and its memory), the **Host** reading options for this host only (name, how often to read it, sleeping drives, pools, and under **Extra And Skipped Drives**, drives behind a RAID card and drives to skip; empty fields use the defaults from Settings), and **Manage**: **Turn Off** to stop reading it for a while, **Replace Agent Key**, **Delete Host** to remove it with its drives and history (type the host's name to confirm), and the command to remove the agent from the machine.
 
 When an agent is out of date, the host's page says so at the top, with **Update**.
 
@@ -571,7 +572,7 @@ BmhDrives never does any of these:
 - change drive settings: power, cache or firmware
 - run a self-test unless you or a schedule start one
 - start a long self-test on an Unhealthy drive without asking first
-- wake a sleeping hard drive to read it, while **Read Hard Drives Only While Spinning** is on (the default)
+- wake a sleeping hard drive to read it, while **Leave Sleeping Drives Asleep** is on and **Wake Sleeping Drives** is off (the default)
 - wake a sleeping hard drive for a self-test without your say: a test you start asks first, and a schedule wakes drives only if you choose that for it
 
 **Settings → About** checks each of these settings against yours:
@@ -581,7 +582,7 @@ BmhDrives never does any of these:
 | Read Every | 15–60 minutes | 60 minutes |
 | Leave Sleeping Drives Asleep | On | On |
 | Look For New Drives Every | 6 hours or more | 6 hours |
-| Read Hard Drives Only While Spinning | On (or wake every 24 hours or more) | On |
+| Wake Sleeping Drives | Off (or every 24 hours or more) | Off |
 | Schedules That Wake Sleeping Drives | None | None |
 | Short self-test | Weekly or monthly | Not scheduled |
 | Long self-test | Every 3–4 months (3 or 4 times a year) | Not scheduled |
@@ -594,12 +595,12 @@ BmhDrives never does any of these:
 By default, BmhDrives reads a hard drive only while it's already spinning:
 
 - **Leave Sleeping Drives Asleep** (on) skips a drive that has spun down. The drive keeps its last reading, its page says *Asleep*, and it's read the next time it spins, for example when something uses it.
-- **Read Hard Drives Only While Spinning** (on) means a sleeping drive is never woken to be read. Turn it off to set **Wake A Sleeping Drive Every**, for example 24 hours, so that a drive that is always asleep still gets checked.
+- With **Wake Sleeping Drives** off (the default), a sleeping drive is never woken to be read. Turn it on to set **Wake Sleeping Drives Every**, for example 24 hours, so that a drive that is always asleep still gets checked.
 - **Look For New Drives Every** (6 hours) sets how often the list of drives is refreshed, because listing drives can wake some models. **Read Now** always refreshes the list.
 
 The agent follows the same rule from the moment it starts, before it hears from the server, so restarting a host or an agent doesn't wake its drives.
 
-A drive that never spins up is never read, and a drive that was asleep when its agent was installed appears the first time it spins. If a backup disk sleeps for weeks at a time and you want it checked anyway, turn off **Read Hard Drives Only While Spinning** for that host only.
+A drive that never spins up is never read, and a drive that was asleep when its agent was installed appears the first time it spins. If a backup disk sleeps for weeks at a time and you want it checked anyway, set **Wake Sleeping Drives Every** on that host's Settings tab only.
 
 Each host can change these settings on its own page, for example for a backup NAS whose disks sleep all week.
 
@@ -1013,11 +1014,11 @@ Most of these are under **Settings → General**; the table says where the other
 | Read Every | 60 min | Each host can change it. |
 | Host Not Reporting After | 0 | 0 means after three missed readings. |
 | Leave Sleeping Drives Asleep | On | See [Sleeping drives](#sleeping-drives). |
-| Never Wake A Sleeping Drive | On | A sleeping drive is never woken to be read. |
+| Wake Sleeping Drives | Off | A sleeping drive is never woken to be read. |
 | Use HTTPS For The Web App | On | Under **Connections → HTTPS**. Browsers on plain HTTP from another machine move to HTTPS. |
 | Password For Saved Backups | None | Under **Backups**; it asks for your password. With one, daily and saved backups are encrypted and keep the HTTPS key and tokens. |
 | Look For New Drives Every | 6 hours | |
-| Wake Sleeping Drives Every | Never | Shown when Never Wake A Sleeping Drive is off. |
+| Wake Sleeping Drives Every | 24 hours | Shown when Wake Sleeping Drives is on. |
 | Attribute History / Temperatures / Activity Log | 730 / 365 / 0 days | Older history is deleted each night. 0 keeps it forever. |
 | Keep Daily Backups | 7 | 0 turns daily backups off. |
 | Look Up Vulnerabilities On osv.dev | On | Sends installed package names and versions, never host names. |
@@ -1066,7 +1067,7 @@ Most of these are under **Settings → General**; the table says where the other
 - The server made a new HTTPS key, so the pin changed. Restore a backup to bring the old key back, or run the new install command on each host.
 
 **A drive's readings are days old.**
-- It's asleep. By default a sleeping hard drive is read only the next time it spins. Its page says *Asleep* and shows when it was last read. To check it on a schedule, turn off **Read Hard Drives Only While Spinning** for its host and set **Wake A Sleeping Drive Every**.
+- It's asleep. By default a sleeping hard drive is read only the next time it spins. Its page says *Asleep* and shows when it was last read. To check it on a schedule, set **Wake Sleeping Drives Every** on its host's Settings tab.
 
 **A scheduled self-test doesn't start.**
 - A schedule set to **Wait For It** (the default) waits for a sleeping hard drive to spin up, and the drive shows **Waits For Spin-Up**. Start a self-test by hand and choose **Wake And Continue** to run it right away, or set the schedule to **Wait, Then Wake**.

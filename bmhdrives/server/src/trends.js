@@ -103,7 +103,8 @@ export function analyze({ drive, readings = [], temps = null, rules = {}, now = 
     if (!s || s.to <= s.from) continue;
     const grew = s.to - s.from;
     const span = s.days < 25 ? `in ${duration(s.days).replace('about ', '')}` : s.days <= 35 ? 'in the last 30 days' : `in the last ${Math.round(s.days / MONTH)} months`;
-    const line = grade !== 'unhealthy' ? unhealthyAt(drive.protocol, key, latest) : null;
+    // Hard-drive failure odds don't apply to SSDs: they get the trend without a projected grade.
+    const line = grade !== 'unhealthy' && !(drive.type && drive.type !== 'hdd' && drive.protocol === 'ATA') ? unhealthyAt(drive.protocol, key, latest) : null;
     const days = line && s.perDay > 0 ? eta((line.value - latest) / s.perDay) : null;
     const where = line ? `${line.value}${line.rate != null ? `, where ${Math.round(line.rate * 100)}% of drives fail within a year` : ''}` : '';
     const tail = days != null && days <= 3650 ? ` At this pace it reaches ${where} (Unhealthy) in ${duration(days)}.` : '';

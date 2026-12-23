@@ -301,8 +301,8 @@ export function Modal({ title: t, onClose, children, foot, wide }) {
 
 // A yes or no question in the app's own dialog (never the browser's). `title` is the question as a label,
 // `yes` the button that goes ahead; `danger` colours it for steps that can't be undone.
-export function confirmAsk(message, { title = 'Are You Sure?', yes = 'Continue', danger = false } = {}) {
-  return ask({ title, message, yes, no: 'Cancel', danger });
+export function confirmAsk(message, { title = 'Are You Sure?', yes = 'Continue', danger = false, type = null } = {}) {
+  return ask({ title, message, yes, no: 'Cancel', danger, type });
 }
 
 // One row's details beside the list. Escape, Close or a press outside closes it, and focus goes back to the row.
@@ -335,17 +335,21 @@ let pushAsk = null;
 export const ask = (q) => new Promise((resolve) => (pushAsk ? pushAsk({ ...q, resolve }) : resolve(window.confirm(`${q.title}\n\n${q.message}`))));
 export function Asks() {
   const [q, setQ] = useState(null);
-  useEffect(() => { pushAsk = setQ; return () => { pushAsk = null; }; }, []);
+  const [typed, setTyped] = useState('');
+  useEffect(() => { pushAsk = (x) => { setTyped(''); setQ(x); }; return () => { pushAsk = null; }; }, []);
   if (!q) return null;
   const answer = (yes) => { setQ(null); q.resolve(yes); };
+  // `type`: a name to type before the button goes ahead, for a step that can't be undone.
+  const ready = !q.type || typed.trim() === q.type;
   return (
     <Modal title={q.title} onClose={() => answer(false)} foot={<>
       <span class="grow" />
       <button class="btn" onClick={() => answer(false)}>{q.no || 'Stop'}</button>
-      <button class={`btn ${q.danger ? 'danger' : 'primary'}`} onClick={() => answer(true)}>{q.yes || 'Continue'}</button>
+      <button class={`btn ${q.danger ? 'danger' : 'primary'}`} disabled={!ready} onClick={() => answer(true)}>{q.yes || 'Continue'}</button>
     </>}>
       <p>{q.message}</p>
       {q.list?.length > 1 ? <ul>{q.list.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+      {q.type && <Field label={<>Type <strong>{q.type}</strong> to confirm</>}>{(id) => <input id={id} class="input" value={typed} autoComplete="off" spellcheck={false} onInput={(e) => setTyped(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ready) answer(true); }} />}</Field>}
     </Modal>
   );
 }
@@ -505,22 +509,33 @@ export function CodeBlock({ code }) {
 // The outline of a page while its data loads, in the page's own shapes: a title and summary, a row
 // of tiles (label and number), and a table panel with its head row and drive rows (icon, two lines,
 // a pill and figures). Shown only after 150 ms, so a fast load never flashes it.
-export function Skeleton({ tiles = 4, rows = 6, title = true }) {
+// The shape of a page while its data loads, drawn like the page it stands for: a title and its line,
+// then (as the page has them) filters, a row of figures, a flat list in groups, or a form. Shown only
+// after 150 ms, so a quick load never flickers.
+export function Skeleton({ tiles = 0, rows = 6, title = true, action = false, filters = false, form = false, cols = 4, chart = false }) {
   const [shown, setShown] = useState(false);
   useEffect(() => { const t = setTimeout(() => setShown(true), 150); return () => clearTimeout(t); }, []);
   if (!shown) return null;
-  const bar = (w, h = 12) => <i class="sk" style={{ width: w, height: h }} />;
+  const bar = (w, h = 12, cls = '') => <i class={`sk ${cls}`} style={{ width: w, height: h }} />;
   return (
     <div class="skeleton" role="status" aria-busy="true" aria-label="Loading">
-      {title && <div class="sk-head">{bar(150, 28)}{bar(240, 16)}</div>}
-      {tiles > 0 && <div class="sk-tiles">{Array.from({ length: tiles }, (_, i) => <div key={i}>{bar(70 + (i % 3) * 14, 12)}{bar(36, 30)}</div>)}</div>}
-      {rows > 0 && (
+      {title && <div class="sk-head"><div>{bar(170, 30)}{bar(320, 15)}</div>{action && bar(132, 38, 'sk-btn')}</div>}
+      {filters && <div class="sk-filters">{bar(260, 38, 'sk-btn')}{bar(44, 34, 'sk-btn')}{bar(120, 14)}{bar(46, 14)}{bar(46, 14)}</div>}
+      {tiles > 0 && <div class="sk-tiles">{Array.from({ length: tiles }, (_, i) => <div key={i}>{bar(90 + (i % 3) * 16, 12)}{bar(48, 26)}{bar(110, 11)}</div>)}</div>}
+      {chart && <div class="sk-chart">{bar(120, 18)}{bar('100%', 190)}</div>}
+      {form ? (
+        <div class="sk-form">
+          {bar(130, 18)}
+          <div class="sk-fields">{Array.from({ length: rows }, (_, i) => <div key={i}>{bar(70 + ((i * 23) % 60), 11)}{bar('100%', 40, 'sk-btn')}</div>)}</div>
+        </div>
+      ) : rows > 0 && (
         <div class="sk-table">
-          <div class="sk-row sk-th">{bar('14%', 10)}{bar('60%', 10)}{bar('70%', 10)}{bar('50%', 10)}</div>
+          <div class="sk-row sk-th" style={{ '--sk-cols': cols }}>{bar(48, 10)}{Array.from({ length: cols }, (_, i) => <span key={i}>{bar(40 + (i % 2) * 18, 10)}</span>)}</div>
+          {bar(110, 14, 'sk-group')}
           {Array.from({ length: rows }, (_, i) => (
-            <div class="sk-row" key={i}>
-              <span class="sk-main"><i class="sk sk-ico" /><span>{bar(`${46 + ((i * 17) % 34)}%`, 13)}{bar('28%', 11)}</span></span>
-              {bar(64, 22)}{bar(44)}{bar(52)}
+            <div class="sk-row" key={i} style={{ '--sk-cols': cols }}>
+              <span class="sk-main"><i class="sk sk-ico" /><span>{bar(`${42 + ((i * 17) % 30)}%`, 13)}{bar(`${24 + ((i * 11) % 14)}%`, 11)}</span></span>
+              {Array.from({ length: cols }, (_, c) => <span key={c}>{bar(c === 1 ? 74 : 46 + ((i + c) % 3) * 10, c === 1 ? 14 : 12)}</span>)}
             </div>
           ))}
         </div>

@@ -7,20 +7,21 @@ import { JoinRequests } from '../joins.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { useApp, useLoad, Empty, GRADE, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { reducedMotion } from '../theme.js';
+import { badPools } from '../pools.js';
 
-export function DriveCell({ d, brief }) {
+export function DriveCell({ d, brief, withType = brief }) {
   const tone = d.missing ? 'missing' : d.grade || '';
   return (
     <span class="drive-cell" title={[d.label || d.model, d.label ? d.model : null, d.device].filter(Boolean).join(' · ') || undefined}>
       <span class={`drive-ico ${tone}`}><Icon name={driveIcon(d.type)} size={18} /></span>
-      <span><span class="main">{d.label || d.model || 'Unknown Drive'}</span><span class="sub">{(brief && d.label ? [d.model] : [d.label ? d.model : null, d.device]).filter(Boolean).join(' · ')}</span></span>
+      <span><span class="main">{d.label || d.model || 'Unknown Drive'}</span><span class="sub">{(brief && d.label ? [d.model] : [d.label ? d.model : null, d.device, withType && (d.virtual ? 'Virtual' : KIND_NAME[d.type])]).filter(Boolean).join(' · ')}</span></span>
     </span>
   );
 }
 
 // What the drive is doing now. Its health is a column of its own.
 const STATUS = (d, quiet) => (d.missing ? ['negative', 'Missing', 0] : quiet?.has(d.host_id) ? ['negative', 'Host Offline', 1] : d.error ? ['warning', 'Read Error', 2]
-  : d.test_running ? ['info', `Testing${d.test_remaining != null ? ` ${100 - d.test_remaining}%` : ''}`, 3] : d.asleep ? ['', 'Asleep', 4] : d.grade ? ['positive', 'Online', 5] : ['', 'Waiting', 6]);
+  : d.test_stuck ? ['warning', 'Test Stuck', 3] : d.test_running ? ['info', `Testing${d.test_remaining != null ? ` ${100 - d.test_remaining}%` : ''}`, 3] : d.asleep ? ['', 'Asleep', 4] : d.grade ? ['positive', 'Online', 5] : ['', 'Waiting', 6]);
 const KIND_NAME = { hdd: 'Hard Drive', ssd: 'SSD', nvme: 'NVMe' };
 
 export function LastTest({ t, supported }) {
@@ -136,11 +137,10 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
   const rows = sortDrives(drives, sort);
   const Row = (d) => (
     <tr class={`link ${flash?.has(d.id) ? 'changed' : ''}`} key={d.id} data-id={d.id} tabIndex={0} onClick={() => go(d)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(d); } }}>
-      <td><DriveCell d={d} brief={showHost} /></td>
+      <td><DriveCell d={d} brief={showHost} withType /></td>
       {showHost && <td class="muted"><span class="host-name">{hosts?.get(d.host_id) && <HostIcon h={hosts.get(d.host_id)} size={14} />}{d.host_name}</span></td>}
-      <td>{KIND_NAME[d.type] || '—'}</td>
       <td class="status-cell"><Pill tone={STATUS(d, quiet)[0]}>{STATUS(d, quiet)[1]}</Pill></td>
-      <td class={why?.(d) ? 'wrap' : ''}>{GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class="sub">{why(d)}</span>}</td>
+      <td class={why?.(d) ? 'wrap' : ''}>{d.virtual ? <span class="muted" title="A virtual machine's disk: its health comes from the drive behind it">Virtual Disk</span> : GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class="sub">{why(d)}</span>}</td>
       <td class="right num">{temp(d.temp, unit)}</td>
       <td class="right num">{bytes(d.capacity, 1)}</td>
       <td class="right num hide-lg">{age(d.power_on_hours)}</td>
@@ -154,7 +154,6 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
         <thead><tr>
           <SortHead by="drive" sort={sort} onSort={onSort} />
           {showHost && <SortHead by="host" sort={sort} onSort={onSort} />}
-          <SortHead by="type" sort={sort} onSort={onSort} />
           <SortHead by="status" sort={sort} onSort={onSort} />
           <SortHead by="health" sort={sort} onSort={onSort} />
           <SortHead by="temp" sort={sort} onSort={onSort} />
@@ -213,14 +212,14 @@ export function Overview() {
     return () => removeEventListener('keydown', on);
   }, []);
   const o = q.data;
-  if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : <Skeleton tiles={0} rows={8} />;
+  if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : <Skeleton rows={8} action filters cols={6} />;
   const c = o.counts;
   const online = o.hosts.filter((h) => !h.offline && h.last_seen).length;
   const trending = (d) => d.trends?.find((t) => t.level === 'warning');
   // "Unhealthy in about 5 weeks at this pace": the nearest projected step to a worse grade.
   const ORDER = ['healthy', 'replace_soon', 'unhealthy'];
   const nextStep = (d) => (d.trends || []).filter((t) => t.eta_days != null && t.eta_days <= 365 && ORDER.indexOf(t.eta_grade) > ORDER.indexOf(d.grade)).sort((a, b) => a.eta_days - b.eta_days)[0];
-  const attention = o.drives.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon' || trending(d))
+  const attention = o.drives.filter((d) => !d.virtual && (d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon' || trending(d)))
     .sort((a, b) => (b.grade === 'unhealthy') - (a.grade === 'unhealthy') || b.missing - a.missing || (b.grade === 'replace_soon') - (a.grade === 'replace_soon'));
   const s = search.trim().toLowerCase();
   const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : filter === 'ssd' ? d.type === 'ssd' || d.type === 'nvme' : d.type === filter))
@@ -231,7 +230,10 @@ export function Overview() {
   const reason = (d) => (d.missing ? 'Not in its host’s last report' : d.grade === 'healthy' ? trending(d)?.title && `Trending worse: ${trending(d).title.toLowerCase()}` : (d.reasons?.find((r) => r.level === d.grade) || d.reasons?.[0])?.text);
   const why = (d) => { if (!attention.includes(d)) return null; const n = !d.missing && nextStep(d); return [reason(d), n && `${n.eta_grade === 'unhealthy' ? 'Unhealthy' : 'Replace Soon'} in ${n.eta_text} at this pace`].filter(Boolean).join('. '); };
   const worst = attention[0];
-  const lede = !c.total ? '' : worst ? `${countOf(attention.length, 'drive')} need${attention.length === 1 ? 's' : ''} attention. Start with ${worst.label || worst.model} on ${worst.host_name}.` : 'Every drive is healthy.';
+  // A degraded pool or array comes first: it's a drive problem the drives' own grades can miss.
+  const pools = badPools(o.hosts);
+  const poolNote = pools.length ? `The ${pools[0].pool.name} ${pools[0].pool.kind === 'zfs' ? 'pool' : 'array'} on ${pools[0].host.name} is ${String(pools[0].pool.health).toLowerCase()}${pools.length > 1 ? `, and ${countOf(pools.length - 1, 'other pool')} ${pools.length === 2 ? 'isn’t' : 'aren’t'} healthy` : ''}. ` : '';
+  const lede = !c.total ? poolNote : poolNote + (worst ? `${countOf(attention.length, 'drive')} need${attention.length === 1 ? 's' : ''} attention. Start with ${worst.label || worst.model} on ${worst.host_name}.` : pools.length ? 'The drives themselves are healthy.' : 'Every drive is healthy.');
   const rank = new Map(attention.map((d, i) => [d.id, i]));
   const ordered = [...list].sort((x, y) => (rank.get(x.id) ?? 999) - (rank.get(y.id) ?? 999));
   const refresh = async () => {
@@ -249,6 +251,9 @@ export function Overview() {
         </div>
         {can('operator') && o.drives.length > 0 && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
       </div>
+      {pools.map(({ host, pool }) => (
+        <div class="reason unhealthy reasons" key={host.id + pool.name}><Icon name="alert" /><span>The {pool.name} {pool.kind === 'zfs' ? 'pool' : 'array'} on {host.name} is {String(pool.health).toLowerCase()}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
+      ))}
       {c.total > 0 && <HealthLine c={c} />}
       {o.drives.length > 0 && <div class="filters">
           <label class="search">
@@ -265,7 +270,7 @@ export function Overview() {
           <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a> : null}>
             {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'Add a host, or give this server access to its own drives.'}
           </Empty>
-        ) : list.length ? <DriveTable drives={ordered} hosts={new Map(o.hosts.map((h) => [h.id, h]))} why={why} quiet={new Set(o.hosts.filter((h) => h.offline).map((h) => h.id))} groups={[['attention', 'Needs Attention', (d) => attention.includes(d)], ['healthy', 'Healthy', (d) => d.grade === 'healthy'], ['waiting', 'Waiting For A Reading', () => true]]} /> : <Empty icon={filter === 'attention' && !s ? 'check' : 'search'} title={filter === 'attention' && !s ? 'All Healthy' : 'No Matches'}>{s ? 'No drives match this search.' : filter === 'attention' ? 'No drive needs attention.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
+        ) : list.length ? <DriveTable drives={ordered} hosts={new Map(o.hosts.map((h) => [h.id, h]))} why={why} quiet={new Set(o.hosts.filter((h) => h.offline).map((h) => h.id))} groups={[['attention', 'Needs Attention', (d) => attention.includes(d)], ['healthy', 'Healthy', (d) => d.grade === 'healthy' && !d.virtual], ['virtual', 'Virtual Disks', (d) => d.virtual], ['waiting', 'Waiting For A Reading', () => true]]} /> : <Empty icon={filter === 'attention' && !s ? 'check' : 'search'} title={filter === 'attention' && !s ? 'All Healthy' : 'No Matches'}>{s ? 'No drives match this search.' : filter === 'attention' ? 'No drive needs attention.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
       </div>
 
       <div class={o.recent.length > 0 && o.hosts.some((h) => h.layout) ? 'duo' : ''}>

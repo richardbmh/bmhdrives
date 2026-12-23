@@ -140,4 +140,20 @@ export const MIGRATIONS = [
     `UPDATE events SET title = REPLACE(title, (SELECT hostname FROM hosts WHERE id = events.host_id), (SELECT name FROM hosts WHERE id = events.host_id))
       WHERE host_id IN (SELECT id FROM hosts WHERE hostname LIKE '%-bmhdrives-agent' AND name <> hostname)`,
   ]],
+  // Finished updates no longer end with "0 updates still waiting.", and "New drive on X:" names the host
+  // the drive is on now (a host renamed before 1.0.5, like truenas to truenas II, kept its old name).
+  ['0016-tidy-history-2', [
+    "UPDATE events SET message = REPLACE(REPLACE(message, char(10) || '0 updates still waiting.', ''), '0 updates still waiting.', '') WHERE kind = 'update_run'",
+    `UPDATE events SET title = 'New drive on ' || (SELECT name FROM hosts WHERE id = events.host_id) || substr(title, instr(title, ':'))
+      WHERE kind = 'drive_new' AND host_id IN (SELECT id FROM hosts) AND title LIKE 'New drive on %:%'
+      AND substr(title, 14, instr(title, ':') - 14) <> (SELECT name FROM hosts WHERE id = events.host_id)`,
+  ]],
+  // When a running self-test last moved, so one stuck at the same percent can be told apart.
+  ['0017-test-progress', [
+    'ALTER TABLE drives ADD COLUMN test_moved_at INTEGER',
+  ]],
+  // Scheduled runs keep what they left out, and why.
+  ['0018-schedule-skipped', [
+    'ALTER TABLE schedules ADD COLUMN last_skipped TEXT',
+  ]],
 ];

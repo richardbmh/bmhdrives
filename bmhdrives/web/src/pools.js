@@ -1,0 +1,27 @@
+// ZFS pools, Linux RAID arrays and Storage Spaces, as a host reports them.
+
+// Healthy is ONLINE for ZFS and healthy (or clean/active) for RAID; anything else needs a look.
+export const poolBad = (p) => Boolean(p?.health) && !/^(online|healthy|clean|active)$/i.test(String(p.health));
+
+// Every pool and array of a host, arrays shaped like pools.
+export const poolsOf = (st) => [...(st?.pools || []), ...(st?.arrays || []).map((a) => ({ ...a, kind: a.level ? a.level.toUpperCase() : 'RAID', members: (a.members || []).map((m) => (typeof m === 'string' ? { path: m, state: '', disk: m } : m)) }))];
+
+// The pools and arrays across hosts that aren't healthy, each with its host.
+export const badPools = (hosts) => hosts.filter((h) => !h.disabled).flatMap((h) => poolsOf(h.storage).filter(poolBad).map((pool) => ({ host: h, pool })));
+
+const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+// zpool's scan line in plain words: "scrub repaired 0B in 05:31:51 with 2 errors on Wed Dec 16 22:44:51 2026"
+// reads "Last scrub Dec 16: 2 errors, took 5 hr 32 min". Anything else (a scrub or resilver under way)
+// is shown as zpool wrote it.
+export function scanLine(scan) {
+  if (!scan) return null;
+  const m = /^(scrub|resilver(?:ed)?) repaired (\S+) in (?:(\d+) days? )?(\d+):(\d+):(\d+) with (\d+) errors? on \w+ (\w+) (\d+) [\d:]+ (\d+)/i.exec(scan.trim());
+  if (!m) return scan.charAt(0).toUpperCase() + scan.slice(1);
+  const [, kind, repaired, days, hh, mm, , errors, mon, day, year] = m;
+  const mins = (Number(days) || 0) * 1440 + Number(hh) * 60 + Number(mm);
+  const took = mins >= 60 ? `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ''}` : `${Math.max(1, mins)} min`;
+  const when = new Date(Number(year), MONTHS[mon] ?? 0, Number(day)).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(Number(year) !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  const errs = Number(errors) ? `${errors} error${errors === '1' ? '' : 's'}` : 'no errors';
+  const fixed = /^0B?$/i.test(repaired) ? '' : `, ${repaired} repaired`;
+  return `Last ${/^scrub/i.test(kind) ? 'scrub' : 'resilver'} ${when}: ${errs}${fixed}, took ${took}`;
+}

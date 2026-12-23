@@ -700,3 +700,34 @@ test('backups without a password hold no password hashes, sessions or channel se
   const tg = (await call('/api/channels', { token: admin })).data.channels.find((c) => c.name === 'TG');
   assert.ok(!tg.config.bot_token, 'the bot token is entered again');
 });
+
+test('a pool that turns degraded is news once, says which drive, and its recovery is noted', async () => {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Pools' } });
+  const key = made.data.key;
+  const pool = (health, state) => ({ volumes: [], arrays: [], pools: [{ name: 'Tank', kind: 'zfs', size: 100, used: 10, free: 90, health, scan: 'scrub repaired 0B in 01:00:00 with 2 errors on Wed Dec 16 22:44:51 2026',
+    members: [{ path: '/dev/disk/by-partuuid/aaa', state, disk: '/dev/sdb' }, { path: '/dev/disk/by-partuuid/bbb', state: 'ONLINE', disk: '/dev/sdc' }] }] });
+  const send = (storage) => call('/api/agent/report', { method: 'POST', token: key, body: { drives: [], storage, agent_version: 'test' } });
+  const told = async (kind) => (await call('/api/events?limit=200', { token: admin })).data.events.filter((e) => e.kind === kind && /Pools/.test(e.title));
+  assert.equal((await send(pool('online', 'ONLINE'))).status, 200);
+  assert.equal((await told('pool_degraded')).length, 0);
+  await send(pool('degraded', 'DEGRADED'));
+  await send(pool('degraded', 'DEGRADED'));
+  const bad = await told('pool_degraded');
+  assert.equal(bad.length, 1, 'told once, not at every report');
+  assert.match(bad[0].title, /The Tank pool on Pools is degraded/);
+  assert.match(bad[0].message, /\/dev\/sdb.*: degraded/);
+  await send(pool('online', 'ONLINE'));
+  assert.equal((await told('pool_ok')).length, 1);
+});
+
+test('a scheduled run keeps what it skipped and why', async () => {
+  const s = await call('/api/schedules', { method: 'POST', token: admin, body: { name: 'Skips', kind: 'short', frequency: 'weekly', weekday: 0, time: '03:00', targets: { all: true } } });
+  assert.equal(s.status, 200, JSON.stringify(s.data));
+  const id = (s.data.schedule || s.data).id;
+  const run = await call(`/api/schedules/${id}/run`, { method: 'POST', token: admin, body: { wake: true } });
+  assert.equal(run.status, 200, JSON.stringify(run.data));
+  const got = (await call('/api/schedules', { token: admin })).data.schedules.find((x) => x.id === id);
+  assert.ok(Array.isArray(got.last_skipped));
+  assert.equal(got.last_skipped.length, run.data.skipped.length);
+  await call(`/api/schedules/${id}`, { method: 'DELETE', token: admin });
+});

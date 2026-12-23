@@ -31,7 +31,7 @@ export function Schedules() {
   const q = useLoad(() => Promise.all([api('api/schedules'), api('api/hosts'), api('api/drives')]), [], { live: ['schedules', 'tests'] });
   const [edit, setEdit] = useState(null);
   const [running, setRunning] = useState(null);
-  if (!q.data) return <Skeleton tiles={0} rows={4} />;
+  if (!q.data) return <Skeleton rows={4} action cols={3} />;
   const [{ schedules }, { hosts }, { drives }] = q.data;
   const toggle = async (s) => {
     try { await api(`api/schedules/${s.id}`, { method: 'PUT', body: { enabled: !s.enabled } }); q.reload(); } catch (e) { toast(e.message, 'negative'); }
@@ -42,7 +42,7 @@ export function Schedules() {
     try {
       const r = await withWakeCheck((wake) => api(`api/schedules/${s.id}/run`, { method: 'POST', body: { wake } }));
       if (!r) { toast('Schedule not run. Spun-down drives stay asleep.'); return; }
-      toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.waiting ? `, ${r.waiting} waiting for a sleeping drive` : ''}${r.skipped.length ? `, ${r.skipped.length} skipped (busy, missing or host not reporting)` : ''}`, 'positive'); q.reload(); }
+      toast(`Started ${r.started} self-test${r.started === 1 ? '' : 's'}${r.waiting ? `, ${r.waiting} waiting for a sleeping drive` : ''}${r.skipped.length ? `, ${r.skipped.length} skipped (Last Run lists why)` : ''}`, 'positive'); q.reload(); }
     catch (e) { toast(e.message, 'negative'); } finally { setRunning(null); }
   };
   return (
@@ -66,7 +66,9 @@ export function Schedules() {
                     <td><span class="main">{s.name}{s.wake_drives ? <> <Pill tone="warning">Wakes Drives</Pill></> : s.wake_after_days ? <> <Pill>Wakes After {s.wake_after_days} Day{s.wake_after_days === 1 ? '' : 's'}</Pill></> : null}</span><span class="sub">{s.kind === 'long' ? 'Long' : 'Short'} self-test, {describe(s).replace(/^./, (x) => x.toLowerCase())}</span></td>
                     <td class="muted wrap">{targetText(s.targets, hosts)}</td>
                     <td class="muted">{s.enabled && s.next_run ? dateTime(s.next_run) : 'Off'}</td>
-                    <td class="muted hide-sm">{s.last_run ? ago(s.last_run) : 'Never'}</td>
+                    <td class="muted hide-sm">{s.last_run ? ago(s.last_run) : 'Never'}{s.last_run && s.last_skipped?.length > 0 && (
+                      <details class="skipped" onClick={(e) => e.stopPropagation()}><summary>{s.last_skipped.length} skipped</summary><ul>{s.last_skipped.map((x) => <li key={x}>{x}</li>)}</ul></details>
+                    )}</td>
                     <td class="right row-actions">
                       {can('operator') && <button class="btn small quiet" disabled={running === s.id} onClick={() => runNow(s)} title="Run Now"><Icon name="play" size={15} />{running === s.id ? 'Starting…' : 'Run Now'}</button>}
                       {can('operator') ? <Toggle checked={s.enabled} onChange={() => toggle(s)} label={`${s.name} On`} /> : <Pill>{s.enabled ? 'On' : 'Off'}</Pill>}

@@ -250,7 +250,7 @@ export function UpdateCell({ h, s, latest, last, onChange, admin, quiet: hush })
   const needs = (s.outdated && !s.viaApp) || s.secure === false;
   if (!needs || !admin || s.status === 'off') {
     if (s.outdated && s.viaApp) return <span class="muted">{s.viaImage ? 'Pull the new image' : 'Update in Home Assistant'}</span>;
-    return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last update failed</span> : hush ? null : <span class="faint">Up to date</span>;
+    return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last Update Failed</span> : hush ? null : <span class="faint">Up To Date</span>;
   }
   if (!s.canUpdate) return <a class="btn small" href={`#/hosts/add?system=${h.platform || 'linux'}`} onClick={(e) => e.stopPropagation()}>Reinstall Once</a>;
   return <BusyButton class="btn small" onClick={(e) => { e.stopPropagation(); return sendUpdate(h, onChange); }}><Icon name="download" size={15} />{s.outdated ? `Update To ${latest}` : 'Switch To HTTPS'}</BusyButton>;
@@ -304,7 +304,7 @@ export function AgentPanel({ h, latest, last, onChange, title = 'Agent', more = 
   ];
   return (
     <>
-      <div class="section-row"><h2>{title}</h2>{more}{can('admin') && <UpdateCell h={h} s={s} latest={latest} last={last} onChange={onChange} admin />}</div>
+      <div class="section-row"><span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><h2>{title}</h2>{more}</span>{can('admin') && <UpdateCell h={h} s={s} latest={latest} last={last} onChange={onChange} admin />}</div>
       <div class="facts agent-facts">
         {facts.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
       </div>

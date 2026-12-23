@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Field, Text, Select, Modal, Pill, toast, ago, confirmAsk, Avatar, SwitchRow, title, BusyButton, useConfirmPassword } from '../ui.jsx';
+import { useApp, useLoad, Field, Text, Select, Modal, Pill, toast, ago, confirmAsk, Avatar, SwitchRow, title, BusyButton, useConfirmPassword, Skeleton } from '../ui.jsx';
 
 const ROLE_INFO = {
   viewer: 'Views drives, hosts, self-tests and notifications',
@@ -16,6 +16,7 @@ export function Users() {
   const q = useLoad(() => api('api/users'), []);
   const [edit, setEdit] = useState(null);
   const users = q.data?.users || [];
+  if (!q.data) return <Skeleton rows={3} title={false} cols={3} />;
   return (
     <>
       <div class="title-row">
@@ -25,12 +26,14 @@ export function Users() {
       <div class="panel">
         <div class="table-wrap">
           <table class="rows">
-            <thead><tr><th>User</th><th>Role</th><th>Last Seen</th><th class="right">Status</th></tr></thead>
+            <thead><tr><th>User</th><th>Role</th><th class="hide-sm">Sign-In</th><th>Last Seen</th><th class="right">Status</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id} class="link" onClick={() => setEdit(u)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setEdit(u)}>
                   <td><span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Avatar name={u.name} photo={u.photo} size={34} /><span><span class="main">{u.name}{u.id === me.id ? <span class="faint"> (You)</span> : ''}</span><span class="sub">{u.username}{u.email ? ` · ${u.email}` : ''}</span></span></span></td>
-                  <td><Pill tone={ROLE_TONE[u.role]}>{title(u.role)}</Pill>{u.ha_linked && <> <Pill icon="ha">Home Assistant</Pill></>}{u.two_factor && <> <Pill icon="check">Two-Factor</Pill></>}</td>
+                  <td><Pill tone={ROLE_TONE[u.role]}>{title(u.role)}</Pill></td>
+                  {/* How they sign in, apart from their role: two-factor is not a kind of user. */}
+                  <td class="hide-sm muted">{u.two_factor ? 'Password and code' : 'Password only'}{u.ha_linked ? ' · Home Assistant' : ''}</td>
                   <td class="muted" title={u.last_login_at ? `Signed in ${ago(u.last_login_at)}` : ''}>{u.id === me?.id ? 'Now' : u.last_seen_at ? (Date.now() - u.last_seen_at < 3600000 ? 'In the last hour' : ago(u.last_seen_at)) : 'Never'}</td>
                   <td class="right">{u.disabled ? <Pill tone="negative">Disabled</Pill> : u.must_change ? <Pill tone="warning">Must Change Password</Pill> : <Pill tone="positive">Active</Pill>}</td>
                 </tr>
