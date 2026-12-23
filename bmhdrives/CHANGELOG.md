@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.0.5 (2026-12-23)
+
+Fixes from a full pass over the live app.
+
+**Updates**
+
+- **Vulnerabilities are matched to the host's own release.** A Debian 13 host was checked against Debian 12's fixes, so expat 2.9.0 on trixie showed the bookworm fix 2.5.0 as the answer. That inflated the counts, lowered grades and showed fixes as "Not offered here yet". A vulnerability with no fix for the host's release now shows as having no fix yet.
+- **Your password is asked once per host.** The first time you install on a host, BmhDrives asks for your password; after that, typing the host's name is enough. Turning Install From BmhDrives off and on again asks again. Allowing installs and wider schedules still ask every time.
+- **Restart If Needed restarts, even with VMs or containers running.** Proxmox shuts them down cleanly first and starts the ones set to start at boot again. This needs agent 1.0.1. `BMHDRIVES_REBOOT=never` on the machine still stops any restart.
+- **A host that only needs a restart gets a Restart button,** on the Updates list and its Updates tab, instead of Install with nothing to install. With nothing waiting and no restart needed, the dialog's button reads Nothing To Install and stays greyed out, and the server refuses such a run, so it can't look stuck and get started twice.
+- The update dialog's text matches its Restart If Needed switch.
+- **The counts agree.** Each host's line on Updates gives its urgent vulnerabilities, the same number as its Updates tab. The panel gives the urgent and the known totals together.
+- **The score's gain says where it comes from:** "Restarting adds +2" when nothing is waiting but a restart, not "The waiting updates add +2". On a phone, each row shows what its grade becomes, as on a computer.
+- **Shorter restart reasons:** "A new kernel is installed" instead of four kernel package names in a row.
+- Better first sentences: "Up 1 since yesterday" instead of "Up 1 in 1 days", and no "Start with" when every vulnerable host has an exploited hole.
+- Schedule times read like the rest of the app ("at 3:00 AM").
+
+**Hosts, activity and notifications**
+
+- **This Server is one row on Hosts.** When the updates agent runs on the machine BmhDrives runs on, its version and Update button show on This Server's row and Settings tab, and This Server's Updates tab shows its updates.
+- **A finished update says it once:** "Finished. A restart is needed to finish." no longer repeats the restart line.
+- Activity labels spell OS, SSH, VM and the like in capitals ("OS Update").
+- **Notifications history loads 50 at a time,** with Load Older, and forgets deleted hosts and drives (removed now, and on every delete from now on).
+- A host's new name replaces its old one in past notifications, and a container's made-up name (like `9494028a-bmhdrives-agent`) is replaced by the host's name.
+- A machine asking to join again within a day isn't listed twice, and its notification points to the Hosts page.
+- The Drives page's Recent Activity is called Recent Notifications, like the page See All opens.
+- Self-test notifications read "Short self-test passed: Samsung 990 PRO (/dev/nvme0) on pve-01", without two sets of brackets.
+- **Questions use the app's own dialog,** not the browser's, for Run Now, deleting, replacing keys and the rest.
+
+**Drives and self-tests**
+
+- **Self-tests from the drive's own log show when they ran,** worked out from its power-on hours ("About Dec 20"), and the Drives page shows when each drive was last tested.
+- A schedule's Run Now shows as "Schedule run by hand" with who ran it, not "Scheduled".
+- The self-test progress bar moves steadily between readings, and the Drives table's columns no longer move when a test starts or ends.
+- Pages no longer shift sideways when a tab is long enough to scroll.
+- Long labels like Spare Blocks Left wrap instead of being cut off.
+- The drive search box keeps its width while you type, so the filters beside it stay put.
+- "All Healthy" instead of "No drives that need attention yet", and Edit Drive suggests "M.2 slot 1" for an M.2 drive.
+- Drives shows a placeholder of its own shape while it loads.
+- Links to a drive's tabs by other names work (`#/d/…/self-tests`), as do `#/settings/notifications`, `#/settings/users` and `#/settings/about`.
+
+**Elsewhere**
+
+- **Daily backups are saved at 1 AM each night** (this server's time), instead of drifting by a few hours each day.
+- Add Host starts on Linux, whatever computer the page is opened on.
+- Users shows when each person was last seen, not when they last typed their password.
+- Agent 1.0.1: Restart If Needed no longer skips a restart while VMs or containers run.
+
 ## 1.0.4 (2026-12-22)
 
 - **Set Up Updates installs the updates agent on the machine BmhDrives runs on.** In Docker or as a Node.js service, This Server's **Set Up Updates** asks for your password and runs the installer on that machine as root, then shows its output. The agent joins by itself (nothing to approve), reads no drives and allows updates, and its host takes This Server's place on Updates. In Docker this needs `pid: host`, which `docker-compose.yml` now has, and with `HOST_UPDATES: auto` (also in `docker-compose.yml`) a new deployment does it at first start. Where BmhDrives can't run it, Set Up Updates shows the one command to run on the machine, with a key made for it, instead of sending you to Add Host.

@@ -139,7 +139,7 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
       <td><DriveCell d={d} brief={showHost} /></td>
       {showHost && <td class="muted"><span class="host-name">{hosts?.get(d.host_id) && <HostIcon h={hosts.get(d.host_id)} size={14} />}{d.host_name}</span></td>}
       <td>{KIND_NAME[d.type] || '—'}</td>
-      <td><Pill tone={STATUS(d, quiet)[0]}>{STATUS(d, quiet)[1]}</Pill></td>
+      <td class="status-cell"><Pill tone={STATUS(d, quiet)[0]}>{STATUS(d, quiet)[1]}</Pill></td>
       <td class={why?.(d) ? 'wrap' : ''}>{GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class="sub">{why(d)}</span>}</td>
       <td class="right num">{temp(d.temp, unit)}</td>
       <td class="right num">{bytes(d.capacity, 1)}</td>
@@ -213,7 +213,7 @@ export function Overview() {
     return () => removeEventListener('keydown', on);
   }, []);
   const o = q.data;
-  if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : <Skeleton tiles={5} rows={8} />;
+  if (!o) return q.error ? <div class="empty"><strong>Couldn’t Load Drives</strong><span>{q.error}</span></div> : <Skeleton tiles={0} rows={8} />;
   const c = o.counts;
   const online = o.hosts.filter((h) => !h.offline && h.last_seen).length;
   const trending = (d) => d.trends?.find((t) => t.level === 'warning');
@@ -265,7 +265,7 @@ export function Overview() {
           <Empty icon="drive" title="No Drives Yet" action={can('admin') ? <a class="btn primary small" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a> : null}>
             {o.hosts.some((h) => h.local && h.error) ? o.hosts.find((h) => h.local).error : 'Add a host, or give this server access to its own drives.'}
           </Empty>
-        ) : list.length ? <DriveTable drives={ordered} hosts={new Map(o.hosts.map((h) => [h.id, h]))} why={why} quiet={new Set(o.hosts.filter((h) => h.offline).map((h) => h.id))} groups={[['attention', 'Needs Attention', (d) => attention.includes(d)], ['healthy', 'Healthy', (d) => d.grade === 'healthy'], ['waiting', 'Waiting For A Reading', () => true]]} /> : <Empty icon="search" title="No Matches">{s ? 'No drives match this search.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
+        ) : list.length ? <DriveTable drives={ordered} hosts={new Map(o.hosts.map((h) => [h.id, h]))} why={why} quiet={new Set(o.hosts.filter((h) => h.offline).map((h) => h.id))} groups={[['attention', 'Needs Attention', (d) => attention.includes(d)], ['healthy', 'Healthy', (d) => d.grade === 'healthy'], ['waiting', 'Waiting For A Reading', () => true]]} /> : <Empty icon={filter === 'attention' && !s ? 'check' : 'search'} title={filter === 'attention' && !s ? 'All Healthy' : 'No Matches'}>{s ? 'No drives match this search.' : filter === 'attention' ? 'No drive needs attention.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
       </div>
 
       <div class={o.recent.length > 0 && o.hosts.some((h) => h.layout) ? 'duo' : ''}>
@@ -288,7 +288,7 @@ export function Overview() {
       )}
       {o.recent.length > 0 && (
         <section>
-          <div class="section-row"><h2>Recent Activity</h2><a class="btn small quiet" href="#/alerts">See All</a></div>
+          <div class="section-row"><h2>Recent Notifications</h2><a class="btn small quiet" href="#/alerts">See All</a></div>
           <div class="panel">{o.recent.slice(0, 6).map((e) => <EventRow key={e.id} e={e} />)}</div>
         </section>
       )}

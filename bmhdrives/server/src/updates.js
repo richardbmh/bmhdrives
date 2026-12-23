@@ -13,7 +13,7 @@ import { queueCommand, hostKind } from './hosts.js';
 import { nextRun } from './schedules.js';
 import { emit, bus } from './events.js';
 import { logger } from './log.js';
-import { cleanChecks, hostPosture, fleetPosture, recordDay, history } from './posture.js';
+import { cleanChecks, hostPosture, fleetPosture, recordDay, history, shortRestart } from './posture.js';
 import { audit } from './auth.js';
 import { config } from './config.js';
 import * as local from './local-updates.js';
@@ -67,6 +67,16 @@ export function summarizeVuln(v) {
   });
   const aliases = [...new Set([v.id, ...(v.aliases || []), ...(v.upstream || [])])].filter((x) => /^CVE-\d{4}-\d+$/.test(x));
   return { id: v.id, modified: v.modified || null, summary: clip(v.summary || v.details?.split('\n')[0] || '', 300), severity, score, aliases, affected, published: v.published || null };
+}
+
+// The entry of a vulnerability for this host's own release: Debian:13, not Debian:12. OSV lists one entry
+// per release, each with its own fix, and a fix for another release says nothing about this one (an older
+// bookworm version listed as the fix for a trixie host). With no entry for the release itself, only an
+// entry for the whole ecosystem (no release named) counts.
+export function affectedFor(d, name, ecosystem) {
+  const list = (d?.affected || []).filter((a) => !a.name || a.name === name);
+  const eco = String(ecosystem || '');
+  return list.find((a) => a.ecosystem === eco) || list.find((a) => a.ecosystem === eco.split(':')[0]) || null;
 }
 
 // ---- known exploited vulnerabilities (CISA), fetched once a day -----------------------------------------
@@ -239,7 +249,7 @@ async function doScan(hostId) {
       for (const x of unique.values()) {
         for (const { id } of ids.get(`${u.ecosystem}|${x.name}|${x.version}`) || []) {
           const d = details.get(id);
-          const aff = d?.affected?.find((a) => a.name === x.name && String(a.ecosystem || '').split(':')[0] === u.ecosystem.split(':')[0]) || d?.affected?.[0];
+          const aff = affectedFor(d, x.name, u.ecosystem);
           rows.push({ vuln_id: id, package: x.name, version: x.version, fixed: aff?.fixed || null, severity: d?.severity || null, score: d?.score ?? null, summary: d?.summary || null, aliases: d?.aliases || [], source: 'osv', fix_pending: pendingSrc.has(x.name) && Boolean(aff?.fixed) });
         }
       }
@@ -377,7 +387,7 @@ export async function hostSummary(h, runs = null) {
   return {
     id: h.id, name: h.name, platform: h.platform, os: h.os, hostname: h.hostname, local: Boolean(h.local), offline: Boolean(h.offline), disabled: Boolean(h.disabled), last_seen: h.last_seen,
     agent_version: h.agent_version, state, stale, checked_at: h.updates_at || null, manager: u?.manager || null, reason: u?.reason || null,
-    pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot || null, error: u?.error || null, guests: u?.guests ?? null,
+    pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot ? { ...u.reboot, reason: shortRestart(u.reboot.reason), full: u.reboot.reason || null } : null, error: u?.error || null, guests: u?.guests ?? null,
     virt: hostKind(h).kind ? { kind: hostKind(h).kind, type: hostKind(h).type } : null, kind: hostKind(h).kind,
     vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, modes: u?.modes || [], installs: Boolean(u?.installs),
     allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
@@ -526,6 +536,9 @@ export async function requestRun(hostId, { mode, reboot, by, confirm, source = '
   const u = parseJson(h.updates, null);
   const why = cannotUpdate(h, u, mode);
   if (why) throw new HttpError(409, why);
+  // Nothing to install and no restart owed (or none asked for): a run would do nothing and look stuck.
+  const restartOwed = reboot === 'if-needed' && u?.reboot?.required && (parseJson(h.agent_info, null) || {}).reboots !== false && u?.reboots !== false;
+  if (source === 'manual' && u && !(mode === 'security' ? u.security : u.pending.length) && !restartOwed) throw new HttpError(409, u.reboot?.required ? `Nothing is waiting on ${h.name}. Turn on Restart If Needed to restart it.` : `Nothing is waiting on ${h.name}.`);
   if (await db.get(`SELECT id FROM update_runs WHERE host_id = ? AND status IN ('waiting','queued','running')`, [h.id])) throw new HttpError(409, `An update is already waiting or running on ${h.name}.`);
   const run = await insertRun(h, { mode, reboot, by, source });
   await sendRun(run);
@@ -595,7 +608,7 @@ async function finishRun(run, { status, message = null, exit = null, after = {},
     await emit('update_run', {
       level: status === 'done' ? 'positive' : 'warning', host: h,
       title: status === 'done' ? `${what} installed on ${h.name}` : `${what} failed on ${h.name}`,
-      message: [message, status === 'done' && after.pending != null ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired ? 'A restart is needed to finish.' : null].filter(Boolean).join('\n'),
+      message: [message, status === 'done' && after.pending != null ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'A restart is needed to finish.' : null].filter(Boolean).join('\n'),
     });
   }
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });

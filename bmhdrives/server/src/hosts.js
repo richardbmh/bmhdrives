@@ -110,7 +110,18 @@ export async function listHosts() {
     (SELECT COUNT(*) FROM drives d WHERE d.host_id = h.id AND d.archived = 0 AND d.grade = 'replace_soon') AS replace_soon
     FROM hosts h ORDER BY h.local DESC, h.name`);
   // With this server's own drives turned off, its host is only shown while it still has drives from before.
-  return Promise.all(rows.filter((h) => !h.local || config.localDrives || h.drive_count > 0).map(async (h) => publicHost(h, { interval: await intervalFor(h), reading: await readingFor(h) })));
+  const shown = rows.filter((h) => !h.local || config.localDrives || h.drive_count > 0);
+  // This server's machine with the updates-only agent on it is one machine: the agent's host is marked as
+  // its twin, so Hosts shows one row and This Server's Updates tab shows the agent's updates.
+  const local = shown.find((h) => h.local);
+  const twin = local && sameMachine(local, shown);
+  return Promise.all(shown.map(async (h) => publicHost(h, { interval: await intervalFor(h), reading: await readingFor(h), ...(twin && h.id === twin.id ? { twin_of: local.id } : {}), ...(twin && h.id === local.id ? { twin_id: twin.id } : {}) })));
+}
+
+// The agent host on the same machine as this server: same host name, reporting updates.
+export function sameMachine(local, hosts) {
+  const name = String(local?.hostname || '').toLowerCase();
+  return (name && hosts.find((x) => !x.local && String(x.hostname || '').toLowerCase() === name && String(x.agent_info || '').includes('packages'))) || null;
 }
 
 // ---- agents ---------------------------------------------------------------------------------------
@@ -229,7 +240,7 @@ export async function commandResult(host, id, { ok, message }) {
     else if (!ok) {
       await db.run("UPDATE tests SET status = 'error', finished_at = ?, message = ? WHERE id = ? AND status = 'queued'", [Date.now(), String(message || 'The drive refused the self-test.').slice(0, 500), c.test_id]);
       const d = await db.get('SELECT * FROM drives WHERE id = ?', [c.drive_id]);
-      if (d) await emit('test_failed', { level: 'warning', drive: d, host, title: `Self-test didn’t start on ${driveName(d)} (${host.name})`, message: [String(message || ''), 'Check that the host is reporting, then try again.'].filter(Boolean).join('\n') });
+      if (d) await emit('test_failed', { level: 'warning', drive: d, host, title: `Self-test didn’t start: ${driveName(d)} on ${host.name}`, message: [String(message || ''), 'Check that the host is reporting, then try again.'].filter(Boolean).join('\n') });
     }
   }
   if (c.action === 'update') {

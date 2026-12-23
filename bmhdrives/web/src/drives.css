@@ -212,9 +212,9 @@ ol.steps li > p { margin: 0 0 8px; }
 /* The drive's figures: one divided strip across the page */
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); background: var(--surface); border-radius: var(--radius-card); margin-bottom: var(--gap); overflow: hidden; }
 .facts > div { padding: 14px 18px; min-width: 0; box-shadow: -1px 0 0 var(--border); }
-.facts span { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.facts span { display: block; color: var(--muted); font-size: 13px; overflow-wrap: break-word; text-wrap: balance; } /* labels wrap rather than cut off */
 .facts strong { display: block; font-size: 20px; font-weight: 500; letter-spacing: -.01em; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.facts em { display: block; font-style: normal; color: var(--faint); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.facts em { display: block; font-style: normal; color: var(--faint); font-size: 12px; margin-top: 2px; overflow-wrap: break-word; }
 
 /* ---- Motion: respond at once, move from where things are, settle without bounce ------------------ */
 :root { --spring: cubic-bezier(.2, .9, .25, 1); }
@@ -309,8 +309,7 @@ table.rows tr td { transition: background-color .12s; }
 /* Drive search: icon in front, a / hint (or a clear button) at the end, a little wider while in use. */
 .search { position: relative; display: inline-flex; align-items: center; }
 .search > .icon { position: absolute; left: 11px; color: var(--faint); pointer-events: none; }
-.search .input { width: 220px; height: 36px; padding-left: 34px; padding-right: 36px; transition: width .3s var(--spring), outline-color .15s; }
-.search .input:focus { width: 260px; }
+.search .input { width: 260px; height: 36px; padding-left: 34px; padding-right: 36px; transition: outline-color .15s; } /* a fixed width: the filters beside it stay put while typing */
 .search kbd { position: absolute; right: 9px; font: 500 11px/1 var(--mono); color: var(--faint); box-shadow: inset 0 0 0 1px var(--border); border-radius: 5px; padding: 3px 6px; pointer-events: none; }
 .search .clear { position: absolute; right: 6px; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--raised); color: var(--muted); cursor: pointer; animation: pop .14s var(--ease); }
 .search .clear:hover { color: var(--text); }
@@ -430,3 +429,7 @@ table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 va
 .bay.stick .what b { flex: none; } .bay.stick .what i { min-height: 0; }
 /* A host with M.2 slots and no bays (a mini PC, a Proxmox node): the sticks are the whole picture. */
 .chassis.small.m2-only .bay.stick { width: 22px; height: 84px; }
+/* Wide enough for "Testing 100%", so the columns don't move when a self-test starts or ends. */
+td.status-cell { min-width: 128px; }
+/* Progress comes once a minute: the bar moves steadily towards each new reading instead of jumping. */
+.running-test .progress > i { transition: width 55s linear; }

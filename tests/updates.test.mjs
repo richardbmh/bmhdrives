@@ -105,6 +105,26 @@ test('CVSS 3 scores and severities from OSV records', () => {
   assert.deepEqual([s.severity, s.aliases, s.affected[0].fixed], ['medium', ['CVE-2024-1'], '7.81.0-1ubuntu1.16']);
 });
 
+test('a fix is matched to the host’s own release: a Debian 12 fix never counts for Debian 13', () => {
+  const d = upd.summarizeVuln({ id: 'DEBIAN-CVE-2024-45491', affected: [
+    { package: { name: 'expat', ecosystem: 'Debian:12' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '2.5.0-1+deb12u6' }] }] },
+    { package: { name: 'expat', ecosystem: 'Debian:13' }, ranges: [{ events: [{ introduced: '0' }] }] },
+  ] });
+  assert.equal(upd.affectedFor(d, 'expat', 'Debian:12').fixed, '2.5.0-1+deb12u6');
+  assert.equal(upd.affectedFor(d, 'expat', 'Debian:13').fixed ?? null, null, 'no fix for trixie yet');
+  assert.equal(upd.affectedFor(d, 'expat', 'Debian:14'), null, 'another release’s entry is never borrowed');
+  const whole = upd.summarizeVuln({ id: 'GHSA-1', affected: [{ package: { name: 'left-pad', ecosystem: 'npm' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '1.3.0' }] }] }] });
+  assert.equal(upd.affectedFor(whole, 'left-pad', 'npm').fixed, '1.3.0');
+});
+
+test('why a restart is needed, short: several kernels read as one new kernel', async () => {
+  const { shortRestart } = await import(path.join(root, 'bmhdrives/server/src/posture.js'));
+  assert.equal(shortRestart('Updated: proxmox-kernel-6.8.12-4-pve-signed, proxmox-kernel-6.8.12-5-pve-signed, proxmox-kernel-6.14.8-2-pve-signed, proxmox-kernel-6.14.11-1-pve-signed'), 'A new kernel is installed');
+  assert.equal(shortRestart('Updated: linux-image-6.1.0-28-amd64, libc6'), 'A new kernel is installed, and libc6 updated');
+  assert.equal(shortRestart('Updated: libc6, dbus, systemd, libssl3'), 'Updated: libc6, dbus and 2 other packages');
+  assert.equal(shortRestart('Kernel 6.8 is installed; 6.5 is running'), 'Kernel 6.8 is installed; 6.5 is running');
+});
+
 // ---- end to end ----------------------------------------------------------------------------------------
 const VULNS = {
   'DEBIAN-CVE-2024-1111': { id: 'DEBIAN-CVE-2024-1111', modified: '2024-06-01T00:00:00Z', upstream: ['CVE-2024-1111'], summary: 'openssl: a remote crash', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' }], affected: [{ package: { name: 'openssl', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '3.0.11-1~deb12u2' }] }] }] },
@@ -521,4 +541,48 @@ test('this server’s machine: Set Up Updates asks for the password and, where i
   const again = (await call('/api/this-server/updates-setup', { method: 'POST', token: admin, body: { password: PW } })).data;
   assert.notEqual(again.command, r.command, 'a new key');
   assert.equal((await call('/api/hosts', { token: admin })).data.hosts.length, n, 'the same host, not a second one');
+});
+
+test('installing asks for the password the first time on each host; after that, typing its name is enough', async () => {
+  const h = await newHost('once-vm');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+  const go = (body) => call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', confirm: 'once-vm', ...body } });
+  const asks = async () => (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.needs_password;
+  const finish = async (run) => {
+    const c = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
+    await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: c.id, ok: true, message: 'Started' } });
+    await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run, offset: 0, log: 'ok\n', done: true, exit: 0, ok: true, pending: 1, security: 1 } });
+  };
+  assert.equal(await asks(), true);
+  assert.match((await go({})).data.error, /Enter your password/);
+  const first = await go({ password: PW });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  await finish(first.data.run.id);
+  assert.equal(await asks(), false);
+  assert.equal((await call('/api/updates', { token: admin })).data.hosts.find((x) => x.id === h.id).needs_password, false);
+  const second = await go({});
+  assert.equal(second.status, 200, JSON.stringify(second.data));
+  await finish(second.data.run.id);
+  assert.match((await go({ confirm: 'once' })).data.error, /Type the host’s name/, 'the name is still typed');
+  // Turning installs off forgets it: the next install asks again.
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: false } });
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true, password: PW } });
+  assert.equal(await asks(), true);
+  assert.match((await go({})).data.error, /Enter your password/);
+});
+
+test('nothing waiting: no run is started, unless it restarts a host that needs one', async () => {
+  const h = await newHost('idle-vm');
+  const idle = { ...CHECK, installed_hash: 'idle000000000001', pending: [], security: 0, reboot: { required: false } };
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: idle });
+  const go = (body) => call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'all', confirm: 'idle-vm', password: PW, ...body } });
+  let r = await go({});
+  assert.equal(r.status, 409); assert.match(r.data.error, /Nothing is waiting on idle-vm/);
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...idle, installed_hash: 'idle000000000002', reboot: { required: true, reason: 'Updated: linux-image-6.1.0-28-amd64' } } });
+  r = await go({});
+  assert.match(r.data.error, /Turn on Restart If Needed/);
+  r = await go({ reboot: 'if-needed' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const s = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary;
+  assert.equal(s.reboot.reason, 'A new kernel is installed');
 });

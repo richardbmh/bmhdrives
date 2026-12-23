@@ -25,7 +25,10 @@ export const groupHosts = (hosts) => intoGroups([...hosts].sort(order), GROUPS);
 export function headline(hosts) {
   const vulnerable = hosts.filter((h) => h.state === 'vulnerable').sort(byRisk);
   const first = vulnerable[0];
-  if (first) return `${countOf(vulnerable.length, 'host')} ${vulnerable.length === 1 ? 'has' : 'have'} urgent vulnerabilities. Start with ${first.name}${first.vulns.kev ? ', where one is already being exploited' : ''}.`;
+  const exploited = vulnerable.filter((h) => h.vulns.kev > 0);
+  // Every one has an exploited hole: no single place to start, so say what they share.
+  if (vulnerable.length > 1 && exploited.length === vulnerable.length) return `${countOf(vulnerable.length, 'host')} have vulnerabilities that attackers already use. Install their fixes first.`;
+  if (first) return `${countOf(vulnerable.length, 'host')} ${vulnerable.length === 1 ? 'has' : 'have'} urgent vulnerabilities.${vulnerable.length > 1 ? ` Start with ${first.name}${first.vulns.kev ? `, where ${first.vulns.kev === 1 ? 'one is' : `${first.vulns.kev} are`} already being exploited` : ''}.` : first.vulns.kev ? ` ${first.vulns.kev === 1 ? 'One is' : `${first.vulns.kev} are`} already being exploited.` : ''}`;
   const waiting = hosts.filter((h) => h.pending > 0).length;
   if (waiting) return `${countOf(waiting, 'host')} ${waiting === 1 ? 'has' : 'have'} updates waiting.`;
   return hosts.some((h) => h.checked_at) ? 'Every checked host is up to date.' : '';

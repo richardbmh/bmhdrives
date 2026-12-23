@@ -154,7 +154,7 @@ function ApiKeys() {
     try { const out = await api('api/keys', { method: 'POST', body: { ...f, confirm_password: pw.password || undefined } }); pw.clear(); setShown(out.key); setMake(false); setF({ name: '', scope: 'control' }); q.reload(); } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const revoke = async (k) => {
-    if (!confirmAsk(`Revoke “${k.name}”?\n\nAnything using this key stops working.`)) return;
+    if (!(await confirmAsk(`Revoke “${k.name}”?\n\nAnything using this key stops working.`, { title: 'Revoke API Key?', yes: 'Revoke', danger: true }))) return;
     try { await api(`api/keys/${k.id}`, { method: 'DELETE' }); toast('API key revoked'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
   };
   return (
@@ -214,7 +214,7 @@ function Backups() {
   const saveNow = async () => { try { await api('api/backups', { method: 'POST' }); toast('Backup saved on this server', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   const get = async (b) => { try { await download(`api/backups/${encodeURIComponent(b.name)}`, b.name); } catch (e) { toast(e.message, 'negative'); } };
   const del = async (b) => {
-    if (!confirmAsk(`Delete the backup from ${dateTime(b.created_at)}? This can’t be undone.`)) return;
+    if (!(await confirmAsk(`Delete the backup from ${dateTime(b.created_at)}? This can’t be undone.`, { title: 'Delete Backup?', yes: 'Delete', danger: true }))) return;
     try { await api(`api/backups/${encodeURIComponent(b.name)}`, { method: 'DELETE' }); toast('Backup deleted'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
   };
   return (
@@ -226,7 +226,7 @@ function Backups() {
       </div>
       {q.data.addon && <p class="muted" style={{ margin: 0 }}>Home Assistant backups include BmhDrives too.</p>}
       <div class="form-grid">
-        <Field label="Keep Daily Backups" help="Saved each night on this server. 0: off">{(id) => <Num id={id} value={k} onInput={setKeep} unit="days" />}</Field>
+        <Field label="Keep Daily Backups" help="Saved each night at 1 AM, on this server. 0: off">{(id) => <Num id={id} value={k} onInput={setKeep} unit="days" />}</Field>
         <Field label="Password For Saved Backups" help={q.data.password_set ? 'Set: saved backups hold everything, encrypted' : 'Optional. Without one, secrets are left out'}>{(id) => <Text id={id} type="password" value={bpw} onInput={setBpw} autoComplete="new-password" placeholder={q.data.password_set ? '••••••••' : ''} />}</Field>
       </div>
       {(bpw || clearing) && me.field}
@@ -302,7 +302,7 @@ function RestoreBackup({ from, onClose, onDone }) {
   const saved = from !== 'file';
   const me = useConfirmPassword('Restoring replaces every account and setting, so BmhDrives asks for your password again');
   const go = async () => {
-    if (!confirmAsk('Replace everything in BmhDrives with this backup? The current data is saved first as a Before Restore backup.')) return;
+    if (!(await confirmAsk('Replace everything in BmhDrives with this backup? The current data is saved first as a Before Restore backup.', { title: 'Restore This Backup?', yes: 'Restore', danger: true }))) return;
     setBusy(true); setErr('');
     try {
       const r = saved

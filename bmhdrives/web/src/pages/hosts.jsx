@@ -45,7 +45,10 @@ export function Hosts() {
   const [fast, setFast] = useState(false);
   const q = useLoad(() => api('api/hosts'), [], { every: fast ? 3000 : 30000, live: ['drives', 'tests'] });
   const d = q.data;
-  const all = d?.hosts || [];
+  // The updates agent on this server's own machine is part of This Server's row, not a second host.
+  const every = d?.hosts || [];
+  const all = every.filter((h) => !h.twin_of);
+  const twinOf = (h) => (h.twin_id ? every.find((x) => x.id === h.twin_id) : null);
   const latest = d?.agent_latest;
   const [kind, setKind] = useState(() => localStorage.getItem('bmhdrives.hostsKind') || 'all');
   const pickKind = (k) => { setKind(k); try { localStorage.setItem('bmhdrives.hostsKind', k); } catch { /* private mode */ } };
@@ -53,9 +56,9 @@ export function Hosts() {
   const hosts = apply(all.filter((h) => kind === 'all' || h.kind === kind));
   const pendingAny = Object.values(d?.updates || {}).some((u) => ['pending', 'sent'].includes(u.status) && Date.now() - u.created_at < 10 * 60000);
   useEffect(() => setFast(pendingAny), [pendingAny]);
-  const updatable = all.filter((h) => !h.local).map((h) => [h, agentState(h, latest)]).filter(([, s]) => s.canUpdate && s.status !== 'off' && ((s.outdated && !s.viaApp) || s.secure === false));
+  const updatable = every.filter((h) => !h.local).map((h) => [h, agentState(h, latest)]).filter(([, s]) => s.canUpdate && s.status !== 'off' && ((s.outdated && !s.viaApp) || s.secure === false));
   const updateAll = async () => {
-    if (!(await confirmAsk(`Update the agent on ${updatable.length} host${updatable.length === 1 ? '' : 's'} to ${latest}? Each downloads it from this server, checks it and restarts.`))) return;
+    if (!(await confirmAsk(`Update the agent on ${updatable.length} host${updatable.length === 1 ? '' : 's'} to ${latest}? Each downloads it from this server, checks it and restarts.`, { title: 'Update Agents?', yes: 'Update' }))) return;
     for (const [h] of updatable) await sendUpdate(h);
     q.reload();
   };
@@ -87,15 +90,16 @@ export function Hosts() {
                   <tbody key={g.id}>
                     <GroupHead g={g} cols={6} />
                     {g.rows.map((h) => {
-                      const s = agentState(h, latest);
+                      const tw = twinOf(h);
+                      const s = agentState(tw || h, latest);
                       return (
                         <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
                           <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
                           <td><HostStatus h={h} />{(h.offline || !h.last_seen) && !h.disabled && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
                           <td><DrivesCell h={h} /></td>
                           <td class="hide-md muted">{kindLabel(h.kind, virtType(h)) || <span class="faint">—</span>}</td>
-                          <td class="hide-sm"><span class={`num ${s.outdated ? 'warn-text' : 'muted'}`}>{h.local ? 'Built In' : s.version ? `v${s.version}` : '—'}</span>{!h.local && s.secure != null && <span class={`sub ${s.secure ? '' : 'warn-ink'}`}>{s.secure ? 'Encrypted' : 'Not Encrypted'}</span>}</td>
-                          {admin && <td class="right hide-sm">{!h.local && <UpdateCell h={h} s={s} latest={latest} last={d.updates?.[h.id]} onChange={q.reload} admin quiet />}</td>}
+                          <td class="hide-sm"><span class={`num ${s.outdated ? 'warn-text' : 'muted'}`}>{h.local && !tw ? 'Built In' : s.version ? `v${s.version}` : '—'}</span>{tw ? <span class="sub">Updates agent</span> : !h.local && s.secure != null && <span class={`sub ${s.secure ? '' : 'warn-ink'}`}>{s.secure ? 'Encrypted' : 'Not Encrypted'}</span>}</td>
+                          {admin && <td class="right hide-sm">{(!h.local || tw) && <UpdateCell h={tw || h} s={s} latest={latest} last={d.updates?.[(tw || h).id]} onChange={q.reload} admin quiet />}</td>}
                         </tr>
                       );
                     })}
@@ -122,6 +126,8 @@ export function Host({ id, tab }) {
   const live = drives.filter((d) => !d.archived);
   const bad = live.filter((d) => d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon').length;
   const updatesOnly = h.agent?.drives === false && !drives.length;
+  // This server's machine with the updates agent on it: its Updates tab shows the agent's updates.
+  const twin = h.local ? (list.data?.hosts || []).find((x) => x.twin_of === h.id) : null;
   const updates = can('operator');
   const tabs = [...(updatesOnly && updates ? [] : [['drives', 'Drives']]), ...(updates ? [['updates', 'Updates']] : []), ...(can('admin') ? [['settings', 'Settings']] : [])];
   const t = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
@@ -155,8 +161,8 @@ export function Host({ id, tab }) {
           {!updatesOnly && <HostBays host={h} drives={drives} onChange={q.reload} />}
         </>
       )}
-      {t === 'updates' && <HostUpdates id={h.id} host={h} />}
-      {t === 'settings' && <HostSettings h={h} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} />}
+      {t === 'updates' && <HostUpdates id={twin?.id || h.id} host={twin || h} />}
+      {t === 'settings' && <HostSettings h={h} twin={twin} latest={latest} last={list.data?.updates?.[h.id]} twinLast={twin ? list.data?.updates?.[twin.id] : null} onChange={reload} />}
     </>
   );
 }
@@ -209,7 +215,7 @@ function Storage({ st }) {
   );
 }
 
-function HostSettings({ h, latest, last, onChange }) {
+function HostSettings({ h, twin, latest, last, twinLast, onChange }) {
   const o = h.options || {};
   const [f, setF] = useState({ name: h.name, interval_min: o.interval_min, standby: o.standby, scan_hours: o.scan_hours, wake_hours: o.wake_hours, storage: o.storage !== false, extra: (o.extra || []).map((x) => `${x.name}${x.type ? `:${x.type}` : ''}`).join('\n'), exclude: (o.exclude || []).join('\n') });
   const [key, setKey] = useState(null);
@@ -222,11 +228,11 @@ function HostSettings({ h, latest, last, onChange }) {
   };
   const toggle = async () => { try { await api(`api/hosts/${h.id}`, { method: 'PUT', body: { disabled: !h.disabled } }); onChange(); } catch (e) { toast(e.message, 'negative'); } };
   const newKey = async () => {
-    if (!confirmAsk('Replace the Agent Key? The current one stops working at once, so the agent must be installed again with the new key.')) return;
+    if (!(await confirmAsk('Replace the Agent Key? The current one stops working at once, so the agent must be installed again with the new key.', { title: 'Replace Agent Key?', yes: 'Replace', danger: true }))) return;
     try { setKey((await api(`api/hosts/${h.id}/key`, { method: 'POST' })).key); } catch (e) { toast(e.message, 'negative'); }
   };
   const del = async () => {
-    if (!confirmAsk(`Delete ${h.name} with its drives and history? This can’t be undone.`)) return;
+    if (!(await confirmAsk(`Delete ${h.name} with its drives and history? This can’t be undone.`, { title: 'Delete Host?', yes: 'Delete', danger: true }))) return;
     try { await api(`api/hosts/${h.id}`, { method: 'DELETE' }); toast('Host deleted'); location.hash = '#/hosts'; } catch (e) { toast(e.message, 'negative'); }
   };
   const standby = f.standby ?? h.standby_default ?? true;
@@ -235,6 +241,7 @@ function HostSettings({ h, latest, last, onChange }) {
   return (
     <>
       {!h.local && <AgentPanel h={h} latest={latest} last={last} onChange={onChange} />}
+      {twin && <AgentPanel h={twin} latest={latest} last={twinLast} onChange={onChange} title="Updates Agent" more={<a class="btn small quiet" href={`#/h/${twin.id}/settings`}>Manage</a>} />}
       <Section title="Host">
         <div class="form-grid">
           <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} />}</Field>

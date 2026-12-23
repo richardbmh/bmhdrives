@@ -53,7 +53,7 @@ export function Drive({ id, tab }) {
 function TestButtons({ d, onAsk, onDone }) {
   const [busy, setBusy] = useState(false);
   const start = async (kind) => {
-    if (kind === 'long' && d.grade === 'unhealthy' && !confirmAsk('This drive is Unhealthy. A long self-test reads all of it for hours and can push a failing drive further. Back up its data first. Start the long self-test anyway?')) return;
+    if (kind === 'long' && d.grade === 'unhealthy' && !(await confirmAsk('This drive is Unhealthy. A long self-test reads all of it for hours and can push a failing drive further. Back up its data first. Start the long self-test anyway?', { title: 'Run A Long Self-Test?', yes: 'Start Anyway', danger: true }))) return;
     setBusy(true);
     try {
       onAsk({ kind, requested_at: Date.now() });
@@ -64,7 +64,7 @@ function TestButtons({ d, onAsk, onDone }) {
     catch (e) { onAsk(null); toast(e.message, 'negative'); } finally { setBusy(false); }
   };
   const stop = async () => {
-    if (!confirmAsk('Stop the self-test? It doesn’t harm the drive, but the self-test gives no result.')) return;
+    if (!(await confirmAsk('Stop the self-test? It doesn’t harm the drive, but the self-test gives no result.', { title: 'Stop Self-Test?', yes: 'Stop Self-Test' }))) return;
     try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Self-test stopping'); onDone(); } catch (e) { toast(e.message, 'negative'); }
   };
   const refresh = async () => { try { await api(`api/drives/${d.id}/refresh`, { method: 'POST' }); toast('Reading the drive now'); } catch (e) { toast(e.message, 'negative'); } };
@@ -179,7 +179,7 @@ function Attributes({ d, detail, onChange }) {
   if (!attrs.length) return <Empty icon="gauge" title="No Attributes">This drive didn’t report any SMART attributes.</Empty>;
   const toggleIgnore = async (a) => {
     const next = a.ignored ? d.ignored.filter((x) => x !== a.id) : [...d.ignored, a.id];
-    if (!a.ignored && !confirmAsk(`Ignore “${a.name}” on this drive? It won’t affect the drive’s health until you turn it back on.`)) return;
+    if (!a.ignored && !(await confirmAsk(`Ignore “${a.name}” on this drive? It won’t affect the drive’s health until you turn it back on.`, { title: 'Ignore Attribute?', yes: 'Ignore' }))) return;
     try { await api(`api/drives/${d.id}`, { method: 'PUT', body: { ignored: next } }); toast(a.ignored ? 'Attribute counted again' : 'Attribute ignored on this drive'); onChange(); } catch (e) { toast(e.message, 'negative'); }
   };
   const ata = d.protocol === 'ATA';
@@ -230,7 +230,7 @@ function Tests({ d }) {
   const q = useLoad(() => api(`api/drives/${d.id}/tests`), [d.id], { live: ['tests', 'drives'] });
   const tests = q.data?.tests || [];
   const kind = (t) => ({ short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Other');
-  const src = { manual: 'Started in BmhDrives', schedule: 'Scheduled', drive: 'Found in the drive’s log' };
+  const src = (t) => (t.source === 'schedule' ? (t.requested_by && t.requested_by !== 'schedule' ? 'Schedule run by hand' : 'Scheduled') : { manual: 'Started in BmhDrives', drive: 'Found in the drive’s log' }[t.source] || t.source);
   const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '', until_awake: '' };
   const { can } = useApp();
   const waiting = tests.find((t) => t.status === 'until_awake');
@@ -254,9 +254,9 @@ function Tests({ d }) {
               <tbody>
                 {tests.map((t) => (
                   <tr key={t.id}>
-                    <td><span class="main">{kind(t)}</span><span class="sub">{src[t.source] || t.source}{t.requested_by && t.source !== 'drive' ? ` · ${t.requested_by}` : ''}</span></td>
+                    <td><span class="main">{kind(t)}</span><span class="sub">{src(t)}{t.requested_by && t.requested_by !== 'schedule' && t.source !== 'drive' ? ` · ${t.requested_by}` : ''}</span></td>
                     <td><Pill tone={tone[t.status]}>{t.status === 'until_awake' ? (t.wake_at ? `Waits Until ${dateStr(t.wake_at)}` : 'Waits For Spin-Up') : titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
-                    <td class="muted">{t.finished_at ? dateTime(t.finished_at) : t.started_at ? `Started ${dateTime(t.started_at)}` : t.requested_at ? dateTime(t.requested_at) : '—'}</td>
+                    <td class="muted">{t.finished_at ? (t.source === 'drive' ? <span title="Worked out from the drive’s power-on hours">About {dateStr(t.finished_at)}</span> : dateTime(t.finished_at)) : t.started_at ? `Started ${dateTime(t.started_at)}` : t.requested_at ? dateTime(t.requested_at) : '—'}</td>
                     <td class="right num hide-sm">{t.hours != null ? fmt(t.hours) : '—'}</td>
                     <td class="hide-sm wrap muted">{t.message}{t.lba != null ? ` First error at LBA ${t.lba}.` : ''}</td>
                   </tr>
@@ -312,7 +312,7 @@ function ArchiveBtn({ d, onChange }) {
 }
 function DeleteBtn({ d }) {
   const run = async () => {
-    if (!confirmAsk(`Delete ${d.label || d.model} and all its history? This can’t be undone. If it’s still connected, it comes back as a new drive at the next reading.`)) return;
+    if (!(await confirmAsk(`Delete ${d.label || d.model} and all its history? This can’t be undone. If it’s still connected, it comes back as a new drive at the next reading.`, { title: 'Delete Drive?', yes: 'Delete', danger: true }))) return;
     try { await api(`api/drives/${d.id}`, { method: 'DELETE' }); toast('Drive deleted'); location.hash = '#/'; } catch (e) { toast(e.message, 'negative'); }
   };
   return <BusyButton class="btn danger" onClick={run}><Icon name="trash" size={16} />Delete Drive</BusyButton>;
@@ -329,7 +329,7 @@ function EditDrive({ d, onClose, onSaved }) {
     <Modal title="Edit Drive" onClose={onClose} foot={<><span class="grow">{err && <span class="error-text">{err}</span>}</span><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" onClick={save}>Save Changes</BusyButton></>}>
       <div class="form-grid">
         <Field label="Name" help="Shown instead of the model">{(id) => <Text id={id} value={f.label} onInput={set('label')} placeholder={d.model} />}</Field>
-        <Field label="Location" help="Bay, slot or shelf">{(id) => <Text id={id} value={f.location} onInput={set('location')} placeholder="NAS bay 3" />}</Field>
+        <Field label="Location" help="Bay, slot or shelf">{(id) => <Text id={id} value={f.location} onInput={set('location')} placeholder={d.protocol === 'NVMe' || /m\.?2/i.test(d.form_factor || '') ? 'M.2 slot 1' : d.type === 'ssd' && !/3\.5/.test(d.form_factor || '') ? 'Bay 1' : 'NAS bay 3'} />}</Field>
         <Field label="Bought On">{(id) => <input id={id} class="input" type="date" value={f.purchased_on} onInput={(e) => set('purchased_on')(e.currentTarget.value)} />}</Field>
         <Field label="Bought From">{(id) => <Text id={id} value={f.seller} onInput={set('seller')} />}</Field>
         <Field label="Price">{(id) => <Num id={id} value={f.purchase_price} onInput={set('purchase_price')} />}</Field>

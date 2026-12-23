@@ -131,4 +131,13 @@ export const MIGRATIONS = [
     'ALTER TABLE users ADD COLUMN totp_on_at INTEGER', 'ALTER TABLE users ADD COLUMN totp_last_step INTEGER',
     'ALTER TABLE users ADD COLUMN totp_recovery TEXT',
   ]],
+  // A tidier history: notifications about deleted hosts and drives go, join requests point to the Hosts
+  // page, and a container's made-up name (abc123-bmhdrives-agent) gives way to the name the host has now.
+  ['0015-tidy-history', [
+    'DELETE FROM events WHERE host_id IS NOT NULL AND host_id NOT IN (SELECT id FROM hosts)',
+    'DELETE FROM events WHERE drive_id IS NOT NULL AND drive_id NOT IN (SELECT id FROM drives)',
+    "UPDATE events SET message = REPLACE(message, 'on the Drives page in BmhDrives', 'on the Hosts page in BmhDrives') WHERE kind = 'host_join'",
+    `UPDATE events SET title = REPLACE(title, (SELECT hostname FROM hosts WHERE id = events.host_id), (SELECT name FROM hosts WHERE id = events.host_id))
+      WHERE host_id IN (SELECT id FROM hosts WHERE hostname LIKE '%-bmhdrives-agent' AND name <> hostname)`,
+  ]],
 ];

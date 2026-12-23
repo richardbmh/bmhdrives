@@ -224,13 +224,21 @@ export function backupPath(name) {
   return full;
 }
 
-// Once a day. Keeps the newest backupKeep daily copies; 0 turns daily backups off.
+// Once a night, at the same time: the first check after 1 AM on this server's clock (or at start, when
+// the last one is older than that). Keeps the newest backupKeep daily copies; 0 turns them off.
+export const BACKUP_HOUR = 1;
+let failedAt = 0;
+export function lastSlot(now = Date.now()) {
+  const at = new Date(now); at.setHours(BACKUP_HOUR, 0, 0, 0);
+  if (at.getTime() > now) at.setDate(at.getDate() - 1);
+  return at.getTime();
+}
 export async function dailyBackup() {
   const keep = (await prefs()).backupKeep;
   if (!keep) return null;
   const daily = listBackups().filter((b) => b.reason === 'daily');
-  if (daily[0] && Date.now() - daily[0].created_at < 20 * 3600000) return null;
-  if (busy) return null;
+  if (daily[0] && daily[0].created_at >= lastSlot()) return null;
+  if (busy || Date.now() - failedAt < 3600000) return null; // after a failure, try again in an hour
   busy = true;
   try {
     const name = save(await makeBackup({ reason: 'daily', password: (await settings.get('backup_password', '')) || '' }));
@@ -239,7 +247,7 @@ export async function dailyBackup() {
     for (const old of listBackups().filter((b) => b.reason === 'before-restore').slice(3)) fs.rmSync(path.join(backupDir(), old.name), { force: true });
     log.info(`daily backup ${name}`);
     return name;
-  } finally { busy = false; }
+  } catch (e) { failedAt = Date.now(); throw e; } finally { busy = false; }
 }
 
 export async function manualBackup(password) {

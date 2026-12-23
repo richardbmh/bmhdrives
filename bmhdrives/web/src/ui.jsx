@@ -67,6 +67,8 @@ export const dateTime = (ts) => {
   const d = new Date(ts);
   return d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: thisYear(d) ? undefined : 'numeric', hour: 'numeric', minute: '2-digit' });
 };
+// A time of day kept as "HH:MM" (schedules), shown like every other time: "3:00 AM" in English.
+export const clockStr = (hm) => { const [h, m] = String(hm || '').split(':').map(Number); return Number.isFinite(h) ? new Date(2000, 0, 1, h, m || 0).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : String(hm || ''); };
 export const timeStr = (ts) => (ts ? new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
 export const monthLabel = (k, long) => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, long ? { month: 'long', year: 'numeric' } : { month: 'short' }); };
 // Relative times, in sentence case: "just now", "5 min ago", "3 hr ago", "2 days ago".
@@ -95,7 +97,7 @@ export function duration(ms) {
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const toLocalInput = (ts) => { if (!ts) return ''; const d = new Date(ts); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 // Title Case for stored keys shown to people (oil_change → Oil Change), keeping known acronyms.
-const ACRONYMS = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe', ata: 'ATA', scsi: 'SCSI', sata: 'SATA', smart: 'SMART', zfs: 'ZFS', raid: 'RAID', smtp: 'SMTP', api: 'API' };
+const ACRONYMS = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe', ata: 'ATA', scsi: 'SCSI', sata: 'SATA', smart: 'SMART', zfs: 'ZFS', raid: 'RAID', smtp: 'SMTP', api: 'API', os: 'OS', ssh: 'SSH', tls: 'TLS', https: 'HTTPS', http: 'HTTP', vm: 'VM', vms: 'VMs', ip: 'IP', totp: 'TOTP', ha: 'HA', usb: 'USB', id: 'ID' };
 export const title = (s) => String(s || '').replace(/_/g, ' ').replace(/[A-Za-z]+/g, (w) => ACRONYMS[w.toLowerCase()] || w[0].toUpperCase() + w.slice(1));
 
 // ---- controls ------------------------------------------------------------------------------------
@@ -297,8 +299,10 @@ export function Modal({ title: t, onClose, children, foot, wide }) {
   );
 }
 
-export function confirmAsk(message) {
-  return window.confirm(message);
+// A yes or no question in the app's own dialog (never the browser's). `title` is the question as a label,
+// `yes` the button that goes ahead; `danger` colours it for steps that can't be undone.
+export function confirmAsk(message, { title = 'Are You Sure?', yes = 'Continue', danger = false } = {}) {
+  return ask({ title, message, yes, no: 'Cancel', danger });
 }
 
 // One row's details beside the list. Escape, Close or a press outside closes it, and focus goes back to the row.
@@ -338,7 +342,7 @@ export function Asks() {
     <Modal title={q.title} onClose={() => answer(false)} foot={<>
       <span class="grow" />
       <button class="btn" onClick={() => answer(false)}>{q.no || 'Stop'}</button>
-      <button class="btn primary" onClick={() => answer(true)}>{q.yes || 'Continue'}</button>
+      <button class={`btn ${q.danger ? 'danger' : 'primary'}`} onClick={() => answer(true)}>{q.yes || 'Continue'}</button>
     </>}>
       <p>{q.message}</p>
       {q.list?.length > 1 ? <ul>{q.list.map((x) => <li key={x}>{x}</li>)}</ul> : null}

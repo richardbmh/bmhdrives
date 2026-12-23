@@ -33,7 +33,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 const CAPS = ['update', 'tls', 'reading', 'power', 'packages'];
 const HA_OPTIONS = '/data/options.json';
 
@@ -1072,11 +1072,9 @@ function watchRun(run) {
             const exit = Number(exitText.trim());
             const after = await sendCheck({ refresh: false }).catch(() => null);
             Object.assign(body, { done: true, exit, ok: exit === 0, pending: after?.pending.length ?? null, security: after?.security ?? null, reboot_required: Boolean(after?.reboot?.required) });
-            const guests = run.guests || 0;
-            if (run.reboot === 'if-needed' && after?.reboot?.required) {
-              if (guests) body.reboot = `skipped: ${guests} guest${guests === 1 ? ' is' : 's are'} running`;
-              else body.reboot = 'in a minute';
-            }
+            // Restart If Needed restarts, running guests or not: Proxmox shuts them down cleanly first and
+            // starts the ones set to start at boot again.
+            if (run.reboot === 'if-needed' && after?.reboot?.required) body.reboot = 'in a minute';
           }
           const out = await call('/api/agent/os-update', { method: 'POST', body, timeout: 60000 });
           run.offset += Buffer.byteLength(chunk);

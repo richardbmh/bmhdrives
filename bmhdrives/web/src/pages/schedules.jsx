@@ -2,13 +2,13 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, withWakeCheck, dateTime, ago, Skeleton, BusyButton } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Select, Seg, Toggle, toast, confirmAsk, withWakeCheck, dateTime, ago, Skeleton, BusyButton, clockStr } from '../ui.jsx';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ord = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 
 export function describe(s) {
-  const at = `at ${s.time}`;
+  const at = `at ${clockStr(s.time)}`;
   if (s.frequency === 'daily') return `Every day ${at}`;
   if (s.frequency === 'weekly') return `Every ${DAYS[s.weekday]} ${at}`;
   const n = s.every_months > 1 ? s.every_months : 1;
@@ -37,7 +37,7 @@ export function Schedules() {
     try { await api(`api/schedules/${s.id}`, { method: 'PUT', body: { enabled: !s.enabled } }); q.reload(); } catch (e) { toast(e.message, 'negative'); }
   };
   const runNow = async (s) => {
-    if (!confirmAsk(`Start “${s.name}” now? It runs a ${s.kind} self-test on ${targetText(s.targets, hosts).toLowerCase()}.`)) return;
+    if (!(await confirmAsk(`Start “${s.name}” now? It runs a ${s.kind} self-test on ${targetText(s.targets, hosts).toLowerCase()}.`, { title: 'Run Schedule Now?', yes: 'Run Now' }))) return;
     setRunning(s.id); // checking which drives are asleep can take a few seconds
     try {
       const r = await withWakeCheck((wake) => api(`api/schedules/${s.id}/run`, { method: 'POST', body: { wake } }));
@@ -109,7 +109,7 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
     try { await api(s ? `api/schedules/${s.id}` : 'api/schedules', { method: s ? 'PUT' : 'POST', body }); toast('Schedule saved', 'positive'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   const del = async () => {
-    if (!confirmAsk(`Delete “${s.name}”? Self-tests it already started keep running.`)) return;
+    if (!(await confirmAsk(`Delete “${s.name}”? Self-tests it already started keep running.`, { title: 'Delete Schedule?', yes: 'Delete', danger: true }))) return;
     try { await api(`api/schedules/${s.id}`, { method: 'DELETE' }); toast('Schedule deleted'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   return (

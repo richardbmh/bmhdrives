@@ -71,7 +71,7 @@ BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/
 - **Backup and restore.** Download one file, encrypted if you like, and keep daily backups. Restoring needs no restart.
 - **Host updates and vulnerabilities, in one place.** Every host's OS and package updates, which are security updates, which known vulnerabilities (CVEs) affect what it runs, and whether it needs a restart. Update one host, Update All in turn, or set Automatic Updates, on hosts you allow. VMs, Proxmox containers and VPSes join too, for their updates alone.
 - **Eleven themes.** Petrol by default, seven more dark ones and three light ones, picked under **Settings → Appearance** or set to follow your device. Every page looks the same in each, and all text is checked to be easy to read.
-- **Two-factor sign-in.** Anyone can add a code from an authenticator app to their password, with one-time recovery codes. Steps a stolen session shouldn't take alone, like installing updates, making an API key or downloading a backup, ask for the password again.
+- **Two-factor sign-in.** Anyone can add a code from an authenticator app to their password, with one-time recovery codes. Steps a stolen session shouldn't take alone, like the first install on a host, making an API key or downloading a backup, ask for the password again.
 - **A security score for every host.** Updates, vulnerabilities and two dozen read-only checks of how each machine is set up (SSH, accounts, firewall, encryption, Defender, Gatekeeper and more) add up to a score and a grade, with the patches that would raise it most, a 30-day trend, and how to fix each failed check. Before anything installs, the new versions are checked for known vulnerabilities.
 
 ## Get started
@@ -277,7 +277,7 @@ In the Home Assistant app, people who open BmhDrives from the sidebar get an acc
 
 ### 7. Back up
 
-Open **Settings → Backups** and select **Download Backup**. Give it a password, so the file is encrypted and holds everything, including the server's HTTPS key. Keep the file somewhere other than this server. BmhDrives also saves a backup each night on the server itself. See [Backup and restore](#backup-and-restore).
+Open **Settings → Backups** and select **Download Backup**. Give it a password, so the file is encrypted and holds everything, including the server's HTTPS key. Keep the file somewhere other than this server. BmhDrives also saves a backup each night at 1 AM on the server itself. See [Backup and restore](#backup-and-restore).
 
 ### Then, when you have a minute
 
@@ -534,7 +534,7 @@ When a self-test started from BmhDrives, a schedule or Home Assistant finishes, 
 **Schedules** (operators and administrators) run self-tests for you. Each schedule has:
 
 - **A kind:** short or long.
-- **A frequency:** daily, weekly or monthly. A monthly schedule can repeat every 1 to 12 months, on a date or on the first chosen weekday. For example: *Every 3 months on the first Saturday at 01:00*.
+- **A frequency:** daily, weekly or monthly. A monthly schedule can repeat every 1 to 12 months, on a date or on the first chosen weekday. For example: *Every 3 months on the first Saturday at 1:00 AM*.
 - **Drives:** all drives, or chosen hosts, kinds of drive (HDD, SSD, NVMe) or single drives.
 - **What to do with a sleeping hard drive:** wait for it, wait then wake it, or wake it now (see below).
 - **A switch** to turn it on or off, in BmhDrives and in Home Assistant.
@@ -645,7 +645,7 @@ Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's o
 | System | Updates | Security updates | Vulnerabilities | Install from BmhDrives |
 |---|---|---|---|---|
 | Debian, Ubuntu, Raspberry Pi OS | APT | From the security repository | osv.dev | Yes |
-| Proxmox VE | APT (`dist-upgrade`, as Proxmox needs) | From the security repository | osv.dev, for the Debian packages | Yes. It isn't restarted while VMs or containers run |
+| Proxmox VE | APT (`dist-upgrade`, as Proxmox needs) | From the security repository | osv.dev, for the Debian packages | Yes. Running VMs and containers are shut down for the restart and start again if set to start at boot |
 | Fedora, RHEL, Rocky, Alma | DNF | DNF's security advisories | DNF's advisories | Yes |
 | Alpine | APK | | osv.dev | Yes (all updates) |
 | Arch, openSUSE | `checkupdates` (pacman-contrib), zypper | openSUSE's security patches | | No, report only |
@@ -707,16 +707,16 @@ Updates install only on a host allowed twice:
 1. **On the machine itself.** The command from Add Host allows it by default (**Remote Updates: Allow**). Choose **Don't Allow** there for a machine that should only report, or **Ask On The Host** to ask in the terminal: *Let BmhDrives install this machine's OS updates when an administrator asks? [Y/n]*, where yes is the default. Run with no setting at all, the installer allows it too. `BMHDRIVES_UPDATES=off` turns it off. For a host that's already installed, its **Updates** tab shows the one command to run on it, with **Copy**: it runs the installer again with `BMHDRIVES_UPDATES=allow`, keeping the agent's address, key and pin, and restarts the agent. By hand, set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart it. With `BMHDRIVES_UPDATES=off`, the machine reports its updates and never installs any for BmhDrives. The machine can hold BmhDrives to less: `BMHDRIVES_UPDATES=security` allows security updates only, and `BMHDRIVES_REBOOT=never` means BmhDrives never restarts it, whatever is asked from here.
 2. **In BmhDrives**, with **Install From BmhDrives** under the host's **Remote Updates** (administrators). It's on for every host added from 1.0.3; hosts added before keep their setting.
 
-Both are on by default, so a new host can take updates from BmhDrives right away. Installing still needs an administrator, the host's name typed, and the password asked again (a stolen session alone isn't enough), and Automatic Updates stay off until you turn them on. BmhDrives never turns on the machine's side itself: a machine installed with **Don't Allow** or `BMHDRIVES_UPDATES=off` only reports its updates until whoever runs it changes that.
+Both are on by default, so a new host can take updates from BmhDrives right away. Installing still needs an administrator and the host's name typed. The first time each administrator installs on a host, BmhDrives also asks for their password (a stolen session alone isn't enough); after that, the name is enough, until Install From BmhDrives is turned off and on again. Automatic Updates stay off until you turn them on. BmhDrives never turns on the machine's side itself: a machine installed with **Don't Allow** or `BMHDRIVES_UPDATES=off` only reports its updates until whoever runs it changes that.
 
 The agent must connect over HTTPS set up by the install command, like agent updates. BmhDrives sends only which updates (security or all) and whether to restart if needed, never a command or a package name. The agent runs a fixed command for its package manager, from the repositories the machine already uses and keeping its configuration files, in a systemd unit of its own so that restarting services can't stop it halfway. Its output streams to the host's **Update History**. Updates can't be stopped once they start; one that is still waiting can be cancelled.
 
 Each dialog says in one line what will happen before anything starts: how many updates on which hosts, in what order, and whether any host will restart.
 
-- **Install Updates** on a host: you type the host's name, and your password, to confirm.
-- **Update All** (**Install On N Hosts…** on the Updates page): pick the hosts (all, or only machines, VMs or containers), one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts, and your password, to confirm.
+- **Install Updates** on a host: you type the host's name to confirm, and your password the first time you install on that host. When nothing is waiting but the host needs a restart, the button reads **Restart…** and restarts it.
+- **Update All** (**Install On N Hosts…** on the Updates page): pick the hosts (all, or only machines, VMs or containers), one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts to confirm, and your password if one of them hasn't had an install from you before.
 - **Automatic Updates** under a host's Remote Updates: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
-- **Restart If Needed** restarts the host a minute after its updates, only when they need it. The host shows as restarting rather than not reporting. Proxmox hosts with running VMs or containers aren't restarted.
+- **Restart If Needed** restarts the host a minute after its updates, only when they need it, even with VMs or containers running: Proxmox shuts them down cleanly first and starts the ones set to start at boot again. The host shows as restarting rather than not reporting. (Agents before 1.0.1 still skip the restart while guests run.) `BMHDRIVES_REBOOT=never` on the machine still stops any restart.
 
 The **Remote Updates** column on the Updates page shows for each host whether it takes updates from here: **Automatic** (on a schedule), **Manual**, **Host Must Allow** (allowed here but not on the machine: its page has the command), **Off** or **Report Only** (TrueNAS and Unraid update themselves).
 
@@ -841,7 +841,7 @@ Administrators find these under **Settings → Backups**:
   - A password (at least 8 characters) encrypts the file with AES-256-GCM.
   - Without a password, anyone with the file can read the saved passwords and tokens in it.
   - A lost password can't be recovered.
-- **Daily backups** are saved in the data folder under `backups/`.
+- **Daily backups** are saved each night at 1 AM (this server's time) in the data folder under `backups/`.
   - **Keep Daily Backups** sets how many are kept (7 by default; 0 turns them off).
   - They sit on the same disk as BmhDrives, so download one now and then.
   - A failed daily backup sends a notification.

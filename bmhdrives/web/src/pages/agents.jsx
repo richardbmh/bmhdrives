@@ -263,7 +263,7 @@ export function HttpsSection() {
   const tls = t.data?.tls;
   const plain = (hq.data?.hosts || []).filter((h) => !h.local && h.secure === false).length;
   const setOnly = async (v) => {
-    if (v && plain > 0 && !confirmAsk(`${plain} agent${plain === 1 ? ' still uses' : 's still use'} plain HTTP and will stop reporting. Turn it on anyway?`)) return;
+    if (v && plain > 0 && !(await confirmAsk(`${plain} agent${plain === 1 ? ' still uses' : 's still use'} plain HTTP and will stop reporting. Turn it on anyway?`, { title: 'Accept Only HTTPS?', yes: 'Turn On' }))) return;
     try { await api('api/settings/prefs', { method: 'PUT', body: { agentsHttpsOnly: v } }); t.reload(); toast(v ? 'Agents must use HTTPS now' : 'Agents may use HTTP again', 'positive'); } catch (e) { toast(e.message, 'negative'); }
   };
   const setWeb = async (v) => {
@@ -292,7 +292,7 @@ export function HttpsSection() {
 }
 
 // The agent's facts on a host's Settings tab: version (with its update), connection, how long it has run.
-export function AgentPanel({ h, latest, last, onChange }) {
+export function AgentPanel({ h, latest, last, onChange, title = 'Agent', more = null }) {
   const { can } = useApp();
   const s = agentState(h, latest);
   const a = h.agent || {};
@@ -304,7 +304,7 @@ export function AgentPanel({ h, latest, last, onChange }) {
   ];
   return (
     <>
-      <div class="section-row"><h2>Agent</h2>{can('admin') && <UpdateCell h={h} s={s} latest={latest} last={last} onChange={onChange} admin />}</div>
+      <div class="section-row"><h2>{title}</h2>{more}{can('admin') && <UpdateCell h={h} s={s} latest={latest} last={last} onChange={onChange} admin />}</div>
       <div class="facts agent-facts">
         {facts.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
       </div>
@@ -319,7 +319,7 @@ export function AddAgent() {
   const { meta } = useApp();
   const tok = useLoad(() => api('api/enroll'), []);
   const wanted = new URLSearchParams(location.hash.split('?')[1] || '').get('system');
-  const [system, setSystem] = useState(() => (SYSTEMS.some((s) => s.id === wanted) ? wanted : /Windows/.test(navigator.userAgent) ? 'windows' : /Mac OS X/.test(navigator.userAgent) ? 'macos' : 'linux'));
+  const [system, setSystem] = useState(() => (SYSTEMS.some((s) => s.id === wanted) ? wanted : 'linux')); // Linux first: most hosts are servers, whatever computer the page is opened on
   // The address agents use: the one typed here last time, or a guess from how this page was opened.
   const [url, setUrlState] = useState(() => localStorage.getItem('bmhdrives.agentUrl') || serverGuess(meta));
   const setUrl = (v) => { setUrlState(v); localStorage.setItem('bmhdrives.agentUrl', v); };
@@ -340,7 +340,7 @@ export function AddAgent() {
 
   const t = tok.data;
   const rotate = async () => {
-    if (!confirmAsk('Replace the Enrollment Token? Commands with the old one stop working. Hosts already added keep working.')) return;
+    if (!(await confirmAsk('Replace the Enrollment Token? Commands with the old one stop working. Hosts already added keep working.', { title: 'Replace Enrollment Token?', yes: 'Replace', danger: true }))) return;
     try { await api('api/enroll/new', { method: 'POST' }); tok.reload(); toast('Enrollment Token replaced', 'positive'); } catch (e) { toast(e.message, 'negative'); }
   };
   const toggle = async () => {
