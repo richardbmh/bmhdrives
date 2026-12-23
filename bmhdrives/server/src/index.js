@@ -16,13 +16,23 @@ process.on('unhandledRejection', (e) => log.error(`unhandled: ${e?.stack || e}`)
 process.on('uncaughtException', (e) => { log.error(`uncaught: ${e?.stack || e}`); process.exit(1); });
 
 await openDb();
+// Which version ran last. A change is an update (or a first start): Settings shows What's New once to each
+// person, drives are graded again with the new rules, and the version check runs soon. An install from
+// before this was kept counts as updated if it has users.
+const { settings } = await import('./db.js');
+const lastVersion = await settings.get('app_version', null);
+const updated = lastVersion !== config.version && (lastVersion || (await db.get('SELECT COUNT(*) AS n FROM users')).n > 0);
+if (lastVersion !== config.version) {
+  await settings.set('app_version', config.version);
+  if (updated) { await settings.set('updated', { from: lastVersion, to: config.version, at: Date.now() }); log.info(`updated from ${lastVersion || 'an earlier version'} to ${config.version}`); }
+}
 await bootstrapAdmin();
 await resetTwoFactorAtStart();
 const { router } = await import('./api.js');
 const hosts = await import('./hosts.js');
 const { scheduleTick } = await import('./schedules.js');
 const { startDispatch } = await import('./notify.js');
-const { warrantyCheck, prune } = await import('./drives.js');
+const { warrantyCheck, prune, regradeAll } = await import('./drives.js');
 const { announceToHomeAssistant } = await import('./integration.js');
 
 const SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), geolocation=(), microphone=()' };
@@ -123,7 +133,8 @@ resumeLocalRuns().catch((e) => log.warn(`update run after restart: ${e.message}`
 setTimeout(() => import('./host-agent.js').then((m) => m.autoSetUp()).catch((e) => log.warn(`host updates: ${e.message}`)), 20000).unref();
 every(Number(process.env.UPDATES_TICK_MS) || 60000, () => updatesTick().catch((e) => log.warn(`updates: ${e.message}`)), 30000);
 const { checkRelease } = await import('./release.js');
-every(12 * 3600000, () => checkRelease().catch((e) => log.warn(`release check: ${e.message}`)), 2 * 60000);
+every(12 * 3600000, () => checkRelease().catch((e) => log.warn(`release check: ${e.message}`)), lastVersion !== config.version ? 15000 : 2 * 60000);
+regradeAll().catch((e) => log.warn(`grading again: ${e.message}`));
 every(6 * 3600000, () => warrantyCheck().catch((e) => log.warn(`warranty check: ${e.message}`)), 5 * 60000);
 const { dailyBackup } = await import('./backup.js');
 const { emit } = await import('./events.js');

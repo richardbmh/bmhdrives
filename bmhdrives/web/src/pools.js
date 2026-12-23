@@ -9,6 +9,22 @@ export const poolsOf = (st) => [...(st?.pools || []), ...(st?.arrays || []).map(
 // The pools and arrays across hosts that aren't healthy, each with its host.
 export const badPools = (hosts) => hosts.filter((h) => !h.disabled).flatMap((h) => poolsOf(h.storage).filter(poolBad).map((pool) => ({ host: h, pool })));
 
+// "The tank pool", but "TheWarehouse pool" when the name already starts with The.
+export const poolTitle = (p) => `${/^[Tt]he(?:[\s_-]|[A-Z])/.test(p.name) ? '' : 'The '}${p.name} ${p.kind === 'zfs' ? 'pool' : 'array'}`;
+
+// The disk a member path is on, read from the path: /dev/sda3 is on /dev/sda, /dev/nvme0n1p2 on /dev/nvme0n1.
+export const diskOfPath = (p) => /^(\/dev\/(?:sd|vd|hd|xvd)[a-z]+)\d*$/.exec(p || '')?.[1] || /^(\/dev\/nvme\d+n\d+)(?:p\d+)?$/.exec(p || '')?.[1] || null;
+// The drive a pool member sits on: by the disk the agent resolved for it (agent 1.0.2 and later), by a
+// partition of a whole-disk path, or by the serial number in a /dev/disk/by-id name.
+export function memberDrive(m, drives = []) {
+  if (!m) return null;
+  const disk = m.disk || diskOfPath(m.path);
+  const byDisk = disk && drives.find((x) => x.device === disk);
+  if (byDisk) return byDisk;
+  const id = /\/by-id\/[^/]*$/.test(m.path || '') ? m.path.split('/').pop().replace(/-part\d+$/, '') : '';
+  return (id && drives.find((x) => x.serial && x.serial.length >= 6 && id.endsWith(`_${x.serial}`))) || null;
+}
+
 const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
 // zpool's scan line in plain words: "scrub repaired 0B in 05:31:51 with 2 errors on Wed Dec 16 22:44:51 2026"
 // reads "Last scrub Dec 16: 2 errors, took 5 hr 32 min". Anything else (a scrub or resilver under way)

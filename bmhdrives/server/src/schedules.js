@@ -87,8 +87,11 @@ export async function setEnabled(id, enabled) {
 
 export async function targetDrives(targets) {
   const all = (await db.all('SELECT * FROM drives WHERE archived = 0 AND missing = 0')).map((d) => publicDrive(d));
-  if (targets.all) return all;
-  return all.filter((d) => targets.drives?.includes(d.id) || targets.hosts?.includes(d.host_id) || targets.types?.includes(d.type));
+  // A virtual machine's own disks (QEMU and the like) can't run a self-test of their own: a schedule
+  // leaves them out unless they're chosen one by one. The drive behind them is tested on its host.
+  const real = all.filter((d) => !d.virtual || targets.drives?.includes(d.id));
+  if (targets.all) return real;
+  return real.filter((d) => targets.drives?.includes(d.id) || targets.hosts?.includes(d.host_id) || targets.types?.includes(d.type));
 }
 
 export async function runSchedule(s, by = 'schedule') {

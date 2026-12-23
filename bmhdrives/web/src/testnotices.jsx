@@ -10,7 +10,8 @@ import { reducedMotion } from './theme.js';
 
 const KEY = 'bmhdrives.test-notices';
 const DAY = 86400000;
-const SHOWN = 4; // at most this many at once
+const SHOWN = 4; // at most this many at once, after grouping
+const KEPT = 30; // results kept to group
 const PASSED_FOR = 15000; // a passed test shows this long
 const PASSED_BACK = 30 * 60000; // passes older than this aren't shown at all
 
@@ -57,7 +58,7 @@ export function TestNotices() {
           const added = found.filter((e) => !have.has(e.id)).map((e) => ({ ...e, result: outcome(e) }));
           for (const e of added) if (e.result === 'passed') timers.current.set(e.id, setTimeout(() => dismiss(e.id), PASSED_FOR));
           // Newest first; a stopped or failed test keeps its place ahead of older passes.
-          return [...added, ...l].sort((a, b) => b.ts - a.ts).slice(0, SHOWN);
+          return [...added, ...l].sort((a, b) => b.ts - a.ts).slice(0, KEPT);
         });
       } catch { /* signed out or offline: try again later */ }
     };
@@ -68,15 +69,20 @@ export function TestNotices() {
   }, []);
 
   if (!list.length) return null;
-  // Two or more passes at once (a schedule finishing on every drive): one line for all of them.
-  const passes = list.filter((e) => e.result === 'passed');
-  const shown = passes.length >= 2 ? [{ id: 'passes', result: 'passed', ts: passes[0].ts, title: `${passes.length} self-tests passed`, many: passes, out: passes.every((e) => e.out) }, ...list.filter((e) => e.result !== 'passed')] : list;
+  // Two or more with the same result (a schedule finishing on every drive): one line for all of them,
+  // naming the hosts, failed first, then stopped, then passed.
+  const shown = ['failed', 'stopped', 'passed'].flatMap((result) => {
+    const same = list.filter((e) => e.result === result);
+    if (same.length < 2) return same;
+    const hosts = [...new Set(same.map((e) => /\bon (.+)$/.exec(e.title || '')?.[1]).filter(Boolean))];
+    return [{ id: `many-${result}`, result, ts: same[0].ts, title: `${same.length} self-tests ${result}`, message: hosts.length ? `On ${hosts.slice(0, 3).join(', ')}${hosts.length > 3 ? ` and ${hosts.length - 3} more` : ''}.` : '', many: same, out: same.every((e) => e.out) }];
+  }).slice(0, SHOWN);
   const close = (e) => (e.many ? e.many.forEach((x) => dismiss(x.id)) : dismiss(e.id));
   return (
     <div class="test-notices" role="status" aria-live="polite" aria-label="Self-test results">
       {shown.map((e) => {
         const look = LOOK[e.result];
-        const line = e.result === 'passed' ? '' : String(e.message || '').split('\n')[0];
+        const line = e.result === 'passed' && !e.many ? '' : String(e.message || '').split('\n')[0];
         return (
           <div key={e.id} class={`test-notice ${e.result} ${e.out ? 'out' : ''}`}>
             <span class="tn-ico"><Icon name={look.icon} size={16} /></span>

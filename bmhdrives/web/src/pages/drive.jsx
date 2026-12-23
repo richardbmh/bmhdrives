@@ -84,7 +84,8 @@ const REASON_ICON = { unhealthy: 'alert', replace_soon: 'alert', healthy: 'check
 
 function Overview({ d, host, detail }) {
   const { unit } = useApp();
-  const [days, setDays] = useState(7);
+  // A drive seen for less than two days has no week to show yet: its charts open on the day.
+  const [days, setDays] = useState(() => (d.first_seen && Date.now() - d.first_seen < 2 * 86400000 ? 1 : 7));
   const h = useLoad(() => api(`api/drives/${d.id}/history?days=${days}`), [d.id, days]);
   const m = detail.metrics || {};
   const bad = detail.reasons.filter((r) => r.level !== 'healthy');

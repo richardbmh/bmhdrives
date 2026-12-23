@@ -53,7 +53,7 @@ async function passwordMatches(user, pw) {
 export const publicUser = (u) => u && ({
   id: u.id, username: u.username, name: u.name, email: u.email, role: u.role,
   disabled: Boolean(u.disabled), must_change: Boolean(u.must_change), theme: u.theme || null,
-  ha_linked: Boolean(u.ha_user_id), has_password: Boolean(u.pw_hash), two_factor: Boolean(u.totp_on_at && u.totp_secret), photo: u.photo || null, created_at: u.created_at, last_login_at: u.last_login_at,
+  ha_linked: Boolean(u.ha_user_id), has_password: Boolean(u.pw_hash), two_factor: Boolean(u.totp_on_at && u.totp_secret), photo: u.photo || null, created_at: u.created_at, last_login_at: u.last_login_at, seen_version: u.seen_version || null,
 });
 
 export async function userCount() {
@@ -67,10 +67,11 @@ export async function createUser({ username, name, email, role = 'viewer', passw
   if (email && !isEmail(String(email))) throw new HttpError(400, 'Enter a valid email address.');
   if (await db.get('SELECT id FROM users WHERE username = ?', [username])) throw new HttpError(409, 'That username is taken. Choose another.');
   const pw = password ? await passwordFields(password, username) : { pw_salt: null, pw_hash: null };
-  const u = { id: newId('u_'), username, name: String(name || username).slice(0, 80), email: email || null, role, ...pw, ha_user_id, must_change: must_change ? 1 : 0, disabled: 0, created_at: Date.now() };
+  const u = { id: newId('u_'), username, name: String(name || username).slice(0, 80), email: email || null, role, ...pw, ha_user_id, must_change: must_change ? 1 : 0, disabled: 0, created_at: Date.now(), seen_version: config.version };
   await db.run(
-    'INSERT INTO users(id, username, name, email, role, pw_salt, pw_hash, ha_user_id, must_change, disabled, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-    [u.id, u.username, u.name, u.email, u.role, u.pw_salt, u.pw_hash, u.ha_user_id, u.must_change, u.disabled, u.created_at],
+    // Someone new has nothing to catch up on: What's New shows from the next update on.
+    'INSERT INTO users(id, username, name, email, role, pw_salt, pw_hash, ha_user_id, must_change, disabled, created_at, seen_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    [u.id, u.username, u.name, u.email, u.role, u.pw_salt, u.pw_hash, u.ha_user_id, u.must_change, u.disabled, u.created_at, u.seen_version],
   );
   return u;
 }

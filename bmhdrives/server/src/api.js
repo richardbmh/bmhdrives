@@ -108,6 +108,7 @@ router.put('/api/me', auth, async (req) => {
     next.email = b.email ? String(b.email).slice(0, 120) : null;
   }
   if ('theme' in b) next.theme = USER_THEMES.includes(b.theme) ? b.theme : null;
+  if ('seen_version' in b) next.seen_version = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(String(b.seen_version)) ? String(b.seen_version) : null;
   if ('photo' in b) {
     if (b.photo && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.photo)) throw new HttpError(400, 'This file isn’t a picture. Choose a JPEG or PNG.');
     if (b.photo && b.photo.length > 200000) throw new HttpError(413, 'This photo is too large. Choose a smaller one.');
@@ -283,7 +284,7 @@ router.delete('/api/users/:id', role('admin'), async (req) => {
 });
 
 // ---- overview -----------------------------------------------------------------------------------
-router.get('/api/meta', auth, async (req) => ({ prefs: await prefs(), version: config.version, addon: config.isAddon, event_kinds: EVENT_KINDS, channel_kinds: CHANNEL_KINDS,
+router.get('/api/meta', auth, async (req) => ({ prefs: await prefs(), version: config.version, updated: await settings.get('updated', null), addon: config.isAddon, event_kinds: EVENT_KINDS, channel_kinds: CHANNEL_KINDS,
   // Administrators also learn whether a newer BmhDrives is out (the notice after signing in).
   release: req.user?.role === 'admin' && !req.user.isKey ? await releaseState() : undefined }));
 router.get('/api/release', role('admin'), async () => releaseState());

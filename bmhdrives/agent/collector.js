@@ -142,8 +142,15 @@ export function system() {
     const rel = readText('/etc/host-os-release') || readText('/etc/os-release');
     const pretty = /PRETTY_NAME="?([^"\n]+)"?/.exec(rel);
     if (pretty) osName = pretty[1];
+    // TrueNAS SCALE: its own files, or in Docker (where its /etc/os-release still says Debian) its kernel,
+    // which the container shares and which is named like 6.6.44-production+truenas.
+    const truenas = /truenas/i.test(readText('/etc/version')) || /truenas/i.test(readText('/etc/host-version')) || fs.existsSync('/usr/local/bin/midclt') || /\+truenas/i.test(os.release());
     if (fs.existsSync('/etc/pve')) flavour = 'proxmox';
-    else if (/truenas/i.test(readText('/etc/version')) || fs.existsSync('/usr/local/bin/midclt')) flavour = 'truenas';
+    else if (truenas) {
+      flavour = 'truenas';
+      const v = /\d+\.\d+(?:\.\d+)*/.exec(readText('/etc/host-version') || readText('/etc/version'))?.[0];
+      if (!/truenas/i.test(osName)) osName = `TrueNAS SCALE${v ? ` ${v}` : ''}`;
+    }
     else if (fs.existsSync('/etc/unraid-version')) flavour = 'unraid';
     else if (process.env.SUPERVISOR_TOKEN) flavour = 'homeassistant';
     else flavour = 'linux';

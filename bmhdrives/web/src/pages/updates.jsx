@@ -7,9 +7,9 @@ import { api } from '../api.js';
 import { Icon, deviceIcon } from '../icons.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead, clockStr } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead, clockStr, timeStr } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
-import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode } from '../updates-logic.js';
+import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode, readRunLog, runStep, logHeading } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -140,7 +140,7 @@ export function Updates() {
         </Drawer>
       )}
       {dialog?.host && <UpdateDialog host={dialog.host} onClose={() => setDialog(null)} onDone={q.reload} />}
-      {dialog?.all && <UpdateAllDialog onClose={() => setDialog(null)} onDone={q.reload} />}
+      {dialog?.all && <UpdateAllDialog initialMode={readyMode(hosts)} onClose={() => setDialog(null)} onDone={q.reload} />}
       {dialog?.setup && <SetUpDialog host={dialog.setup} onClose={() => setDialog(null)} onDone={q.reload} />}
     </>
   );
@@ -327,27 +327,81 @@ function precheckLog(p) {
   return out.join('\n');
 }
 
+const STEPS = ['Waiting', 'Checking', 'Downloading', 'Installing', 'Finished'];
+// The output as written, with the agent's own markers as headings and the lines that warn or fail marked.
+function LogLines({ log }) {
+  return String(log).split('\n').map((l, i) => {
+    const h = logHeading(l);
+    if (h) return <div key={i} class="log-head"><strong>{h.what}</strong>{h.at && <span class="muted"> · {timeStr(h.at)}</span>}<div class="log-cmd">{h.cmd}</div></div>;
+    const bad = /^(?:E:|Err:)|^(?:error|fatal|failed)\b/i.test(l.trim()) ? 'log-bad' : /^W:|^warning\b/i.test(l.trim()) ? 'log-warn' : '';
+    return <div key={i} class={bad}>{l || '\u00a0'}</div>;
+  });
+}
+
 export function RunLog({ id, onClose }) {
   const q = useLoad(() => api(`api/update-runs/${id}`), [id], { every: 2000, live: ['updates'] });
   const pre = useRef();
+  const [allPkgs, setAllPkgs] = useState(false);
   const r = q.data?.run;
+  const running = r && ['running', 'waiting', 'queued'].includes(r.status);
   useEffect(() => { if (pre.current && r?.status === 'running') pre.current.scrollTop = pre.current.scrollHeight; }, [r?.log]);
   const cancel = async () => { try { await api(`api/update-runs/${id}/cancel`, { method: 'POST' }); toast('Update cancelled'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
+  const read = r ? readRunLog(r.log) : null;
+  const step = r ? runStep(r.status, r.log) : 0;
+  const failedAt = r?.status === 'failed' ? Math.max(1, runStep('running', r.log)) : null;
+  const pkgs = read?.packages || [];
+  const shown = allPkgs ? pkgs : pkgs.slice(0, 8);
+  const took = r?.finished_at ? Math.max(1, Math.round((r.finished_at - (r.started_at || r.created_at)) / 60000)) : null;
   return (
     <Modal title={r ? `${r.mode === 'all' ? 'All Updates' : 'Security Updates'} On ${r.host_name}` : 'Update'} onClose={onClose} wide
       foot={<>{r && ['waiting', 'queued'].includes(r.status) && <BusyButton class="btn danger" onClick={cancel}>Cancel Update</BusyButton>}<span class="grow" /><button class="btn" onClick={onClose}>Close</button></>}>
       {!r ? <Skeleton tiles={0} rows={3} title={false} /> : (
-        <>
+        <div class="run-view">
           <div class="run-meta">
             <Pill tone={RUN_STATE[r.status]?.[0]}>{RUN_STATE[r.status]?.[1]}</Pill>
-            <span class="muted">{SOURCE[r.source] || r.source}{r.requested_by && r.source !== 'auto' ? ` by ${r.requested_by}` : ''} · {dateTime(r.created_at)}{r.finished_at ? ` · took ${Math.max(1, Math.round(((r.finished_at - (r.started_at || r.created_at)) / 60000)))} min` : ''}</span>
+            <span class="muted">{SOURCE[r.source] || r.source}{r.requested_by && r.source !== 'auto' ? ` by ${r.requested_by}` : ''} · {dateTime(r.created_at)}{took ? ` · took ${took} min` : ''}</span>
           </div>
-          {r.message && <p class="muted" style={{ margin: '0 0 10px' }}>{r.message}</p>}
-          {r.before_pending != null && r.after_pending != null && <p class="muted" style={{ margin: '0 0 10px' }}>Waiting before: {r.before_pending} ({r.before_security} security). After: {r.after_pending} ({r.after_security ?? 0} security).</p>}
-          {r.precheck && <p class="muted" style={{ margin: '0 0 10px' }}><Icon name="shield" size={13} /> Checked before installing: {r.precheck.fixes.total ? `fixes ${r.precheck.fixes.total} known vulnerabilit${r.precheck.fixes.total === 1 ? 'y' : 'ies'}` : 'fixes no known vulnerability'}; {r.precheck.scanned ? (r.precheck.remaining.length ? `the new versions have ${r.precheck.remaining.length} known (${r.precheck.introduced.filter((v) => v.kev).length} exploited, new)` : 'the new versions have no known vulnerabilities') : 'the new versions weren’t checked'}.</p>}
-          {r.precheck && <pre class="run-log precheck-log" aria-label="Security check before installing">{precheckLog(r.precheck)}</pre>}
-          <pre class="run-log" ref={pre}>{r.log || (r.status === 'waiting' ? 'Waiting for its turn…' : r.status === 'queued' ? 'Waiting for the host to pick it up…' : r.status === 'cancelled' ? 'It didn’t start.' : 'No output yet…')}</pre>
-        </>
+          {r.status !== 'cancelled' && (
+            <ol class="run-steps" aria-label="Steps">
+              {STEPS.slice(1).map((name, i) => {
+                const n = i + 1;
+                const state = failedAt === n ? 'failed' : step > n || (step === 4 && n === 4) ? 'done' : step === n && running ? 'now' : 'later';
+                return <li key={name} class={state}><span class="dot">{state === 'done' ? <Icon name="check" size={12} /> : state === 'failed' ? <Icon name="close" size={12} /> : state === 'now' ? <span class="spin" /> : null}</span>{name === 'Finished' && r.status === 'failed' ? 'Failed' : name}</li>;
+              })}
+            </ol>
+          )}
+          <div class="run-summary">
+            {r.message && <p>{r.message}</p>}
+            {r.before_pending != null && r.after_pending != null && (
+              <div class="run-figures">
+                <div><span class="muted">Waiting before</span><strong>{r.before_pending}</strong><span class="muted">{r.before_security} for security</span></div>
+                <div><span class="muted">Waiting after</span><strong>{r.after_pending}</strong><span class="muted">{r.after_security ?? 0} for security</span></div>
+                {pkgs.length > 0 && <div><span class="muted">Packages changed</span><strong>{pkgs.length}</strong><span class="muted">{r.status === 'running' ? 'so far' : 'in this run'}</span></div>}
+              </div>
+            )}
+            {r.precheck && <p class="muted"><Icon name="shield" size={13} /> Checked before installing: {r.precheck.fixes.total ? `fixes ${r.precheck.fixes.total} known vulnerabilit${r.precheck.fixes.total === 1 ? 'y' : 'ies'}` : 'fixes no known vulnerability'}; {r.precheck.scanned ? (r.precheck.remaining.length ? `the new versions have ${r.precheck.remaining.length} known (${r.precheck.introduced.filter((v) => v.kev).length} exploited, new)` : 'the new versions have no known vulnerabilities') : 'the new versions weren’t checked'}.</p>}
+          </div>
+          {read.problems.length > 0 && (
+            <div class={`run-problems ${r.status === 'failed' ? 'bad' : ''}`}>
+              <strong>{r.status === 'failed' ? 'Why it stopped' : 'Warnings'}</strong>
+              <ul>{read.problems.slice(0, 6).map((l, i) => <li key={i}>{l}</li>)}</ul>
+            </div>
+          )}
+          {pkgs.length > 0 && (
+            <div class="run-pkgs">
+              <table class="rows compact">
+                <thead><tr><th>Package</th>{pkgs.some((p) => p.from) && <th>From</th>}<th>{pkgs.some((p) => p.from) ? 'To' : 'Version'}</th></tr></thead>
+                <tbody>{shown.map((p) => <tr key={p.name}><td><strong>{p.name}</strong></td>{pkgs.some((x) => x.from) && <td class="muted mono">{p.from || '—'}</td>}<td class="mono">{p.to || '—'}</td></tr>)}</tbody>
+              </table>
+              {pkgs.length > shown.length && <button type="button" class="btn small quiet" onClick={() => setAllPkgs(true)}>Show All {pkgs.length}</button>}
+            </div>
+          )}
+          {r.precheck && <details class="run-details"><summary>Security Check Before Installing</summary><pre class="run-log precheck-log">{precheckLog(r.precheck)}</pre></details>}
+          <details class="run-details" open={running || r.status === 'failed' || !pkgs.length}>
+            <summary>Full Output</summary>
+            <div class="run-log" ref={pre} role="log">{r.log ? <LogLines log={r.log} /> : (r.status === 'waiting' ? 'Waiting for its turn…' : r.status === 'queued' ? 'Waiting for the host to pick it up…' : r.status === 'cancelled' ? 'It didn’t start.' : 'No output yet…')}</div>
+          </details>
+        </div>
       )}
     </Modal>
   );
@@ -398,8 +452,9 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone }) {
 }
 
 // ---- Update All ----------------------------------------------------------------------------------------------
-export function UpdateAllDialog({ onClose, onDone }) {
-  const [mode, setMode] = useState('security');
+export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
+  // Opens on what the button named: security updates, or all of them when no host has a security update.
+  const [mode, setMode] = useState(initialMode === 'all' ? 'all' : 'security');
   const [reboot, setReboot] = useState(false);
   const [parallel, setParallel] = useState('1');
   const [stop, setStop] = useState(true);
@@ -439,12 +494,12 @@ export function UpdateAllDialog({ onClose, onDone }) {
             {!ready.length ? <div class="notice">No host can take {mode === 'security' ? 'security updates' : 'updates'} now.</div> : (
               <ul class="pick-list">
                 {ready.map((h) => (
-                  <li key={h.id}><label><input type="checkbox" checked={chosen.has(h.id)} onChange={() => flip(h.id)} /><HostLogo h={h} /><span class="grow">{h.name}{h.kind && h.kind !== 'machine' ? <span class="faint"> · {kindLabel(h.kind)}</span> : null}</span><span class="muted">{mode === 'security' ? `${h.security} security` : `${h.pending} updates`}{h.fixes ? `, fixes ${h.fixes} known` : ''}</span></label></li>
+                  <li key={h.id}><label><input type="checkbox" checked={chosen.has(h.id)} onChange={() => flip(h.id)} /><HostLogo h={h} /><span class="grow">{h.name}{h.kind ? <span class="faint"> · {kindLabel(h.kind)}</span> : null}</span><span class="muted">{mode === 'security' ? `${h.security} security update${h.security === 1 ? '' : 's'}` : `${h.pending} update${h.pending === 1 ? '' : 's'}`}{h.fixes ? `, fixes ${h.fixes} known` : ''}</span></label></li>
                 ))}
               </ul>
             )}
             {plan.data.skipped.length > 0 && (
-              <details class="skipped"><summary>{plan.data.skipped.length} host{plan.data.skipped.length === 1 ? '' : 's'} left out</summary>
+              <details class="skipped"><summary><Icon name="chevron" size={13} />{plan.data.skipped.length} host{plan.data.skipped.length === 1 ? '' : 's'} left out: {plan.data.skipped.slice(0, 3).map((h) => h.name).join(', ')}{plan.data.skipped.length > 3 ? ` and ${plan.data.skipped.length - 3} more` : ''}. <u>Why</u></summary>
                 <ul>{plan.data.skipped.map((h) => <li key={h.id}><strong>{h.name}</strong> <span class="muted">{h.reason}</span></li>)}</ul>
               </details>
             )}

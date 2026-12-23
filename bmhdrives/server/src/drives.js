@@ -27,7 +27,9 @@ export function publicDrive(d, host) {
     missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running),
     // A short test that hasn't moved for 30 minutes is stuck; any other (a long one moves a step every
     // hour or two on a big drive) after 6 hours.
-    test_stuck: Boolean(d.test_running && d.test_moved_at && Date.now() - d.test_moved_at > (d.test_kind === 'short' ? 30 * 60000 : 6 * 3600000)),
+    // Stuck: no progress for half an hour on a short test, six hours on a long one, or, where the drive
+    // says how long its test takes, for a fifth of that plus half an hour (a test moves 10% at a time).
+    test_stuck: Boolean(d.test_running && d.test_moved_at && Date.now() - d.test_moved_at > (d.test_minutes ? Math.min(6 * 60, d.test_minutes / 5 + 30) * 60000 : d.test_kind === 'short' ? 30 * 60000 : 6 * 3600000)),
     test_moved_at: d.test_moved_at ?? null, tests_supported: d.tests_supported == null ? null : Boolean(d.tests_supported),
     smart_passed: d.smart_passed == null ? null : Boolean(d.smart_passed),
     name: driveName(d),
@@ -101,13 +103,15 @@ export async function ingestReport(host, report) {
       capacity = ?, rpm = ?, form_factor = ?, interface = ?, grade = ?, grade_since = ?, reasons = ?, smart_passed = ?, temp = ?,
       temp_max = MAX(COALESCE(temp_max, -999), COALESCE(?, -999)), power_on_hours = ?, power_cycles = ?, bytes_read = ?, bytes_written = ?,
       wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, tests_supported = ?, last_seen = ?, last_read = ?, missing = 0, asleep = 0, error = NULL,
-      test_moved_at = ? WHERE id = ?`, [
+      test_moved_at = ?, test_minutes = ? WHERE id = ?`, [
       dev.name, dev.type, id.protocol, id.type, id.model, id.family, id.vendor, id.serial, id.wwn, id.firmware,
       id.capacity, id.rpm, id.form_factor, id.interface, r.grade, gradeChanged ? now : d.grade_since ?? now, JSON.stringify(r.reasons), r.smart_passed,
       m.temp, m.temp, m.power_on_hours, m.power_cycles, m.bytes_read, m.bytes_written, m.wear_pct, m.spare_pct,
       r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, r.tests.supported == null ? null : r.tests.supported ? 1 : 0, now, now,
       // Set when a test starts or its percent changes; kept while it stays the same; cleared when none runs.
-      r.tests.running ? (d.test_running && d.test_remaining === r.tests.remaining && d.test_moved_at ? d.test_moved_at : now) : null, d.id,
+      r.tests.running ? (d.test_running && d.test_remaining === r.tests.remaining && d.test_moved_at ? d.test_moved_at : now) : null,
+      // The running test's own length: the short one's for a short test, else the long one's (a test of a kind the drive doesn't name is most often long).
+      r.tests.running && r.tests.minutes ? (r.tests.kind === 'short' ? r.tests.minutes.short : r.tests.minutes.long) ?? null : null, d.id,
     ]);
     if (r.tests.running) anyRunning = true;
     // The full smartctl output (Raw Output). Real drives send well under 1 MB; more isn't kept.
@@ -267,6 +271,37 @@ export async function driveDetail(id) {
   const p = await prefs();
   const r = assess(info, { rules: { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct, tempUnit: p.tempUnit }, baseline: await baselineFor(id), ignored: parseJson(d.ignored, []) });
   return { ts: raw.ts, attributes: r.attributes, reasons: r.reasons, identity: r.identity, metrics: r.metrics };
+}
+
+// After BmhDrives is updated its grading may have changed: each drive is graded again from its last
+// reading, so the Drives list doesn't show an old grade until the next reading. A grade that changes is
+// news, as it would be at a reading.
+export async function regradeAll() {
+  const p = await prefs();
+  const rules = { tempLimitHdd: p.tempLimitHdd, tempLimitSsd: p.tempLimitSsd, maxAgeYears: p.maxAgeYears, nvmeWearPct: p.nvmeWearPct, tempUnit: p.tempUnit };
+  const rows = await db.all('SELECT d.*, h.name AS host_name, r.json AS raw FROM drives d JOIN drive_raw r ON r.drive_id = d.id JOIN hosts h ON h.id = d.host_id WHERE d.archived = 0 AND d.missing = 0');
+  let changed = 0;
+  for (const d of rows) {
+    const info = parseJson(d.raw, null);
+    if (!info) continue;
+    let r;
+    try { r = assess(info, { rules, baseline: await baselineFor(d.id), ignored: parseJson(d.ignored, []) }); } catch { continue; }
+    const reasons = JSON.stringify(r.reasons);
+    if (r.grade === d.grade && reasons === d.reasons) continue;
+    changed++;
+    await db.run('UPDATE drives SET grade = ?, grade_since = ?, reasons = ? WHERE id = ?', [r.grade, r.grade !== d.grade ? Date.now() : d.grade_since, reasons, d.id]);
+    if (r.grade !== d.grade && d.grade) {
+      const host = { id: d.host_id, name: d.host_name };
+      const worse = GRADES.indexOf(r.grade) > GRADES.indexOf(d.grade);
+      await emit(worse ? 'grade_worse' : 'grade_better', {
+        level: r.grade === 'unhealthy' ? 'critical' : r.grade === 'replace_soon' ? 'warning' : 'positive', drive: d, host,
+        title: worse ? `${driveName(d)} on ${host.name}: ${GRADE_LABEL[r.grade]}` : `${driveName(d)} on ${host.name} is ${GRADE_LABEL[r.grade]} now`,
+        message: [r.reasons.filter((x) => x.level !== 'healthy').map((x) => x.text).join('; ') || 'No problems found.', 'Graded again after BmhDrives was updated.'].join('\n'),
+      });
+    }
+  }
+  if (changed) { log.info(`graded ${changed} drive${changed === 1 ? '' : 's'} again`); bus.emit('changed', { kinds: ['drives'] }); }
+  return changed;
 }
 
 export async function counts() {

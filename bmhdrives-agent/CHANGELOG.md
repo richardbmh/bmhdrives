@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7 (2026-12-23)
+
+Agent 1.0.3: in Docker on TrueNAS SCALE it reports TrueNAS (from the kernel it shares with the host) instead of the container's Debian, and says that TrueNAS updates itself. Released with BmhDrives 1.0.7: see the BmhDrives app's changelog.
+
 ## 1.0.6 (2026-12-23)
 
 Agent 1.0.2: it reports which drive each ZFS pool member is on, so a degraded pool names the drive (Tank B, /dev/sdb) instead of a partition ID. Released with BmhDrives 1.0.6: see the BmhDrives app's changelog.

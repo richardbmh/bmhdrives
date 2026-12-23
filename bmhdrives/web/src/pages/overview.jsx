@@ -7,7 +7,7 @@ import { JoinRequests } from '../joins.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { useApp, useLoad, Empty, GRADE, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { reducedMotion } from '../theme.js';
-import { badPools } from '../pools.js';
+import { badPools, poolTitle } from '../pools.js';
 
 export function DriveCell({ d, brief, withType = brief }) {
   const tone = d.missing ? 'missing' : d.grade || '';
@@ -232,7 +232,7 @@ export function Overview() {
   const worst = attention[0];
   // A degraded pool or array comes first: it's a drive problem the drives' own grades can miss.
   const pools = badPools(o.hosts);
-  const poolNote = pools.length ? `The ${pools[0].pool.name} ${pools[0].pool.kind === 'zfs' ? 'pool' : 'array'} on ${pools[0].host.name} is ${String(pools[0].pool.health).toLowerCase()}${pools.length > 1 ? `, and ${countOf(pools.length - 1, 'other pool')} ${pools.length === 2 ? 'isn’t' : 'aren’t'} healthy` : ''}. ` : '';
+  const poolNote = pools.length ? `${poolTitle(pools[0].pool)} on ${pools[0].host.name} is ${String(pools[0].pool.health).toLowerCase()}${pools.length > 1 ? `, and ${countOf(pools.length - 1, 'other pool')} ${pools.length === 2 ? 'isn’t' : 'aren’t'} healthy` : ''}. ` : '';
   const lede = !c.total ? poolNote : poolNote + (worst ? `${countOf(attention.length, 'drive')} need${attention.length === 1 ? 's' : ''} attention. Start with ${worst.label || worst.model} on ${worst.host_name}.` : pools.length ? 'The drives themselves are healthy.' : 'Every drive is healthy.');
   const rank = new Map(attention.map((d, i) => [d.id, i]));
   const ordered = [...list].sort((x, y) => (rank.get(x.id) ?? 999) - (rank.get(y.id) ?? 999));
@@ -252,7 +252,7 @@ export function Overview() {
         {can('operator') && o.drives.length > 0 && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
       </div>
       {pools.map(({ host, pool }) => (
-        <div class="reason unhealthy reasons" key={host.id + pool.name}><Icon name="alert" /><span>The {pool.name} {pool.kind === 'zfs' ? 'pool' : 'array'} on {host.name} is {String(pool.health).toLowerCase()}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
+        <div class="reason unhealthy reasons" key={host.id + pool.name}><Icon name="alert" /><span>{poolTitle(pool)} on {host.name} is {String(pool.health).toLowerCase()}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
       ))}
       {c.total > 0 && <HealthLine c={c} />}
       {o.drives.length > 0 && <div class="filters">

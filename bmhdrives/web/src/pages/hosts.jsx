@@ -10,7 +10,7 @@ import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel, agentState, UpdateCell, sendUpdate } from './agents.jsx';
 import { HostUpdates } from './updates.jsx';
-import { poolsOf, poolBad, scanLine } from '../pools.js';
+import { poolsOf, poolBad, scanLine, poolTitle, memberDrive } from '../pools.js';
 
 export function HostStatus({ h }) {
   if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
@@ -39,8 +39,9 @@ function DrivesCell({ h }) {
   return (
     <span class="drives-cell">
       <span class="num">{h.drive_count}</span>
-      {pool ? <Pill tone="negative" icon="alert">{pool.kind === 'zfs' ? 'Pool' : 'Array'} {titleCase(String(pool.health).toLowerCase())}</Pill>
-        : h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : <span class="muted">Healthy</span>}
+      {/* A bad pool and a drive that needs attention are both shown: one doesn't hide the other. */}
+      {pool && <Pill tone="negative" icon="alert">{pool.kind === 'zfs' ? 'Pool' : 'Array'} {titleCase(String(pool.health).toLowerCase())}</Pill>}
+      {h.unhealthy ? <Pill tone="negative" icon={pool ? null : 'alert'}>{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon={pool ? null : 'alert'}>{h.replace_soon} Replace Soon</Pill> : !pool && <span class="muted">Healthy</span>}
     </span>
   );
 }
@@ -63,7 +64,13 @@ export function Hosts() {
   useEffect(() => setFast(pendingAny), [pendingAny]);
   const updatable = every.filter((h) => !h.local).map((h) => [h, agentState(h, latest)]).filter(([, s]) => s.canUpdate && s.status !== 'off' && ((s.outdated && !s.viaApp) || s.secure === false));
   const updateAll = async () => {
-    if (!(await confirmAsk(`Update the agent on ${updatable.length} host${updatable.length === 1 ? '' : 's'} to ${latest}? Each downloads it from this server, checks it and restarts.`, { title: 'Update Agents?', yes: 'Update' }))) return;
+    // Names the hosts, and the out-of-date ones this can't update (their agent comes with an image or an app).
+    const names = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+    const byApp = every.filter((h) => !h.local && !h.twin_of).map((h) => [h, agentState(h, latest)]).filter(([, s]) => s.outdated && s.viaApp && s.status !== 'off');
+    const image = byApp.filter(([, s]) => s.viaImage).map(([h]) => h.name);
+    const ha = byApp.filter(([, s]) => !s.viaImage).map(([h]) => h.name);
+    const left = [image.length && `${names(image)}: pull the new agent image`, ha.length && `${names(ha)}: update it in Home Assistant`].filter(Boolean).join('. ');
+    if (!(await confirmAsk(`Update the agent on ${names(updatable.map(([h]) => h.name))} to ${latest}? Each downloads it from this server, checks it and restarts.${left ? ` Not included: ${left}.` : ''}`, { title: `Update ${updatable.length} Agent${updatable.length === 1 ? '' : 's'}?`, yes: 'Update' }))) return;
     for (const [h] of updatable) await sendUpdate(h);
     q.reload();
   };
@@ -156,7 +163,7 @@ export function Host({ id, tab, from }) {
       </div>
       {h.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{h.error}</span></div>}
       {poolsOf(h.storage).filter(poolBad).map((p) => (
-        <div class="reason unhealthy reasons" key={p.name}><Icon name="alert" /><span>The {p.name} {p.kind === 'zfs' ? 'pool' : 'array'} is {String(p.health).toLowerCase()}. {poolProblem(p, drives)} <a href={`#/h/${id}#pools`} onClick={(e) => { e.preventDefault(); if (t !== 'drives') location.hash = `#/h/${id}`; setTimeout(() => document.getElementById('pools')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>See Pools</a></span></div>
+        <div class="reason unhealthy reasons" key={p.name}><Icon name="alert" /><span>{poolTitle(p)} is {String(p.health).toLowerCase()}. {poolProblem(p, drives)} <a href={`#/h/${id}#pools`} onClick={(e) => { e.preventDefault(); if (t !== 'drives') location.hash = `#/h/${id}`; setTimeout(() => document.getElementById('pools')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>See Pools</a></span></div>
       ))}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. The install command is on <a href="#/hosts/add">Add Host</a>.</div>}
       {s.outdated && can('admin') && t !== 'settings' && <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}><span class="grow">Agent v{s.version} is out of date: v{latest} is out.</span><UpdateCell h={h} s={s} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} admin /></div>}
@@ -180,7 +187,7 @@ export function Host({ id, tab, from }) {
 
 // A pool member by the drive it is on, where the agent says (1.0.2 and later), else by its path.
 const memberName = (m, drives) => {
-  const d = m.disk && drives.find((x) => x.device === m.disk);
+  const d = memberDrive(m, drives);
   return d ? `${d.label || d.model || d.device} (${d.device})` : m.disk || m.path.replace('/dev/disk/by-id/', '').replace('/dev/disk/by-partuuid/', 'partition ');
 };
 // What's wrong with a pool, in a sentence: its members that aren't online, and its last scrub's errors.
@@ -197,7 +204,7 @@ function Storage({ st, drives = [], agentOld = false }) {
   const tone = (u, s) => (u / s > 0.9 ? 'var(--negative)' : u / s > 0.8 ? 'var(--warning)' : 'var(--accent)');
   // "15.2 GB of 247 GB (6%)": what is used, out of the whole, then the share.
   const used = (u, s) => `${bytes(u || 0)} of ${bytes(s, 0)} (${fmt(((u || 0) / s) * 100)}%)`;
-  const unnamed = pools.some((p) => (p.members || []).some((m) => !m.disk && /by-(partuuid|id)/.test(m.path)));
+  const unnamed = pools.some((p) => (p.members || []).some((m) => !memberDrive(m, drives) && /by-(partuuid|id)/.test(m.path)));
   return (
     <>
       {pools.length > 0 && <>
@@ -215,7 +222,7 @@ function Storage({ st, drives = [], agentOld = false }) {
                   <span class="right">{health && <Pill tone={poolBad(p) ? 'negative' : 'positive'}>{titleCase(health.toLowerCase())}</Pill>}</span>
                 </div>
                 {p.members?.length > 0 && <ul class="pool-members">{p.members.map((m) => (
-                  <li key={m.path}><span class={m.disk ? '' : 'mono'}>{memberName(m, drives)}</span>{m.state && !/^online$/i.test(m.state) && <> <Pill tone="negative">{titleCase(m.state.toLowerCase())}</Pill></>}</li>
+                  <li key={m.path}><span class={memberDrive(m, drives) ? '' : 'mono'}>{memberName(m, drives)}</span>{m.state && !/^online$/i.test(m.state) && <> <Pill tone="negative">{titleCase(m.state.toLowerCase())}</Pill></>}</li>
                 ))}</ul>}
                 {(p.progress || p.scan) && <p class="pool-scan muted">{p.progress ? `Rebuilding, ${p.progress}% done` : scanLine(p.scan)}</p>}
               </div>

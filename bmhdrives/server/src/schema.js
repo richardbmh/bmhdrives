@@ -156,4 +156,12 @@ export const MIGRATIONS = [
   ['0018-schedule-skipped', [
     'ALTER TABLE schedules ADD COLUMN last_skipped TEXT',
   ]],
+  // The version whose What's New each person has seen.
+  ['0019-whats-new', [
+    'ALTER TABLE users ADD COLUMN seen_version TEXT',
+  ]],
+  // How long the drive says its running self-test takes, so a stuck one is told apart sooner.
+  ['0020-test-minutes', [
+    'ALTER TABLE drives ADD COLUMN test_minutes INTEGER',
+  ]],
 ];

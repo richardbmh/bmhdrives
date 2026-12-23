@@ -557,7 +557,7 @@ export async function plan(mode, ids = null) {
     const why = cannotUpdate(h, u, mode) || (busy.has(h.id) ? 'An update is already waiting or running.' : null)
       || (u && !(mode === 'security' ? u.security : u.pending.length) ? (mode === 'security' ? 'No security updates waiting.' : 'Already up to date.') : null);
     const fixes = (await db.get(`SELECT COUNT(*) AS n FROM host_vulns WHERE host_id = ? AND fix_pending = 1`, [h.id])).n;
-    const entry = { id: h.id, name: h.name, platform: h.platform, kind: hostKind(h).kind, pending: u?.pending.length ?? null, security: u?.security ?? null, guests: u?.guests ?? null, fixes };
+    const entry = { id: h.id, name: h.name, platform: h.platform, os: h.os, kind: hostKind(h).kind, pending: u?.pending.length ?? null, security: u?.security ?? null, guests: u?.guests ?? null, fixes };
     if (why) skipped.push({ ...entry, reason: why }); else ready.push(entry);
   }
   return { mode, ready, skipped };

@@ -6,6 +6,8 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+# What's New reads the changelog into the app (web/src/whatsnew.jsx imports ../../CHANGELOG.md).
+COPY CHANGELOG.md /CHANGELOG.md
 RUN npx vite build
 
 FROM ${NODE_IMAGE} AS deps

@@ -70,3 +70,52 @@ const takes = (h, mode) => h.can_update && h.modes?.includes(mode) && (!h.allowe
 export const readyCount = (hosts) => hosts.filter((h) => takes(h, 'security')).length || hosts.filter((h) => takes(h, 'all')).length;
 // Which kind that run installs, for the button's label: security updates when any host can take them.
 export const readyMode = (hosts) => (hosts.some((h) => takes(h, 'security')) ? 'security' : 'all');
+
+// An update run's output, read for the run window: the steps it went through, the packages it changed
+// (apt, apk and dnf say so in their own words), and the lines that warn or fail. The output itself is
+// shown too, as it was written.
+const PKG_PATTERNS = [
+  // apt: "Unpacking openssl (3.0.15-1~deb12u1) over (3.0.14-1~deb12u2) ..." and "Setting up openssl (3.0.15-1~deb12u1) ..."
+  [/^Unpacking (\S+?)(?::\w+)? \(([^)]+)\) over \(([^)]+)\)/, (m) => ({ name: m[1], to: m[2], from: m[3] })],
+  [/^Setting up (\S+?)(?::\w+)?(?: \(([^)]+)\))? \.\.\./, (m) => ({ name: m[1], to: m[2] })],
+  // apk: "(1/3) Upgrading musl (1.2.4-r2 -> 1.2.4-r3)"
+  [/^\(\d+\/\d+\) (?:Upgrading|Installing) (\S+) \(([^)]+?)(?: -> ([^)]+))?\)/, (m) => (m[3] ? { name: m[1], from: m[2], to: m[3] } : { name: m[1], to: m[2] })],
+  // dnf: "  Upgrading        : openssl-libs-1:3.0.7-27.el9.x86_64       1/4"
+  [/^\s*Upgrading\s+:\s+(\S+)/, (m) => ({ name: m[1].replace(/-\d.*$/, ''), to: m[1].replace(/^.*?-(?=\d)/, '').replace(/\.(x86_64|aarch64|noarch|i686)$/, '') })],
+];
+const PROBLEM = /^(?:E:|Err:|W:)|^(?:error|warning|fatal|failed)\b|\b(?:errors? were encountered|could not|couldn't|unable to)\b/i;
+
+export function readRunLog(log = '') {
+  const lines = String(log).split('\n');
+  const packages = new Map();
+  const problems = [];
+  let downloading = false; let installing = false;
+  for (const raw of lines) {
+    const l = raw.replace(/\r$/, '');
+    if (/^(Get:|Hit:|Fetched |Downloading|fetch https?:)/.test(l)) downloading = true;
+    for (const [re, take] of PKG_PATTERNS) {
+      const m = re.exec(l);
+      if (m) { installing = true; const p = take(m); packages.set(p.name, { ...packages.get(p.name), ...Object.fromEntries(Object.entries(p).filter(([, v]) => v)) }); break; }
+    }
+    if (PROBLEM.test(l.trim()) && !/^W: (Some index files failed|Target .* is configured multiple times)/.test(l)) problems.push(l.trim());
+  }
+  return { packages: [...packages.values()], problems: problems.slice(0, 20), downloading, installing };
+}
+
+// The step a run is at: 0 waiting, 1 checking, 2 downloading, 3 installing, 4 finished.
+export function runStep(status, log) {
+  if (['waiting', 'queued', 'cancelled'].includes(status)) return 0;
+  if (status === 'done') return 4;
+  const r = readRunLog(log);
+  return r.installing ? 3 : r.downloading ? 2 : 1;
+}
+
+// The agent's "== 2026-12-22T04:00:00Z sh -c apt-get update … && apt-get … upgrade" marker, as a heading.
+export function logHeading(line) {
+  const m = /^== (?:(\d{4}-\d\d-\d\dT[\d:]+Z)\s+)?(.*)$/.exec(line);
+  if (!m) return null;
+  const cmd = m[2];
+  const tool = /apt-get|apt\b/.test(cmd) ? 'apt' : /\bdnf\b/.test(cmd) ? 'dnf' : /\byum\b/.test(cmd) ? 'yum' : /\bapk\b/.test(cmd) ? 'apk' : /softwareupdate/.test(cmd) ? 'Software Update' : /shutdown|reboot/.test(cmd) ? null : null;
+  const what = /shutdown|reboot/.test(cmd) ? 'Restarting' : tool ? `Installing with ${tool}` : 'Running';
+  return { at: m[1] ? Date.parse(m[1]) : null, what, cmd };
+}
