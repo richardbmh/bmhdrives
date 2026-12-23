@@ -23,14 +23,15 @@ export function publicDrive(d, host) {
   if (!d) return null;
   return {
     ...d,
-    reasons: parseJson(d.reasons, []), trends: parseJson(d.trends, []), last_test: parseJson(d.last_test, null), ignored: parseJson(d.ignored, []),
+    // A virtual disk's self-test log is made up by the hypervisor (QEMU's reads Aborted): it isn't shown.
+    reasons: parseJson(d.reasons, []), trends: parseJson(d.trends, []), last_test: isVirtual(d) ? null : parseJson(d.last_test, null), ignored: parseJson(d.ignored, []),
     missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running),
     // A short test that hasn't moved for 30 minutes is stuck; any other (a long one moves a step every
     // hour or two on a big drive) after 6 hours.
     // Stuck: no progress for half an hour on a short test, six hours on a long one, or, where the drive
     // says how long its test takes, for a fifth of that plus half an hour (a test moves 10% at a time).
     test_stuck: Boolean(d.test_running && d.test_moved_at && Date.now() - d.test_moved_at > (d.test_minutes ? Math.min(6 * 60, d.test_minutes / 5 + 30) * 60000 : d.test_kind === 'short' ? 30 * 60000 : 6 * 3600000)),
-    test_moved_at: d.test_moved_at ?? null, tests_supported: d.tests_supported == null ? null : Boolean(d.tests_supported),
+    test_moved_at: d.test_moved_at ?? null, tests_supported: isVirtual(d) ? false : d.tests_supported == null ? null : Boolean(d.tests_supported),
     smart_passed: d.smart_passed == null ? null : Boolean(d.smart_passed),
     name: driveName(d),
     virtual: isVirtual(d),
@@ -147,6 +148,8 @@ export async function ingestReport(host, report) {
     const gone = await db.all('SELECT * FROM drives WHERE host_id = ? AND missing = 0 AND archived = 0', [host.id]);
     for (const d of gone) {
       if (seen.has(d.id)) continue;
+      // A virtual disk that's gone was removed from the VM (or renamed with it): it's put away, not missing.
+      if (isVirtual(d)) { await db.run('UPDATE drives SET missing = 1, archived = 1, test_running = 0 WHERE id = ?', [d.id]); continue; }
       await db.run('UPDATE drives SET missing = 1, test_running = 0 WHERE id = ?', [d.id]);
       await emit('drive_missing', { level: 'warning', drive: d, host, title: `${driveName(d)} is missing from ${host.name}`, message: 'Not in the last report: removed, failed or renamed.\nCheck the drive and its cable.' });
     }

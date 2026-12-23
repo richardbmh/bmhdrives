@@ -115,6 +115,8 @@ export function InstallSteps({ system, conn, token, updates = 'ask' }) {
   const envs = `BMHDRIVES_URL=${url}${pin ? ` BMHDRIVES_PIN=${pin}` : ''} BMHDRIVES_ENROLL=${token}${extra}`;
   const docker = `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged \\\n  -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/hostname:/etc/host-hostname:ro \\\n  -v /etc/os-release:/etc/host-os-release:ro -v bmhdrives-agent:/state \\\n  -e BMHDRIVES_URL=${url} \\\n${pin ? `  -e BMHDRIVES_PIN=${pin} \\\n` : ''}  -e BMHDRIVES_ENROLL=${token} \\\n  ${IMAGE}`;
   const compose = `services:\n  bmhdrives-agent:\n    image: ${IMAGE}\n    container_name: bmhdrives-agent\n    restart: unless-stopped\n    privileged: true\n    volumes:\n      - /dev:/dev:ro\n      - /run/udev:/run/udev:ro\n      - /etc/hostname:/etc/host-hostname:ro\n      - /etc/os-release:/etc/host-os-release:ro\n      - bmhdrives-agent:/state\n    environment:\n      BMHDRIVES_URL: ${url}\n${pin ? `      BMHDRIVES_PIN: "${pin}"\n` : ''}      BMHDRIVES_ENROLL: ${token}\nvolumes:\n  bmhdrives-agent:`;
+  // On TrueNAS the agent also reads TrueNAS's own update status, through its middleware socket.
+  const truenasCompose = compose.replace('      - bmhdrives-agent:/state\n', '      - bmhdrives-agent:/state\n      - /var/run/middleware:/var/run/middleware\n');
   const step = (n, body) => <li key={n}>{body}</li>;
   if (system === 'vm') return (
     <ol class="steps">
@@ -152,7 +154,8 @@ export function InstallSteps({ system, conn, token, updates = 'ask' }) {
   );
   if (system === 'truenas') return (
     <ol class="steps">
-      {step(1, <><p>In TrueNAS: <strong>Apps → Discover Apps → ⋮ → Install via YAML</strong>, named <code>bmhdrives-agent</code>:</p><CodeBlock code={compose} /></>)}
+      {step(1, <><p>In TrueNAS: <strong>Apps → Discover Apps → ⋮ → Install via YAML</strong>, named <code>bmhdrives-agent</code>:</p><CodeBlock code={truenasCompose} /></>)}
+      {step(2, <p class="muted">The <code>/var/run/middleware</code> line lets the agent read TrueNAS’s own update status. Already installed? Edit the app’s YAML, add that line under <code>volumes</code>, and save.</p>)}
     </ol>
   );
   if (system === 'unraid') return (

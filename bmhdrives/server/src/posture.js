@@ -68,7 +68,7 @@ const BY_PATCHING = new Set(['patched', 'patched_late', 'exploited', 'critical',
 // A host's posture. `s` is its update summary (state, security, reboot, stale, agent), `v` its vulnerability
 // counts, `u` its last check, `policy` its update settings, `p` the preferences.
 export function hostPosture({ s, v, u, policy, info, p }) {
-  if (!u || !u.supported || s.state === 'agent_old') return { score: null, grade: null, checks: [], gain: 0, scored: false };
+  if (!u || !u.supported || s.state === 'agent_old' || s.state === 'failed') return { score: null, grade: null, checks: [], gain: 0, scored: false };
   const res = [];
   const add = (id, status, detail = null) => res.push({ id, status, detail });
   const age = u.security_since ? (Date.now() - u.security_since) / 86400000 : 0;

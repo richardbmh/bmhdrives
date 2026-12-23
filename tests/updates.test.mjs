@@ -599,3 +599,79 @@ test('a Docker agent that keeps updates in /state gets new agent files; an older
   const r2 = await call(`/api/hosts/${fresh.id}/update`, { method: 'POST', token: admin, body: {} });
   assert.equal(r2.status, 200, JSON.stringify(r2.data)); assert.ok(r2.data.version, 'the new version is sent');
 });
+
+// A stand-in for TrueNAS's middleware on a unix socket: the WebSocket upgrade, then JSON-RPC 2.0 at
+// /api/current (25.04 and later) or DDP at /websocket (older), answering the read-only calls the agent makes.
+function fakeMiddleware(sockPath, { protocol = 'jsonrpc', status } = {}) {
+  const net = require('node:net');
+  const frame = (o) => { const data = Buffer.from(JSON.stringify(o)); const head = data.length < 126 ? Buffer.from([0x81, data.length]) : Buffer.from([0x81, 126, data.length >> 8, data.length & 255]); return Buffer.concat([head, data]); };
+  const seen = [];
+  const server = net.createServer((c) => {
+    let buf = Buffer.alloc(0); let open = false;
+    c.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!open) {
+        const end = buf.indexOf('\r\n\r\n'); if (end < 0) return;
+        const path = /^GET (\S+)/.exec(buf.subarray(0, end).toString())[1];
+        const ok = (protocol === 'jsonrpc' && path === '/api/current') || (protocol === 'ddp' && path === '/websocket');
+        if (!ok) { c.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
+        c.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'); open = true; buf = buf.subarray(end + 4);
+      }
+      const [frames, rest] = agent.wsRead(buf); buf = rest;
+      for (const f of frames) {
+        const m = JSON.parse(f.data.toString()); seen.push(m.method || m.msg);
+        if (m.msg === 'connect') { c.write(frame({ msg: 'connected', session: 'x' })); continue; }
+        const result = m.method === 'system.version' ? 'TrueNAS-SCALE-24.10.1' : m.method === 'update.status' ? (protocol === 'jsonrpc' ? status : undefined) : m.method === 'update.check_available' ? { status: 'AVAILABLE', version: '24.10.2' } : null;
+        const error = m.method === 'update.status' && protocol === 'ddp' ? { error: 'ENOMETHOD' } : null;
+        c.write(frame(protocol === 'jsonrpc' ? { jsonrpc: '2.0', id: m.id, ...(error ? { error } : { result }) } : { msg: 'result', id: m.id, ...(error ? { error } : { result }) }));
+      }
+    });
+  });
+  return new Promise((ok) => server.listen(sockPath, () => ok({ server, seen })));
+}
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+
+test('the Docker agent on TrueNAS reads TrueNAS’s own updates through its middleware socket, in either protocol', async () => {
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmh-mw-'));
+  const sock = path.join(dir, 'middlewared.sock');
+  process.env.BMHDRIVES_TRUENAS_SOCKET = sock;
+  try {
+    // No socket and no API key: not reachable, which BmhDrives shows as updated in TrueNAS, with no score.
+    assert.deepEqual(await agent.trueNasUpdates({ container: true }), { unreachable: true });
+    let f = await fakeMiddleware(sock, { status: { status: { current_version: { version: '25.04.1' }, new_version: { version: '25.04.2' } } } });
+    assert.deepEqual(await agent.trueNasUpdates({ container: true }), { ok: true, current: '25.04.1', latest: '25.04.2' });
+    assert.ok(!f.seen.includes('auth.login_with_api_key'), 'the socket is root’s own: no key is sent');
+    await new Promise((ok) => f.server.close(ok));
+    f = await fakeMiddleware(sock, { protocol: 'ddp' });
+    assert.deepEqual(await agent.trueNasUpdates({ container: true }), { ok: true, current: '24.10.1', latest: '24.10.2' }, 'older TrueNAS: DDP at /websocket, update.check_available');
+    await new Promise((ok) => f.server.close(ok));
+    // An API key goes only to an encrypted address: TrueNAS revokes one sent in the clear.
+    process.env.BMHDRIVES_TRUENAS_URL = 'http://truenas.local'; process.env.BMHDRIVES_TRUENAS_API_KEY = '1-abc';
+    assert.match((await agent.trueNasUpdates({ container: true })).error, /https:\/\/ or wss:\/\//);
+  } finally {
+    delete process.env.BMHDRIVES_TRUENAS_SOCKET; delete process.env.BMHDRIVES_TRUENAS_URL; delete process.env.BMHDRIVES_TRUENAS_API_KEY;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('WebSocket frames: what the agent sends reads back, masked as a client must, at every length', () => {
+  for (const n of [5, 200, 70000]) {
+    const text = 'x'.repeat(n);
+    const f = agent.wsFrame(text);
+    assert.ok((f[1] & 0x80) !== 0, 'masked');
+    const [frames, rest] = agent.wsRead(Buffer.concat([f, Buffer.from([0x81])]));
+    assert.equal(frames[0].data.toString(), text); assert.equal(rest.length, 1, 'a partial frame waits');
+  }
+});
+
+test('a failed update check that found nothing reads Check Failed and isn’t scored; a TrueNAS agent that can’t reach TrueNAS says so', async () => {
+  const h = await newHost('nas-check');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { manager: 'truenas', supported: true, installs: false, modes: [], reason: 'appliance', pending: [], error: 'TrueNAS couldn’t be asked for its updates: no answer', reboot: { required: false } } });
+  let s = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'nas-check');
+  assert.equal(s.state, 'failed'); assert.equal(s.posture.scored, false);
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { manager: 'truenas', supported: false, installs: false, modes: [], reason: 'truenas_api', pending: [], reboot: { required: false } } });
+  s = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'nas-check');
+  assert.equal(s.state, 'unsupported'); assert.equal(s.reason, 'truenas_api'); assert.match(s.why_not, /\/var\/run\/middleware/);
+});

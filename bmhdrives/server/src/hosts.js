@@ -185,6 +185,19 @@ async function poolChanges(host, after, drives = []) {
     }
   }
   if (JSON.stringify(next) !== JSON.stringify(told)) await settings.set(key, next);
+  // Nearly full (90%): told once, and again only after it has dropped below 85%.
+  const fkey = `pools_full:${host.id}`;
+  const full = await settings.get(fkey, {});
+  const nextFull = {};
+  for (const p of after.pools || []) {
+    if (!(p.size > 0 && p.used != null)) continue;
+    const share = p.used / p.size;
+    if (share >= 0.9) {
+      nextFull[p.name] = true;
+      if (!full[p.name]) await emit('pool_full', { level: share >= 0.95 ? 'critical' : 'warning', host, title: `${poolTitle(p)} on ${host.name} is ${Math.round(share * 100)}% full`, message: 'A pool slows down as it fills and stops writing when it’s full. Free some space or add drives.' });
+    } else if (full[p.name] && share >= 0.85) nextFull[p.name] = true;
+  }
+  if (JSON.stringify(nextFull) !== JSON.stringify(full)) await settings.set(fkey, nextFull);
 }
 
 // A report from an agent or from this server's own collector.

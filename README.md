@@ -10,7 +10,7 @@ BmhDrives runs on its own and doesn't need Home Assistant. If you do use Home As
 
 The server runs in Docker (recommended), with Node.js, or as a Home Assistant app. Small agents report to it from:
 
-- Linux, Proxmox VE, TrueNAS SCALE and Unraid
+- Linux, Proxmox VE, TrueNAS and Unraid
 - Windows and macOS
 - Docker and Home Assistant
 
@@ -211,7 +211,7 @@ A host that BmhDrives already knows, such as one where you run the command again
 | **macOS** | Run the same line with `install-macos.sh` in Terminal, as yourself. The script installs smartmontools with Homebrew if needed and keeps its own root-owned copies of `smartctl` and Node.js (checked against its published checksum) in `/usr/local/bmhdrives-agent`, so the service, which runs as root, never runs a program your user account can change. Run it again to pick up a newer smartmontools. The agent runs at startup as a LaunchDaemon. Apple's own SSDs report health but can't run self-tests. USB drives need an enclosure that passes SMART through. |
 | **Windows** | Run the line from the page in Windows PowerShell as administrator. It downloads the agent only from a server that has BmhDrives' certificate. It installs smartmontools and Node.js with winget if needed, and runs the agent at startup with Task Scheduler, as `node.exe` by its full path, from Program Files only. Before writing anything, it makes `%ProgramData%\BmhDrives` belong to administrators alone, and removes a folder that another account made there first. The agent's settings are in `%ProgramData%\BmhDrives\Agent\settings.json`, which only administrators can read. The installer waits until the PC has asked to join, and tells you to approve it. Needs Windows 10 or 11, or Windows Server 2019 or newer. |
 | **Docker, Unraid** | `docker run -d --name bmhdrives-agent --restart unless-stopped --privileged -v /dev:/dev:ro -v /run/udev:/run/udev:ro -v /etc/os-release:/etc/host-os-release:ro -v /etc/hostname:/etc/host-hostname:ro -v bmhdrives-agent:/state -e BMHDRIVES_URL=https://SERVER:8443 -e BMHDRIVES_PIN=sha256//… -e BMHDRIVES_ENROLL=bde_… ghcr.io/richardbmh/bmhdrives-agent`<br>Keep the `/state` volume. It holds the agent's key. |
-| **TrueNAS SCALE** | A custom app with the same image. The page gives the YAML to paste under **Apps → Discover Apps → ⋮ → Install via YAML**. |
+| **TrueNAS** | A custom app with the same image. The page gives the YAML to paste under **Apps → Discover Apps → ⋮ → Install via YAML**. Its `/var/run/middleware` line lets the agent read TrueNAS's own update status (see [TrueNAS updates](#truenas-updates)). |
 | **Home Assistant** | Install the **BmhDrives Agent** app from this repository. Enter the address, pin and Enrollment Token. |
 
 Good to know:
@@ -654,7 +654,7 @@ Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's o
 | Arch, openSUSE | `checkupdates` (pacman-contrib), zypper | openSUSE's security patches | | No, report only |
 | Windows 10, 11, Server | Windows Update (no drivers, no feature upgrades) | Windows' security updates | Windows Update's CVEs | Yes |
 | macOS | Software Update | Apple's security responses and macOS updates | | Only the ones that need no restart; macOS itself installs from System Settings |
-| TrueNAS SCALE, Unraid | Their own system updates | | | No: they update themselves |
+| TrueNAS, Unraid | Their own system updates | | | No: they update themselves |
 | Home Assistant, with the BmhDrives app | Home Assistant's own: Core, OS, Supervisor and apps | | | Yes, once allowed in the app (see below) |
 | Home Assistant with only the agent app, the Docker agent | Not checked: a container can't see its host's packages | | | No |
 
@@ -739,6 +739,15 @@ Only people can install updates: API keys can't, even with control access. The s
 A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Host. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
 
 <p align="center"><img src="docs/screenshot-add-host-vm.png" alt="Add Host for a VM, CT or VPS: updates only, with Remote Updates" width="900"></p>
+
+### TrueNAS updates
+
+TrueNAS installs its own updates (**System → Update**), and BmhDrives shows whether one is out. The agent asks TrueNAS's middleware for `update.status`, read-only. Run as a TrueNAS custom app, it needs one of these:
+
+- **The middleware socket** (simplest): the line `- /var/run/middleware:/var/run/middleware` under `volumes` in the app's YAML. Add Host includes it. For an agent installed before 1.0.9, edit the app's YAML, add the line and save. The socket is root's, so no key is needed, and nothing leaves the machine. The agent is already privileged to read the drives, so this gives it no more than it has.
+- **An API key**: `BMHDRIVES_TRUENAS_URL` (`https://` or `wss://` and TrueNAS's address) and `BMHDRIVES_TRUENAS_API_KEY`. TrueNAS revokes a key sent unencrypted, so plain `http://` is refused. With TrueNAS's own self-signed certificate, add `BMHDRIVES_TRUENAS_PIN` (`sha256//…` of its key).
+
+With neither, the host reads **Updated in TrueNAS** on the Updates page and isn't scored. A check that fails reads **Check Failed**, with the reason, and isn't scored either.
 
 ## Notification channels
 

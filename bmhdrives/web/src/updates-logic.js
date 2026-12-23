@@ -14,7 +14,7 @@ export const GROUPS = [
   ['vulnerable', 'Vulnerable', (h) => h.state === 'vulnerable'],
   ['waiting', 'Updates Waiting', (h) => h.pending > 0],
   ['hand', 'Needs A Hand', (h) => h.reboot?.required || h.state === 'agent_old' || h.state === 'waiting'],
-  ['unchecked', 'Not Checked', (h) => h.state === 'unsupported'],
+  ['unchecked', 'Not Checked', (h) => h.state === 'unsupported' || h.state === 'failed'],
   ['current', 'Up To Date', () => true],
 ];
 // Worst first: vulnerable hosts by risk, the rest by security updates, then all updates, then name.
@@ -84,6 +84,14 @@ const PKG_PATTERNS = [
   [/^\s*Upgrading\s+:\s+(\S+)/, (m) => ({ name: m[1].replace(/-\d.*$/, ''), to: m[1].replace(/^.*?-(?=\d)/, '').replace(/\.(x86_64|aarch64|noarch|i686)$/, '') })],
 ];
 const PROBLEM = /^(?:E:|Err:|W:)|^(?:error|warning|fatal|failed)\b|\b(?:errors? were encountered|could not|couldn't|unable to)\b/i;
+
+// One line of a run's output as a terminal would leave it: progress redrawn with carriage returns
+// (dpkg's "(Reading database ... 5%") keeps only its last state.
+export function cleanLogLine(l) {
+  let x = String(l ?? '').split('\r').filter((s) => s.trim()).pop() ?? '';
+  if (/^\(Reading database \.\.\./.test(x)) x = x.slice(x.lastIndexOf('(Reading database'));
+  return x;
+}
 
 export function readRunLog(log = '') {
   const lines = String(log).split('\n');

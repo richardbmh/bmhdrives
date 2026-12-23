@@ -25,6 +25,7 @@ export const EVENT_KINDS = {
   backup_failed: { label: 'A daily backup fails', default: true },
   pool_degraded: { label: 'A storage pool or RAID array is degraded', default: true },
   pool_ok: { label: 'A storage pool or RAID array is healthy again', default: false },
+  pool_full: { label: 'A storage pool is nearly full', default: true },
   updates_security: { label: 'Security updates are waiting on a host', default: true },
   vuln_found: { label: 'A host has a new critical or known exploited vulnerability', default: true },
   update_run: { label: 'Updates finish or fail on a host', default: true },

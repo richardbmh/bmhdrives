@@ -324,3 +324,6 @@ details.skipped ul { margin: 6px 0 0; padding-left: 16px; max-width: 360px; whit
 details.skipped summary { display: inline-flex; align-items: center; gap: 6px; }
 details.skipped summary .icon { transition: transform .15s var(--ease); }
 details.skipped[open] summary .icon { transform: rotate(90deg); }
+.tabs a .tab-alert { display: inline-flex; margin-left: 4px; color: var(--pill-warning-ink); vertical-align: -2px; }
+/* In a dialog the notice sits on the dialog's own colour: a tone step shows its edge, so its text doesn't read as indented. */
+.modal .notice { background: var(--ground); }

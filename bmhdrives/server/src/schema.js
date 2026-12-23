@@ -164,4 +164,8 @@ export const MIGRATIONS = [
   ['0020-test-minutes', [
     'ALTER TABLE drives ADD COLUMN test_minutes INTEGER',
   ]],
+  // Virtual disks that went missing are put away (archived), as new ones now are: they were removed from their VM.
+  ['0021-archive-missing-virtual', [
+    "UPDATE drives SET archived = 1 WHERE missing = 1 AND archived = 0 AND (model LIKE 'QEMU%' OR model LIKE 'VBOX%' OR model LIKE 'VMware%' OR model LIKE 'Virtual%' OR model LIKE 'Msft Virtual%' OR model LIKE 'Red Hat VirtIO%')",
+  ]],
 ];

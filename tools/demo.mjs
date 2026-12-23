@@ -139,7 +139,7 @@ const HOSTS = [
     ],
     storage: { pools: [
       { name: 'tank', kind: 'zfs', size: 42e12, used: 24.6e12, free: 17.4e12, health: 'online', members: ['ata-WDC_WD140EDGZ-11B2DA2_9LG5K2RA', 'ata-WDC_WD140EDGZ-11B2DA2_9LG5M8TP', 'ata-WDC_WD140EDGZ-11B2DA2_Y5H3ZB1C'].map((m) => ({ path: `/dev/disk/by-id/${m}`, state: 'ONLINE' })), scan: 'scrub repaired 0B in 05:12:41 with 0 errors on Sun Dec 13 05:36:02 2026' },
-      { name: 'backup', kind: 'zfs', size: 8e12, used: 5.1e12, free: 2.9e12, health: 'online', members: [{ path: '/dev/disk/by-id/ata-ST8000VN004-2M2101_WSD4Q7RX', state: 'ONLINE' }], scan: 'scrub repaired 0B in 03:48:10 with 0 errors on Sun Dec 13 04:12:55 2026' },
+      { name: 'backup', kind: 'zfs', size: 8e12, used: 7.4e12, free: 0.6e12, health: 'online', members: [{ path: '/dev/disk/by-id/ata-ST8000VN004-2M2101_WSD4Q7RX', state: 'ONLINE' }], scan: 'scrub repaired 0B in 03:48:10 with 0 errors on Sun Dec 13 04:12:55 2026' },
       { name: 'apps', kind: 'zfs', size: 0.96e12, used: 0.21e12, free: 0.75e12, health: 'online', members: [{ path: '/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0R412873', state: 'ONLINE' }], scan: 'scrub repaired 0B in 00:04:12 with 0 errors on Sun Dec 13 00:28:30 2026' },
     ], arrays: [], volumes: [] },
     bays: { model: 'Garage NAS', preset: 'nas6', bays: { count: 6, cols: 6, orientation: 'vertical', form: '3.5' }, m2: { count: 2 }, place: ['b1', 'b2', 'b3', 'b4', 'b6', 'm1'] },

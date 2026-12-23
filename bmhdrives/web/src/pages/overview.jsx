@@ -7,7 +7,7 @@ import { JoinRequests } from '../joins.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { useApp, useLoad, Empty, GRADE, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { reducedMotion } from '../theme.js';
-import { badPools, poolTitle } from '../pools.js';
+import { badPools, fullPools, poolTitle } from '../pools.js';
 
 export function DriveCell({ d, brief, withType = brief }) {
   const tone = d.missing ? 'missing' : d.grade || '';
@@ -140,7 +140,7 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
       <td><DriveCell d={d} brief={showHost} withType /></td>
       {showHost && <td class="muted"><span class="host-name">{hosts?.get(d.host_id) && <HostIcon h={hosts.get(d.host_id)} size={14} />}{d.host_name}</span></td>}
       <td class="status-cell"><Pill tone={STATUS(d, quiet)[0]}>{STATUS(d, quiet)[1]}</Pill></td>
-      <td class={why?.(d) ? 'wrap' : ''}>{d.virtual ? <span class="muted" title="A virtual machine's disk: its health comes from the drive behind it">Virtual Disk</span> : GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class="sub">{why(d)}</span>}</td>
+      <td class={why?.(d) ? 'wrap' : ''}>{d.virtual ? <span class="muted" title="A virtual machine's disk: its health comes from the drive behind it">Virtual Disk</span> : GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class={`sub ${/^(Degraded|Faulted|Removed|Unavail|Offline)\b/.test(why(d)) ? 'neg-text' : ''}`}>{why(d)}</span>}</td>
       <td class="right num">{temp(d.temp, unit)}</td>
       <td class="right num">{bytes(d.capacity, 1)}</td>
       <td class="right num hide-lg">{age(d.power_on_hours)}</td>
@@ -256,6 +256,9 @@ export function Overview() {
       </div>
       {pools.map(({ host, pool }) => (
         <div class="reason unhealthy reasons" key={host.id + pool.name}><Icon name="alert" /><span>{poolTitle(pool)} on {host.name} is {String(pool.health).toLowerCase()}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
+      ))}
+      {fullPools(o.hosts).filter(({ pool }) => !pools.some((x) => x.pool === pool)).map(({ host, pool }) => (
+        <div class="reason replace_soon reasons" key={`full-${host.id}${pool.name}`}><Icon name="alert" /><span>{poolTitle(pool)} on {host.name} is {Math.round((pool.used / pool.size) * 100)}% full. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
       ))}
       {c.total > 0 && <HealthLine c={c} stuck={o.drives.filter((d) => d.test_stuck).length} />}
       {o.drives.length > 0 && <div class="filters">
