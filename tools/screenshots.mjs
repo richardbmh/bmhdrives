@@ -2,10 +2,12 @@
 // DevTools protocol. Set CHROME to the browser's path when it isn't in the usual macOS place.
 // Each route may end in |Button Text (click it first; more steps with more |, and |=text to type) and @width; THEME=plum (any theme id; it is saved to the demo account), MAXH=pixels,
 // MOTION=1 to keep animations on (as people see them), NOTICES=1 to show the self-test results of the last day (otherwise only ones that finish later),
-// HOST_MAP=name to open the app under a made-up host name that points at this computer.
+// HOST_MAP=name to open the app under a made-up host name that points at this computer, AUDIT=1 to list text that's
+// hard to read on its background (and anything wider than the window) in audit.json.
 // node tools/screenshots.mjs <base> <session token> <outdir> <route>...
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { AUDIT_JS } from './contrast-audit.mjs';
 const [base, token, out, ...routes] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const chrome = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${out}/profile`, '--window-size=1360,1000', '--hide-scrollbars', ...(process.env.HOST_MAP ? [`--host-resolver-rules=MAP ${process.env.HOST_MAP} 127.0.0.1`] : []), 'about:blank'], { stdio: 'ignore' });
@@ -32,6 +34,7 @@ await send('Page.navigate', { url: base + '/' }); await sleep(800);
 // The account's theme wins once signed in, so set it there too.
 await fetch(`${base.replace(/\/\/[^:/]+/, "//127.0.0.1")}/api/me`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: process.env.THEME || 'petrol' }) }).catch(() => {});
 await send('Runtime.evaluate', { expression: `localStorage.setItem('bmhdrives.session', ${JSON.stringify(token)}); localStorage.setItem('bmhdrives.theme', '${process.env.THEME || 'petrol'}'); ${process.env.NOTICES ? "localStorage.setItem('bmhdrives.test-notices', JSON.stringify({ from: 0, gone: [] }))" : "localStorage.removeItem('bmhdrives.test-notices')"}` });
+const audits = {};
 for (const r of routes) {
   const [spec, w] = r.split('@');
   const [route, ...clicks] = spec.split('|');
@@ -52,7 +55,9 @@ for (const r of routes) {
   const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height: h, scale: 1 }, captureBeyondViewport: true });
   const name = (spec.replace(/\W+/g, '_') || 'home') + (w ? `_${w}` : '') + '.png';
   writeFileSync(`${out}/${name}`, Buffer.from(shot.result.data, 'base64'));
+  if (process.env.AUDIT) { const a = await send('Runtime.evaluate', { expression: AUDIT_JS, returnByValue: true }); audits[name] = a.result?.result?.value ?? a.result?.exceptionDetails?.text; }
   console.log('saved', name, h);
 }
+if (process.env.AUDIT) writeFileSync(`${out}/audit.json`, JSON.stringify(audits, null, 1));
 console.log(logs.join('\n') || 'no console errors');
 ws.close(); chrome.kill();

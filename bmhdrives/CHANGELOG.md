@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.11 (2026-12-23)
+
+Restarts from BmhDrives say what they do and only restart, and fixes from testing every page in all 11 themes. Agent 1.0.7: update it from Hosts.
+
+**New**
+
+- **A restart only restarts.** When nothing is waiting and a host needs a restart, Restart Now no longer runs the package manager first, so nothing new installs without being shown. This needs agent 1.0.7; on an older agent the dialog says it installs anything that came out since the last check.
+- **A restart's window follows the restart.** It shows Sent, Restarting and Back Up, and marks Back Up once the host reports again after starting up.
+
+**Restarts**
+
+- The restart dialog names the reason, such as a newer kernel, instead of saying the last updates need it.
+- Starting a restart says Restarting (the host's name), not Updating.
+- The Install Updates button no longer shows, greyed out, when nothing is waiting and no restart is needed.
+- A host's line reads "up under an hour".
+
+**Every theme**
+
+- The Drives table and a host's drive list keep every column in view in a 1280-pixel window: the last self-test reads "Short, 40 min ago" there.
+- Schedules keeps its Run Now buttons in view in a 1280-pixel window.
+- A full or degraded pool's banner keeps the gap after its icon, and its second line starts under the text.
+- Add Host's chosen system keeps its note readable in the light themes (Daylight, Blossom, Linen).
+- Update Agents no longer spins behind its own question: it shows as busy only once you confirm.
+- On a phone, Security Checks and its Show All button share one line.
+
 ## 1.0.10 (2026-12-23)
 
 Agent updates show their progress, a machine that boots an older kernel no longer asks for another restart, and twelve fixes from testing 1.0.9. Agent 1.0.6: update it from Hosts.

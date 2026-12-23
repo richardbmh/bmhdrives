@@ -8,7 +8,7 @@ import { Icon, deviceIcon } from '../icons.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Popover, GroupHead, clockStr, timeStr } from '../ui.jsx';
-import { hostCommand } from './agents.jsx';
+import { hostCommand, older } from './agents.jsx';
 import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode, readRunLog, runStep, logHeading, cleanLogLine } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
@@ -175,7 +175,7 @@ export function HostUpdates({ id, host }) {
         </div>
         <div class="actions">
           {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton min={2000} class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
-          {can('admin') && s.installs !== false && <button class="btn primary" disabled={!s.can_update || Boolean(active) || !(s.pending || (s.reboot?.required && s.reboots !== false))} title={s.why_not || (!s.pending && !s.reboot?.required ? 'Nothing is waiting' : '')} onClick={() => setDialog(true)}><Icon name={!s.pending && s.reboot?.required ? 'refresh' : 'download'} size={16} />{!s.pending && s.reboot?.required && s.reboots !== false ? 'Restart…' : 'Install Updates…'}</button>}
+          {can('admin') && s.installs !== false && (s.pending || (s.reboot?.required && s.reboots !== false)) && <button class="btn primary" disabled={!s.can_update || Boolean(active) || !(s.pending || (s.reboot?.required && s.reboots !== false))} title={s.why_not || (!s.pending && !s.reboot?.required ? 'Nothing is waiting' : '')} onClick={() => setDialog(true)}><Icon name={!s.pending && s.reboot?.required ? 'refresh' : 'download'} size={16} />{!s.pending && s.reboot?.required && s.reboots !== false ? 'Restart…' : 'Install Updates…'}</button>}
         </div>
       </div>
       {s.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{s.error}</span></div>}
@@ -334,6 +334,13 @@ function Runs({ runs, onOpen }) {
 const CVE = (v) => v.aliases?.find((a) => /^CVE-/.test(a)) || v.id;
 
 const STEPS = ['Waiting', 'Checking', 'Downloading', 'Installing', 'Finished'];
+// A restart's own steps: sent to the host, restarting, back up (its agent reporting since it started again).
+const RESTART_STEPS = ['Sent', 'Restarting', 'Back Up'];
+export function restartStep(r) {
+  if (['waiting', 'queued'].includes(r.status)) return 0;
+  if (r.status !== 'done') return 1;
+  return r.host_back || r.reboot_required === 0 ? 3 : 1;
+}
 // The output as written, with the agent's own markers as headings and the lines that warn or fail marked.
 function LogLines({ log }) {
   return String(log).split('\n').map(cleanLogLine).map((l, i) => {
@@ -390,7 +397,16 @@ export function RunLog({ id, onClose }) {
             <span class="muted">{SOURCE[r.source] || r.source}{r.requested_by && r.source !== 'auto' ? ` by ${r.requested_by}` : ''} · {dateTime(r.created_at)}{took ? ` · took ${took} min` : ''}</span>
           </div>
           {r.precheck && r.precheck.packages > 0 && <SecurityCheck p={r.precheck} />}
-          {r.status !== 'cancelled' && (
+          {r.status !== 'cancelled' && restartRun(r) && (
+            <ol class="run-steps three" aria-label="Steps">
+              {RESTART_STEPS.map((name, i) => {
+                const n = restartStep(r);
+                const state = r.status === 'failed' && i === 1 ? 'failed' : n > i ? 'done' : n === i ? 'now' : 'later';
+                return <li key={name} class={state}><span class="dot">{state === 'done' ? <Icon name="check" size={12} /> : state === 'failed' ? <Icon name="close" size={12} /> : state === 'now' ? <span class="spin" /> : null}</span>{name === 'Back Up' && r.status === 'done' && r.reboot_required === 0 && !r.host_back ? 'Not Needed' : name}</li>;
+              })}
+            </ol>
+          )}
+          {r.status !== 'cancelled' && !restartRun(r) && (
             <ol class="run-steps" aria-label="Steps">
               {STEPS.slice(1).map((name, i) => {
                 const n = i + 1;
@@ -451,11 +467,13 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
   const count = mode === 'all' ? s.pending : s.security;
   const restarts = reboot && s.reboots !== false;
   const guests = s.guests ? ` Its ${s.guests} VM${s.guests === 1 ? '' : 's'} and container${s.guests === 1 ? '' : 's'} stop for the restart and start again if they’re set to start at boot.` : '';
-  const what = restartOnly ? `${s.name} has no updates waiting, but the last ones need a restart to finish. It restarts a minute after you confirm.${guests}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`} Once started, updates can’t be stopped.`;
+  const installsFirst = restartOnly && older(s.agent_version, '1.0.7');
+  const why = s.reboot?.full || s.reboot?.reason;
+  const what = restartOnly ? `${s.name} has no updates waiting, but it needs a restart${why ? `: ${String(why).replace(/^./, (c) => c.toLowerCase()).replace(/\.?$/, '.')}` : '.'} It restarts a minute after you confirm.${guests}${installsFirst ? ` Its agent (${s.agent_version}) runs the package manager first and installs anything that has come out since the last check. From agent 1.0.7 a restart installs nothing.` : ' Nothing installs.'}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`} Once started, updates can’t be stopped.`;
   const start = async () => {
     try {
       const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, password: pw.password } });
-      toast(`Updating ${s.name}`, 'positive');
+      toast(restartOnly ? `Restarting ${s.name}` : `Updating ${s.name}`, 'positive');
       onDone?.(); onClose();
       // Its window opens at once, so the check and the host's output can be followed as they come.
       if (out?.run?.id) onStarted?.(out.run.id);

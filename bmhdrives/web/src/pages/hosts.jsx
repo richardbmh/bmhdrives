@@ -64,6 +64,8 @@ export function Hosts() {
   const pendingAny = Object.values(d?.updates || {}).some((u) => Date.now() - u.created_at < 10 * 60000 && (['pending', 'sent'].includes(u.status) || (u.status === 'done' && Date.now() - (u.done_at || 0) < 90000)));
   useEffect(() => setFast(pendingAny), [pendingAny]);
   const updatable = every.filter((h) => !h.local).map((h) => [h, agentState(h, latest)]).filter(([, s]) => s.canUpdate && s.status !== 'off' && ((s.outdated && !s.viaApp) || s.secure === false));
+  // Busy only once confirmed: while the question is open, the button behind it stays as it was.
+  const [sending, setSending] = useState(false);
   const updateAll = async () => {
     // Names the hosts, and the out-of-date ones this can't update (their agent comes with an image or an app).
     const names = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
@@ -73,7 +75,8 @@ export function Hosts() {
     const left = [image.length && `${names(image)}, whose Docker agent${image.length === 1 ? ' is' : 's are'} older than 1.0.4 and can’t update from here: pull the new image once, and later updates come from BmhDrives`, ha.length && `${names(ha)}: update it in Home Assistant`].filter(Boolean).join('. ');
     if (!(await confirmAsk(`Update the agent on ${names(updatable.map(([h]) => h.name))} to ${latest}? Each downloads it from this server, checks it and restarts.${left ? ` Not included: ${left}.` : ''}`, { title: `Update ${updatable.length} Agent${updatable.length === 1 ? '' : 's'}?`, yes: 'Update' }))) return;
     let sent = 0;
-    for (const [h] of updatable) if (await sendUpdate(h, null, { quiet: true })) sent++;
+    setSending(true);
+    try { for (const [h] of updatable) if (await sendUpdate(h, null, { quiet: true })) sent++; } finally { setSending(false); }
     if (sent) toast(`Updating ${sent} agent${sent === 1 ? '' : 's'}. Each row shows how it’s going.`, 'positive');
     q.reload();
   };
@@ -91,7 +94,7 @@ export function Hosts() {
       <div class="title-row">
         <div><h1>Hosts</h1><p class="lede">{lede}</p></div>
         {admin && <div class="actions">
-          {updatable.length > 0 && <BusyButton class="btn" onClick={updateAll}><Icon name="download" size={16} />Update Agents ({updatable.length})</BusyButton>}
+          {updatable.length > 0 && <button type="button" class="btn" disabled={sending} onClick={updateAll}>{sending ? <span class="spin" /> : <Icon name="download" size={16} />}Update Agents ({updatable.length})</button>}
           <a class="btn primary" href="#/hosts/add"><Icon name="plus" size={16} />Add Host</a>
         </div>}
       </div>
@@ -166,7 +169,7 @@ export function Host({ id, tab, from }) {
         <div class="hero">
           <HostLogo h={h} hero />
           <div><h1>{h.name} <HostStatus h={h} /></h1>
-            <p>{[osLine(h), h.kind && h.kind !== 'machine' && kindLabel(h.kind, virtType(h)), cpuName(sys.cpu), sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`, sys.uptime_s && `up ${age(sys.uptime_s / 3600)}`].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
+            <p>{[osLine(h), h.kind && h.kind !== 'machine' && kindLabel(h.kind, virtType(h)), cpuName(sys.cpu), sys.memory_bytes && `${bytes(sys.memory_bytes, 0)} memory`, sys.uptime_s && (sys.uptime_s < 3600 ? 'up under an hour' : `up ${age(sys.uptime_s / 3600)}`)].filter(Boolean).join(' · ') || 'Waiting for the first report'}</p></div>
         </div>
         {t === 'drives' && can('operator') && !h.disabled && !updatesOnly && <div class="actions"><BusyButton min={2000} class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</BusyButton></div>}
       </div>

@@ -129,3 +129,4 @@ table.rows.updates-table td.num .faint { white-space: normal; }
 .popover { max-width: calc(100vw - 24px); }
 .popover .pop-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .popover > p { margin: 0; }
+.run-steps.three { grid-template-columns: repeat(3, 1fr); }

@@ -698,3 +698,23 @@ test('a host that boots an older kernel reads restart not needed, with why; the 
   const n = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'old-nas');
   assert.equal(n.state, 'failed'); assert.match(n.error, /Pull the new agent image once/); assert.doesNotMatch(n.error, /ENOENT/);
 });
+
+test('a restart with nothing waiting: the agent is told to only restart, the run says so, and shows when the host is back', async () => {
+  const h = await newHost('restart-box');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, pending: [], reboot: { required: true, reason: 'Kernel 6.8.12-5-pve is installed; 6.8.12-4-pve is running' } } });
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', reboot: 'if-needed', confirm: 'restart-box' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const cmd = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((c) => c.action === 'os_update');
+  assert.deepEqual(cmd.args, { run: r.data.run.id, mode: 'all', reboot: 'if-needed', restart_only: true });
+  await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: cmd.id, ok: true, message: 'Restarting' } });
+  await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run: r.data.run.id, offset: 0, log: 'Nothing to install. Restarting if this machine still needs it.\n', done: true, exit: 0, ok: true, pending: 0, security: 0, reboot_required: true, reboot: 'in a minute' } });
+  const run = async () => (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run;
+  const done = await run();
+  assert.equal(done.message, 'Restarting in a minute.');
+  assert.equal(done.host_back, false);
+  assert.equal(done.host_system, undefined, 'only whether it is back, not the host’s details');
+  await new Promise((ok) => setTimeout(ok, 20));
+  await call('/api/agent/report', { method: 'POST', token: h.key, body: { drives: [], system: { hostname: 'restart-box', platform: 'linux', os: 'Debian GNU/Linux 12 (bookworm)', uptime_s: 0 }, agent_version: '0.6.0', agent: agentInfo() } });
+  assert.equal((await run()).host_back, true);
+});

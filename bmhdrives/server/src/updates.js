@@ -533,7 +533,9 @@ async function sendRun(run) {
     await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates held back on ${h.name}`, message: `The new versions carry a known exploited vulnerability (${which}) that ${h.name} doesn’t have now. Install them by hand if you still want them.` });
     throw new HttpError(409, `Held back: the new versions carry a known exploited vulnerability (${which}).`);
   }
-  const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot } });
+  // A restart with nothing waiting runs no package manager on agents that know restart_only (1.0.7 on).
+  const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
+  const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot, ...(restartOnly ? { restart_only: true } : {}) } });
   await db.run("UPDATE update_runs SET status = 'queued', command_id = ?, last_activity = ? WHERE id = ?", [c.id, Date.now(), run.id]);
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });
 }
@@ -663,7 +665,9 @@ export async function runProgress(host, b) {
     const rebootNote = typeof b.reboot === 'string' ? b.reboot.slice(0, 120) : null;
     reboot = rebootNote === 'in a minute' && run.reboot === 'if-needed';
     if (reboot) await db.run('UPDATE hosts SET away_until = ? WHERE id = ?', [Date.now() + 20 * 60000, host.id]);
-    const msg = ok ? [`Finished.`, b.reboot_required ? (reboot ? 'Restarting to finish.' : rebootNote ? `Restart ${rebootNote}.` : 'A restart is needed to finish.') : null].filter(Boolean).join(' ')
+    const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
+    const msg = ok && restartOnly ? (reboot ? 'Restarting in a minute.' : b.reboot_required ? 'It still needs a restart, but restarts aren’t allowed on this machine.' : 'It no longer needs a restart, so it wasn’t restarted.')
+      : ok ? [`Finished.`, b.reboot_required ? (reboot ? 'Restarting to finish.' : rebootNote ? `Restart ${rebootNote}.` : 'A restart is needed to finish.') : null].filter(Boolean).join(' ')
       : `Failed (exit code ${exit ?? 'unknown'}). The end of the output shows why.`;
     await finishRun(run, { status: ok ? 'done' : 'failed', message: msg, exit, after: { pending: b.pending, security: b.security }, rebootRequired: Boolean(b.reboot_required) });
   } else bus.emit('changed', { kinds: ['updates'], host: host.id });

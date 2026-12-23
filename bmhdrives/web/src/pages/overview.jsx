@@ -30,7 +30,7 @@ export function LastTest({ t, supported }) {
   const name = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Test';
   const tone = t.status === 'passed' ? 'positive' : t.status === 'failed' ? 'negative' : 'warning';
   // "Passed", and under it "Short, 20 hours ago".
-  return <span class="last-test"><Pill tone={tone} icon={t.status === 'passed' ? 'check' : t.status === 'failed' ? 'alert' : 'close'}>{t.status === 'passed' ? 'Passed' : t.status === 'failed' ? 'Failed' : 'Stopped'}</Pill><span class="sub">{name}{t.finished_at ? <>, <Ago ts={t.finished_at} /></> : null}</span></span>;
+  return <span class="last-test"><Pill tone={tone} icon={t.status === 'passed' ? 'check' : t.status === 'failed' ? 'alert' : 'close'}>{t.status === 'passed' ? 'Passed' : t.status === 'failed' ? 'Failed' : 'Stopped'}</Pill><span class="sub">{name}{t.finished_at ? <>, <Ago ts={t.finished_at} short /></> : null}</span></span>;
 }
 
 export function Warranty({ d }) {
