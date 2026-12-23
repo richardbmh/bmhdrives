@@ -33,7 +33,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.0.2';
 const CAPS = ['update', 'tls', 'reading', 'power', 'packages'];
 const HA_OPTIONS = '/data/options.json';
 

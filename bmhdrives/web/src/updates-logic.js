@@ -68,3 +68,5 @@ export function filtersHash(f, base = '#/updates') {
 // security updates, or, when none can, the hosts that can take any updates.
 const takes = (h, mode) => h.can_update && h.modes?.includes(mode) && (!h.allowed_modes || h.allowed_modes.includes(mode)) && (mode === 'all' ? h.pending : h.security) > 0;
 export const readyCount = (hosts) => hosts.filter((h) => takes(h, 'security')).length || hosts.filter((h) => takes(h, 'all')).length;
+// Which kind that run installs, for the button's label: security updates when any host can take them.
+export const readyMode = (hosts) => (hosts.some((h) => takes(h, 'security')) ? 'security' : 'all');

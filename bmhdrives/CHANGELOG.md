@@ -2,9 +2,47 @@
 
 ## 1.0.6 (2026-12-23)
 
-Fixes from testing the live app in a browser. Agent 1.0.1, unchanged.
+Fixes from testing the live app in a browser, a second pass over every page, and a detailed review of a live install. Agent 1.0.2: update agents to see which drive each pool member is on.
 
-**Drives**
+**Pools and drive health**
+
+- **A degraded pool is news.** A ZFS pool or RAID array that is degraded, faulted or missing a member now shows at the top of the Drives page, on its host (with the drive and the last scrub's errors), and as a Pool Degraded pill in Hosts. It is a notification of its own (Pool Degraded, on by default; Pool Back Online, off by default), sent once, not at every reading.
+- **Pools say which drive is which.** Each member shows the drive's name and state, and the last scrub reads "Last scrub Dec 16: 2 errors, took 5 hr 31 min" instead of zpool's own line.
+- **SSDs are graded as SSDs.** A SATA SSD is no longer graded with hard-drive failure rates: one reallocated sector made a healthy SSD Unhealthy. Its errors still count (Replace Soon, "1 (should be 0)"), and no Unhealthy date is projected from a hard drive's odds.
+- **No false past failure.** An attribute whose worst value reads 0 beside a perfect current value (Intel SSDs report it so) is noted, not graded Replace Soon.
+- **Maker-specific attributes use smartctl's own name** (Percent Lifetime Remain on Crucial, Wear Leveling Count on Samsung) instead of a general name that meant something else, and life used and data written are read from them where the drive has no standard ones.
+- **A stuck self-test says so.** A self-test that hasn't moved in half an hour (six hours for a long one) shows as Test Stuck on Drives and "seems stuck" on the drive, with when it last moved and what to do.
+- **Self-test dates past 65,535 hours are right.** A drive whose power-on counter has gone past 65,535 hours listed its newest self-tests as years old, and stopped recording new ones. Both are fixed.
+
+**Updates**
+
+- The main button says what it installs: Install Security Updates On 3 Hosts or Install Updates On 3 Hosts.
+- Each host's line reads "8 updates (3 for security)".
+- A host opened from Updates goes back to Updates, and the sidebar keeps Hosts or Updates lit as you came.
+
+**Hosts**
+
+- **Delete Host asks you to type the host's name,** like other steps that can't be undone.
+- A host whose drives are read by This Server shows Updates Only in the Drives column.
+- The host's Drives table fits its Warranty column: the drive's type moves under its name.
+- The Wake Hours help says what 0 and empty mean.
+
+**Schedules, settings and the rest**
+
+- **A schedule's last run lists what it skipped and why** (asleep, host offline, a test already running), under Last Run.
+- **Wake Sleeping Drives** is one switch in Settings and About, instead of a setting worded as its opposite.
+- About no longer shows "Not scheduled" for a moment while it loads.
+- Users shows each person's role and how they sign in (Password only, Password and code) in their own columns.
+- Activity names every kind of change (Sign-In, Two-Factor On, Schedule Run, Schedule Changed, API Key Added and the rest), marks only failures and deletions in red, and says when a search matches nothing.
+- Alerts history shows 20 a page.
+- Bays: the fields are labelled Layout and Name.
+- Agents: Up To Date and Last Update Failed.
+- A drive's attribute units read 98% and 41°C, without a space; an LBA error line ends its sentence before "First error at LBA".
+- Warranty dates read Sep 14, 2027.
+- A chart's top line is never below its highest value, and a week on a phone shows a date every three days.
+- **Loading looks like the page.** While a page loads it shows a flat outline of its title, buttons, filters, tiles and rows, full width, instead of grey cards at half width. Activity no longer says "No activity yet" while it loads, and Hosts no longer shows empty headings.
+
+**Drives page**
 
 - **Self-test pop-ups stay current.** A passed self-test pops up only for half an hour after it ends, and several at once show as one line ("4 self-tests passed"). Failed and stopped ones still stay until dismissed. The pop-ups now sit at the bottom right, clear of the sidebar, and behind open dialogs and panels so they never cover a form.
 - **The Drives table fits the page.** Its Type moves under each drive's name (the Show buttons still filter by it), so Last Self-Test is no longer cut off.

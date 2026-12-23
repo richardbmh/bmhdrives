@@ -303,3 +303,9 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
 .load-older { text-align: center; margin-top: 14px; }
 /* The tab strip scrolls sideways on a phone, which clips an outline drawn outside a tab: keep it inside. */
 .tabs a:focus-visible { outline-offset: -2px; }
+
+/* Schedules: what a run left out, under Last Run. */
+details.skipped { margin-top: 4px; font-size: 13px; }
+details.skipped summary { cursor: pointer; color: var(--warning); list-style: none; }
+details.skipped summary::-webkit-details-marker { display: none; }
+details.skipped ul { margin: 6px 0 0; padding-left: 16px; max-width: 360px; white-space: normal; }

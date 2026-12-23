@@ -149,6 +149,28 @@ export async function agentAuth(req) {
   return host;
 }
 
+// ZFS pools and RAID arrays: healthy is ONLINE (zfs) or healthy (mdraid, Storage Spaces).
+export const poolBad = (p) => Boolean(p?.health) && !['online', 'healthy'].includes(String(p.health).toLowerCase());
+// The drive a pool member sits on, by the disk the agent resolved for it (agent 1.0.2 and later).
+export const memberDrive = (m, drives) => (m?.disk ? drives.find((d) => d.device === m.disk) : null);
+
+// A pool or array that turns degraded (or worse) is news; so is one that's healthy again.
+async function poolChanges(host, before, after, drives = []) {
+  const old = new Map([...(before?.pools || []), ...(before?.arrays || [])].map((p) => [p.name, p]));
+  for (const p of [...(after.pools || []), ...(after.arrays || [])]) {
+    const was = old.get(p.name);
+    const label = p.kind === 'zfs' ? 'pool' : 'array';
+    if (poolBad(p) && (!was || !poolBad(was) || was.health !== p.health)) {
+      const bad = (p.members || []).filter((m) => m.state && !/^(ONLINE|AVAIL|INUSE)$/i.test(m.state));
+      const which = bad.map((m) => { const d = memberDrive(m, drives); return `${d ? `${d.label || d.model || d.device} (${d.device})` : m.disk || m.path}: ${String(m.state).toLowerCase()}`; });
+      await emit('pool_degraded', { level: /faulted|unavail|removed|failed/i.test(p.health) ? 'critical' : 'warning', host, title: `The ${p.name} ${label} on ${host.name} is ${String(p.health).toLowerCase()}`,
+        message: [which.join('\n'), p.scan ? `Last scrub: ${p.scan}` : null, 'Check it on the host, and replace the drive that is failing.'].filter(Boolean).join('\n') });
+    } else if (!poolBad(p) && was && poolBad(was)) {
+      await emit('pool_ok', { level: 'positive', host, title: `The ${p.name} ${label} on ${host.name} is healthy again` });
+    }
+  }
+}
+
 // A report from an agent or from this server's own collector.
 export async function receiveReport(host, report, ip = null, secure = null) {
   if (!report || !Array.isArray(report.drives)) throw new HttpError(400, 'The report couldn’t be read.');
@@ -172,6 +194,11 @@ export async function receiveReport(host, report, ip = null, secure = null) {
     virt: a.virt && typeof a.virt === 'object' && ['machine', 'vm', 'container'].includes(a.virt.kind) ? { kind: a.virt.kind, type: a.virt.type ? String(a.virt.type).slice(0, 30) : null } : null,
   }) : null;
   await db.run('UPDATE hosts SET secure = COALESCE(?, secure), agent_info = COALESCE(?, agent_info) WHERE id = ?', [secure == null ? null : secure ? 1 : 0, info, host.id]);
+  if (report.storage) {
+    const before = typeof host.storage === 'string' ? parseJson(host.storage, null) : host.storage || null;
+    const drives = await db.all('SELECT id, device, label, model FROM drives WHERE host_id = ?', [host.id]);
+    await poolChanges(host, before, report.storage, drives).catch((e) => log.warn(`${host.name}: ${e.message}`));
+  }
   const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);
   if (wasOffline) await emit('host_back', { level: 'positive', host: fresh, title: `${fresh.name} is reporting again` });
   const { anyRunning } = await ingestReport(fresh, report);

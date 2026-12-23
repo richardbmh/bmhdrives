@@ -8,7 +8,7 @@ import {
   setupCodeRequired, setupAllowed, haCanSetUp, clearSetupCode, loginSecondStep, useSecondFactor, hasTwoFactor, atLeast,
 } from './auth.js';
 import { newSecret, otpauthUri, matchStep, newRecoveryCodes, hashRecovery } from './totp.js';
-import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive } from './drives.js';
+import { listDrives, getDrive, driveDetail, counts, warrantyEnd, publicDrive, fullHours } from './drives.js';
 import {
   listHosts, publicHost, createHost, newHostKey, agentAuth, receiveReport, poll, commandResult, requestTest, abortTest,
   requestReport, cleanOptions, cleanLayout, intervalFor, touch, localHost, readingFor, requestUpdate, agentRelease, lastUpdates, sleepingDrives, checkTestable,
@@ -346,7 +346,10 @@ router.get('/api/drives/:id/history', auth, async (req) => {
 
 router.get('/api/drives/:id/tests', auth, async (req) => {
   const d = await mustDrive(req.params.id);
-  return { tests: await db.all('SELECT * FROM tests WHERE drive_id = ? ORDER BY COALESCE(requested_at, 0) DESC, COALESCE(hours, 0) DESC LIMIT 200', [d.id]) };
+  // Newest first, by when each ran (a log entry's time is worked out from its hours), with the drive's
+  // age at the time as a full count even where the log's counter started again past 65,535.
+  const rows = await db.all('SELECT * FROM tests WHERE drive_id = ? ORDER BY COALESCE(requested_at, finished_at, 0) DESC, COALESCE(hours, 0) DESC LIMIT 200', [d.id]);
+  return { tests: rows.map((t) => ({ ...t, age_hours: fullHours(d.power_on_hours, t.hours) })) };
 });
 
 router.get('/api/drives/:id/raw', auth, async (req) => {

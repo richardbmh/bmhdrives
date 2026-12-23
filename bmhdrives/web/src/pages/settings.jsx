@@ -26,7 +26,7 @@ export function SettingsFrame({ at, children }) {
 export function Settings({ tab }) {
   const { reloadMeta } = useApp();
   const q = useLoad(() => api('api/settings'), []);
-  if (!q.data) return <Skeleton tiles={0} rows={5} title={false} />;
+  if (!q.data) return <Skeleton form rows={6} title={false} />;
   if (tab === 'backups') return <Backups />;
   if (tab === 'connections') return <><HttpsSection /><HomeAssistant s={q.data} onSaved={q.reload} /><ApiKeys /></>;
   return <Prefs s={q.data} onSaved={() => { q.reload(); reloadMeta(); }} />;
@@ -91,7 +91,7 @@ function Prefs({ s, onSaved }) {
         </div>
         <SwitchRow title="Leave Sleeping Drives Asleep" desc="Read them when they next wake. Saves wear." checked={f.standby} onChange={set('standby')} />
         {f.standby && <>
-          <SwitchRow title="Never Wake A Sleeping Drive" desc="Off: wake it every few hours so it’s still read." checked={f.wakeHours === 0} onChange={(v) => setF({ ...f, wakeHours: v ? 0 : 24 })} />
+          <SwitchRow title="Wake Sleeping Drives" desc="Off: a sleeping drive is read only when it next spins. On: woken every few hours so it’s still read." checked={f.wakeHours !== 0} onChange={(v) => setF({ ...f, wakeHours: v ? 24 : 0 })} />
           <div class="form-grid">
             <Field label="Look For New Drives Every" help="Looking can wake drives">{(id) => <Num id={id} value={f.scanHours} onInput={set('scanHours')} unit="hours" />}</Field>
             {f.wakeHours !== 0 && <Field label="Wake Sleeping Drives Every">{(id) => <Num id={id} value={f.wakeHours} onInput={set('wakeHours')} unit="hours" />}</Field>}
@@ -204,7 +204,7 @@ function Backups() {
   const [bpw, setBpw] = useState(''); // a new password for saved backups
   const [clearing, setClearing] = useState(false);
   const me = useConfirmPassword('Changing this password asks for yours again', Boolean(bpw) || clearing);
-  if (!q.data) return null;
+  if (!q.data) return <Skeleton rows={4} title={false} cols={3} />;
   const list = q.data.backups;
   const k = keep ?? q.data.keep;
   const saveKeep = async () => { try { await api('api/settings/prefs', { method: 'PUT', body: { backupKeep: k } }); toast('Saved', 'positive'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };

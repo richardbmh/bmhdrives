@@ -9,7 +9,7 @@ import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead, clockStr } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
-import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount } from '../updates-logic.js';
+import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -34,7 +34,7 @@ export const autoLine = (a) => (a?.enabled ? `${a.mode === 'all' ? 'All' : 'Secu
 const vulnLine = (v) => [v?.kev && `${v.kev} exploited`, v?.critical && `${v.critical} critical`, v?.high && `${v.high} high`].filter(Boolean).join(', ');
 // The same count as the host's Updates tab: exploited, or critical and high with a fix out.
 const urgentLine = (v) => (v?.urgent ? `${v.urgent} urgent vulnerabilit${v.urgent === 1 ? 'y' : 'ies'}` : null);
-const updatesLine = (h) => (h.pending == null ? null : !h.pending ? 'nothing waiting' : h.security ? `${h.security} security of ${h.pending} update${h.pending === 1 ? '' : 's'}` : `${h.pending} update${h.pending === 1 ? '' : 's'}, none for security`);
+const updatesLine = (h) => (h.pending == null ? null : !h.pending ? 'nothing waiting' : `${h.pending} update${h.pending === 1 ? '' : 's'} (${h.security ? `${h.security} for security` : 'none for security'})`);
 const unchecked = (h) => ['waiting', 'agent_old', 'unsupported'].includes(h.state);
 
 // What's waiting on a host: the most serious thing first, then the rest in grey.
@@ -65,7 +65,7 @@ export function Updates() {
   const [open, setOpen] = useState(null);
   const [showCurrent, setShowCurrent] = useState(false);
   const [dialog, setDialog] = useState(null); // { host } or { all: true }
-  if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton tiles={0} rows={6} />;
+  if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton rows={6} action filters tiles={1} cols={3} />;
   const { hosts } = q.data;
   const filtering = isFiltering(f);
   const clear = () => setFilters(NO_FILTERS);
@@ -81,7 +81,7 @@ export function Updates() {
         <div><h1>Updates</h1><p class="lede">{headline(hosts)}</p></div>
         <div class="actions">
           {can('operator') && hosts.length > 0 && <BusyButton min={2000} class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
-          {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install On {ready} Host{ready === 1 ? '' : 's'}…</button>}
+          {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install {readyMode(hosts) === 'security' ? 'Security Updates' : 'Updates'} On {ready} Host{ready === 1 ? '' : 's'}…</button>}
         </div>
       </div>
       {hosts.length > 0 && <ScoreLine posture={q.data.posture} />}
@@ -135,7 +135,7 @@ export function Updates() {
             <dt>Last Checked</dt><dd>{sel.checked_at ? ago(sel.checked_at) : 'Never'}</dd>
           </dl>
           {canInstall(sel) && <button class="btn primary" onClick={() => setDialog({ host: sel })}>Install Updates…</button>}
-          <a class="btn" href={`#/h/${sel.id}/updates`}>Packages, Checks And History</a>
+          <a class="btn" href={`#/updates/${sel.id}`}>Packages, Checks And History</a>
           {!canInstall(sel) && sel.why_not && (sel.pending || sel.state === 'agent_old') ? <p class="muted">{sel.why_not}</p> : null}
         </Drawer>
       )}
@@ -581,7 +581,7 @@ const setHidden = async (id, hidden, onChange) => {
 function HiddenHosts({ list, admin, onChange }) {
   return (
     <p class="muted hidden-hosts">
-      Left off this page: {list.map((h, i) => <span key={h.id}>{i ? ', ' : ''}<a href={`#/h/${h.id}/updates`}>{h.name}</a></span>)}.
+      Left off this page: {list.map((h, i) => <span key={h.id}>{i ? ', ' : ''}<a href={`#/updates/${h.id}`}>{h.name}</a></span>)}.
       {admin && list.length === 1 && <> <button type="button" class="btn small quiet" onClick={() => setHidden(list[0].id, false, onChange)}>Show Again</button></>}
     </p>
   );

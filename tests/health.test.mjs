@@ -105,3 +105,41 @@ test('a device name or type that starts with a dash never reaches smartctl', asy
 test('agent text in Markdown notifications stays literal', () => {
   assert.equal(markdownEscape('[click](http://x) *bold*'), '\\[click\\]\\(http://x\\) \\*bold\\*');
 });
+
+// A SATA SSD's smartctl output, with the attributes a test needs.
+const ssd = (attrs, extra = {}) => ({
+  device: { name: '/dev/sda', type: 'sat', protocol: 'ATA' }, model_name: 'Test SSD 128GB', serial_number: 'T1', rotation_rate: 0,
+  user_capacity: { bytes: 128e9 }, logical_block_size: 512, smart_status: { passed: true }, power_on_time: { hours: 100 },
+  ata_smart_attributes: { table: attrs.map(([id, name, value, worst, thresh, raw, when = '-']) => ({ id, name, value, worst, thresh, raw: { value: raw, string: String(raw) }, when_failed: when === '-' ? '' : when })) },
+  ...extra,
+});
+
+test('an SSD is not graded with hard-drive failure rates', () => {
+  // One pending and one reallocated sector: a hard drive's odds would call this Unhealthy.
+  const r = assess(ssd([[5, 'Reallocated_Sector_Ct', 100, 100, 50, 1], [197, 'Current_Pending_Sector', 100, 100, 50, 1]]));
+  assert.equal(r.grade, 'replace_soon', JSON.stringify(r.reasons));
+  assert.ok(!r.reasons.some((x) => /fail within a year/.test(x.text)));
+  assert.ok(r.attributes.every((a) => a.failure_rate == null));
+});
+
+test('a worst value of 0 beside a perfect current value is not a past failure', () => {
+  // Intel SSDs report it so; smartctl marks it as failed in the past.
+  const r = assess(ssd([[175, 'Power_Loss_Cap_Test', 100, 0, 10, 0, 'past'], [176, 'Erase_Fail_Count', 100, 0, 10, 0, 'past']]));
+  assert.equal(r.grade, 'healthy', JSON.stringify(r.reasons));
+  assert.equal(r.attributes.find((a) => a.id === '175').status, 'watch');
+  // A real past failure (a value that dropped and recovered) still counts.
+  assert.equal(assess(ssd([[176, 'Erase_Fail_Count', 98, 5, 10, 3, 'past']])).grade, 'replace_soon');
+});
+
+test('maker-specific attributes use smartctl’s name, and give life used and data written', () => {
+  const crucial = assess(ssd([[202, 'Percent_Lifetime_Remain', 66, 66, 1, 34]]));
+  assert.equal(crucial.attributes.find((a) => a.id === '202').name, 'Percent Lifetime Remain');
+  assert.equal(crucial.metrics.wear_pct, 34);
+  const samsung = assess(ssd([[177, 'Wear_Leveling_Count', 89, 89, 0, 384], [241, 'Total_LBAs_Written', 99, 99, 0, 1000]]));
+  assert.equal(samsung.attributes.find((a) => a.id === '177').name, 'Wear Leveling Count');
+  assert.equal(samsung.metrics.wear_pct, 11);
+  assert.equal(samsung.metrics.bytes_written, 512000);
+  // A hard drive keeps the general name and its failure rates.
+  const hdd = assess({ ...ssd([[197, 'Current_Pending_Sector', 100, 100, 0, 8]]), rotation_rate: 7200 });
+  assert.equal(hdd.grade, 'unhealthy');
+});

@@ -148,4 +148,12 @@ export const MIGRATIONS = [
       WHERE kind = 'drive_new' AND host_id IN (SELECT id FROM hosts) AND title LIKE 'New drive on %:%'
       AND substr(title, 14, instr(title, ':') - 14) <> (SELECT name FROM hosts WHERE id = events.host_id)`,
   ]],
+  // When a running self-test last moved, so one stuck at the same percent can be told apart.
+  ['0017-test-progress', [
+    'ALTER TABLE drives ADD COLUMN test_moved_at INTEGER',
+  ]],
+  // Scheduled runs keep what they left out, and why.
+  ['0018-schedule-skipped', [
+    'ALTER TABLE schedules ADD COLUMN last_skipped TEXT',
+  ]],
 ];

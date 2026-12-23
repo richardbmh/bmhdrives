@@ -48,6 +48,9 @@ function transform(id, value, raw, rawString) {
   return raw;
 }
 
+// Attribute numbers whose meaning depends on the maker (mostly SSD wear and life counters).
+const VENDOR_IDS = new Set([170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 202, 230, 231, 232, 233, 234, 235, 241, 242, 245, 246, 247, 248, 249, 250, 251, 252]);
+
 function bucketRate(meta, v) {
   for (const [lo, hi, rate] of meta.thresholds || []) if (lo <= v && v <= hi) return rate;
   return null;
@@ -189,21 +192,43 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
     metrics.bytes_written = w != null ? w * lbs : null;
     metrics.bytes_read = r != null ? r * lbs : null;
     metrics.wear_pct = ataStat(info, 7, 0x08);
-    for (const a of info.ata_smart_attributes?.table || []) {
+    const table = info.ata_smart_attributes?.table || [];
+    // SSDs that keep no device statistics still report their wear and writes as attributes, under
+    // their maker's names (smartctl's drive database knows which).
+    const named = (re) => table.find((a) => re.test(a.name || ''));
+    const solid = id.type !== 'hdd';
+    if (metrics.wear_pct == null && solid) {
+      const left = named(/^(Wear_Leveling_Count|Percent_Lifetime_Remain|Media_Wearout_Indicator|SSD_Life_Left|Remaining_Lifetime_Perc|Percent_Life_Remaining)$/i);
+      if (left && left.value > 0 && left.value <= 100) metrics.wear_pct = 100 - left.value;
+    }
+    if (metrics.bytes_written == null) {
+      const lba = named(/^Total_LBAs_Written$/i); const mib = named(/^Host_Writes_32MiB$/i); const gib = named(/^(Host_Writes_GiB|Lifetime_Writes_GiB|Total_Writes_GiB)$/i);
+      metrics.bytes_written = lba ? num(lba.raw?.value) * lbs : mib ? num(mib.raw?.value) * 32 * 2 ** 20 : gib ? num(gib.raw?.value) * 2 ** 30 : null;
+    }
+    for (const a of table) {
       const meta = META.ata[a.id];
       const raw = num(a.raw?.value) ?? 0;
       const tv = transform(a.id, a.value, raw, a.raw?.string);
+      // Some numbers mean different things to different makers (on Crucial SSDs 202 is life used, on
+      // Samsung's 177 is wear leveling): where smartctl names the attribute for this drive, that name
+      // is used, without the general description that would not fit.
+      const own = a.name && !/^Unknown/i.test(a.name) ? a.name.replace(/_/g, ' ') : null;
+      const vendor = own && VENDOR_IDS.has(a.id) && own.toLowerCase().replace(/[^a-z]/g, '') !== (meta?.name || '').toLowerCase().replace(/[^a-z]/g, '');
       const row = {
-        id: String(a.id), name: meta?.name || a.name?.replace(/_/g, ' ') || `Attribute ${a.id}`, value: a.value, worst: a.worst, thresh: a.thresh,
-        raw, raw_string: a.raw?.string ?? String(raw), when_failed: a.when_failed || '', critical: Boolean(meta?.critical),
-        description: meta?.description || '', unit: meta?.unit || null, status: 'ok', reason: '', failure_rate: null, ignored: skip.has(String(a.id)),
+        id: String(a.id), name: vendor ? own : meta?.name || own || `Attribute ${a.id}`, value: a.value, worst: a.worst, thresh: a.thresh,
+        raw, raw_string: a.raw?.string ?? String(raw), when_failed: a.when_failed || '', critical: vendor ? false : Boolean(meta?.critical),
+        description: vendor ? 'Named by smartctl for this drive’s maker.' : meta?.description || '', unit: vendor ? null : meta?.unit || null, status: 'ok', reason: '', failure_rate: null, ignored: skip.has(String(a.id)),
       };
       row.display = meta?.display === 'normalized' ? a.value : meta?.display === 'transformed' ? tv : raw;
       attributes.push(row);
       if (row.ignored) continue;
       const set = (status, level, text) => { row.status = status; row.reason = text; flag(level, `${row.name}: ${text}`, row.id); };
       if (a.when_failed === 'now') { set('fail', 'unhealthy', 'below the maker’s failure limit'); continue; }
-      if (a.when_failed === 'past') set('warn', 'replace_soon', 'was below the maker’s failure limit before');
+      // A worst value of 0 beside a current value at its best is how some SSDs (Intel's among them) say
+      // "not recorded": smartctl then reports a past failure that never happened.
+      const unrecorded = a.worst === 0 && a.value >= 100 && raw === 0;
+      if (a.when_failed === 'past' && unrecorded) { row.status = 'watch'; row.reason = 'worst value reads 0, which this drive uses for “not recorded”.'; }
+      else if (a.when_failed === 'past') set('warn', 'replace_soon', 'was below the maker’s failure limit before');
       if (a.id === 199) {
         const before = baseline['199'];
         if (before != null && raw > before) set('warn', 'replace_soon', `${raw - before} new cable errors in 30 days (check the SATA cable)`);
@@ -218,6 +243,12 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
         continue;
       }
       const cmp = a.when_failed === 'now' ? a.value : meta.display === 'normalized' ? a.value : meta.display === 'transformed' ? tv : raw;
+      // The failure rates come from Backblaze's hard drives: an SSD is judged by its maker's limit and
+      // by whether a count that should be 0 isn't, never by a hard drive's odds.
+      if (solid) {
+        if (meta.critical && meta.display !== 'normalized' && meta.ideal === 'low' && raw > 0 && row.status === 'ok') set('warn', 'replace_soon', `${raw} (should be 0)`);
+        continue;
+      }
       const rate = bucketRate(meta, cmp);
       row.failure_rate = rate;
       // Shown on the attribute only (no grade change): a value no drive in the statistics had

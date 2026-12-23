@@ -104,3 +104,24 @@ test('updates: Install On N Hosts counts the hosts one run can update', () => {
   assert.equal(U.readyCount(list), 2, 'security updates where any host can take them');
   assert.equal(U.readyCount([can(fleet[4], { modes: ['all'] }), can(fleet[5], { modes: ['all'] })]), 2, 'otherwise any updates');
 });
+
+test('pools: what counts as degraded, and the scrub line in plain words', async () => {
+  const P = await import(path.join(src, 'pools.js'));
+  assert.equal(P.poolBad({ health: 'online' }), false);
+  assert.equal(P.poolBad({ health: 'DEGRADED' }), true);
+  assert.equal(P.poolBad({ health: 'healthy' }), false);
+  const bad = P.badPools([{ name: 'nas', storage: { pools: [{ name: 'Tank', health: 'degraded' }], arrays: [{ name: 'md0', health: 'healthy', members: ['/dev/sda1'] }] } }, { name: 'off', disabled: true, storage: { pools: [{ name: 'X', health: 'faulted' }] } }]);
+  assert.deepEqual(bad.map((b) => b.pool.name), ['Tank']);
+  const line = P.scanLine('scrub repaired 0B in 05:31:51 with 2 errors on Wed Dec 16 22:44:51 2026');
+  assert.match(line, /^Last scrub Dec 16(, 2026)?: 2 errors, took 5 hr 31 min$/);
+  assert.match(P.scanLine('scrub repaired 1.2M in 00:03:01 with 0 errors on Sun Nov 22 06:03:04 2026'), /no errors, 1\.2M repaired, took 3 min/);
+  assert.equal(P.scanLine('scrub in progress since Mon Dec 21'), 'Scrub in progress since Mon Dec 21');
+});
+
+test('Install On N Hosts names the kind of updates it installs', () => {
+  const sec = { can_update: true, modes: ['security', 'all'], security: 2, pending: 3 };
+  const mac = { can_update: true, modes: ['all'], security: 1, pending: 2 };
+  assert.equal(U.readyMode([sec, mac]), 'security');
+  assert.equal(U.readyCount([sec, mac]), 1);
+  assert.equal(U.readyMode([mac]), 'all');
+});

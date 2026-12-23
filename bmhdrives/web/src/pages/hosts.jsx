@@ -5,11 +5,12 @@ import { api } from '../api.js';
 import { Icon, deviceIcon } from '../icons.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { JoinRequests } from '../joins.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, osLine, cpuName, Copy, age, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useIndicator, countOf, intoGroups, GroupHead } from '../ui.jsx';
+import { useApp, useLoad, title as titleCase, Empty, Pill, Field, Text, Num, SwitchRow, Section, toast, confirmAsk, ago, bytes, fmt, Bar, osLine, cpuName, Copy, age, Skeleton, BusyButton, KindSeg, kindLabel, useSort, useIndicator, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel, agentState, UpdateCell, sendUpdate } from './agents.jsx';
 import { HostUpdates } from './updates.jsx';
+import { poolsOf, poolBad, scanLine } from '../pools.js';
 
 export function HostStatus({ h }) {
   if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
@@ -31,11 +32,15 @@ const HOST_COLS = {
 };
 
 function DrivesCell({ h }) {
-  if (!h.drive_count) return <span class="faint">{h.agent?.drives === false ? 'Updates only' : 'None'}</span>;
+  // This server, when its container can't see the drives and an updates agent runs on its machine,
+  // is updates only too.
+  if (!h.drive_count) return <span class="faint">{h.agent?.drives === false || h.twin_id ? 'Updates only' : 'None'}</span>;
+  const pool = poolsOf(h.storage).find(poolBad);
   return (
     <span class="drives-cell">
       <span class="num">{h.drive_count}</span>
-      {h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : <span class="muted">Healthy</span>}
+      {pool ? <Pill tone="negative" icon="alert">{pool.kind === 'zfs' ? 'Pool' : 'Array'} {titleCase(String(pool.health).toLowerCase())}</Pill>
+        : h.unhealthy ? <Pill tone="negative" icon="alert">{h.unhealthy} Unhealthy</Pill> : h.replace_soon ? <Pill tone="warning" icon="alert">{h.replace_soon} Replace Soon</Pill> : <span class="muted">Healthy</span>}
     </span>
   );
 }
@@ -65,10 +70,11 @@ export function Hosts() {
   const go = (h) => { location.hash = `#/h/${h.id}`; };
   const admin = can('admin');
   const quiet = all.filter((h) => !h.disabled && h.last_seen && h.offline).length;
-  const needsHand = (h) => { const s = agentState(h, latest); return !h.disabled && (h.offline || !h.last_seen || Boolean(h.error) || (!h.local && (s.outdated || s.secure === false))); };
+  const needsHand = (h) => { const s = agentState(h, latest); return !h.disabled && (h.offline || !h.last_seen || Boolean(h.error) || poolsOf(h.storage).some(poolBad) || (!h.local && (s.outdated || s.secure === false))); };
   const hands = all.filter(needsHand).length;
   const lede = !all.length ? '' : quiet ? `${countOf(quiet, 'host')} ${quiet === 1 ? 'isn’t' : 'aren’t'} reporting.` : `${all.length === 1 ? 'The host is' : `All ${all.length} hosts are`} reporting.${hands ? ` ${countOf(hands, 'host')} need${hands === 1 ? 's' : ''} a hand.` : ''}`;
   const groups = [['hand', 'Needs A Hand', needsHand], ['connected', 'Connected', (h) => !h.disabled], ['off', 'Turned Off', () => true]];
+  if (!d) return q.error ? <div class="empty"><strong>Couldn’t Load Hosts</strong><span>{q.error}</span></div> : <Skeleton rows={6} action cols={4} />;
   return (
     <>
       <JoinRequests declined />
@@ -114,13 +120,13 @@ export function Hosts() {
 }
 
 // ---- one host: Drives, Updates and Settings ------------------------------------------------------------------
-export function Host({ id, tab }) {
+export function Host({ id, tab, from }) {
   const { can } = useApp();
   const q = useLoad(() => api(`api/hosts/${id}`), [id], { every: 30000, live: ['drives'] });
   const list = useLoad(() => api('api/hosts'), [id], { every: 20000 });
   const tabsRef = useIndicator(`${tab}|${q.data ? 1 : 0}`);
   if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Host</strong><span>{q.error}</span><a class="btn" href="#/hosts">Back To Hosts</a></div>;
-  if (!q.data) return <Skeleton tiles={0} rows={5} />;
+  if (!q.data) return <Skeleton rows={5} action cols={6} />;
   const { host: h, drives } = q.data;
   const sys = h.system || {};
   const live = drives.filter((d) => !d.archived);
@@ -139,7 +145,7 @@ export function Host({ id, tab }) {
   const reload = () => { q.reload(); list.reload(); };
   return (
     <>
-      <a class="back" href="#/hosts"><Icon name="back" size={16} />Hosts</a>
+      <a class="back" href={from === 'updates' ? '#/updates' : '#/hosts'}><Icon name="back" size={16} />{from === 'updates' ? 'Updates' : 'Hosts'}</a>
       <div class="title-row">
         <div class="hero">
           <HostLogo h={h} hero />
@@ -149,6 +155,9 @@ export function Host({ id, tab }) {
         {t === 'drives' && can('operator') && !h.disabled && !updatesOnly && <div class="actions"><BusyButton min={2000} class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read Now</BusyButton></div>}
       </div>
       {h.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{h.error}</span></div>}
+      {poolsOf(h.storage).filter(poolBad).map((p) => (
+        <div class="reason unhealthy reasons" key={p.name}><Icon name="alert" /><span>The {p.name} {p.kind === 'zfs' ? 'pool' : 'array'} is {String(p.health).toLowerCase()}. {poolProblem(p, drives)} <a href={`#/h/${id}#pools`} onClick={(e) => { e.preventDefault(); if (t !== 'drives') location.hash = `#/h/${id}`; setTimeout(() => document.getElementById('pools')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>See Pools</a></span></div>
+      ))}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. The install command is on <a href="#/hosts/add">Add Host</a>.</div>}
       {s.outdated && can('admin') && t !== 'settings' && <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}><span class="grow">Agent v{s.version} is out of date: v{latest} is out.</span><UpdateCell h={h} s={s} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} admin /></div>}
       {tabs.length > 1 && (
@@ -159,7 +168,7 @@ export function Host({ id, tab }) {
       {t === 'drives' && (
         <>
           <div class="panel">{live.length ? <DriveTable drives={live} showHost={false} quiet={h.offline ? new Set([h.id]) : null} /> : <Empty icon="drive" title="No Drives Reported">{h.local ? 'This server can’t see its drives. In Docker, run it with --privileged and /dev mounted; as a Home Assistant app, turn off Protection Mode.' : updatesOnly ? 'Drives are off on this host: it reports updates only.' : 'Nothing reported yet.'}</Empty>}</div>
-          <Storage st={h.storage || {}} />
+          <Storage st={h.storage || {}} drives={drives} agentOld={!h.local && s.outdated} />
           {!updatesOnly && <HostBays host={h} drives={drives} onChange={q.reload} />}
         </>
       )}
@@ -169,17 +178,30 @@ export function Host({ id, tab }) {
   );
 }
 
-function Storage({ st }) {
-  const pools = [...(st.pools || []), ...(st.arrays || []).map((a) => ({ ...a, kind: a.level ? a.level.toUpperCase() : 'RAID', members: a.members.map((m) => ({ path: m, state: '' })) }))];
+// A pool member by the drive it is on, where the agent says (1.0.2 and later), else by its path.
+const memberName = (m, drives) => {
+  const d = m.disk && drives.find((x) => x.device === m.disk);
+  return d ? `${d.label || d.model || d.device} (${d.device})` : m.disk || m.path.replace('/dev/disk/by-id/', '').replace('/dev/disk/by-partuuid/', 'partition ');
+};
+// What's wrong with a pool, in a sentence: its members that aren't online, and its last scrub's errors.
+function poolProblem(p, drives) {
+  const bad = (p.members || []).filter((m) => m.state && !/^(online|avail|inuse)$/i.test(m.state));
+  const errors = /with ([1-9]\d*) errors?/.exec(p.scan || '')?.[1];
+  return [bad.length ? `${bad.map((m) => `${memberName(m, drives)} is ${m.state.toLowerCase()}`).join('; ')}.` : null, errors ? `The last scrub found ${errors} error${errors === '1' ? '' : 's'}.` : null].filter(Boolean).join(' ');
+}
+
+function Storage({ st, drives = [], agentOld = false }) {
+  const pools = poolsOf(st);
   const vols = st.volumes || [];
   if (!pools.length && !vols.length) return null;
   const tone = (u, s) => (u / s > 0.9 ? 'var(--negative)' : u / s > 0.8 ? 'var(--warning)' : 'var(--accent)');
   // "15.2 GB of 247 GB (6%)": what is used, out of the whole, then the share.
   const used = (u, s) => `${bytes(u || 0)} of ${bytes(s, 0)} (${fmt(((u || 0) / s) * 100)}%)`;
+  const unnamed = pools.some((p) => (p.members || []).some((m) => !m.disk && /by-(partuuid|id)/.test(m.path)));
   return (
     <>
       {pools.length > 0 && <>
-        <div class="section-row"><h2>Pools And Arrays</h2></div>
+        <div class="section-row" id="pools"><h2>Pools And Arrays</h2></div>
         <div class="panel">
           {pools.map((p) => {
             const health = (p.health || p.state || '').toUpperCase();
@@ -190,15 +212,16 @@ function Storage({ st }) {
                   {/* RAID arrays report a size but not how full they are: the size alone, no bar. */}
                   {p.size && p.used != null ? <Bar value={p.used} max={p.size} color={tone(p.used, p.size)} /> : <span />}
                   <span class="right num muted">{p.size ? (p.used != null ? used(p.used, p.size) : bytes(p.size, 0)) : ''}</span>
-                  <span class="right">{health && <Pill tone={/online|healthy|active|clean/i.test(health) ? 'positive' : 'negative'}>{health}</Pill>}</span>
+                  <span class="right">{health && <Pill tone={poolBad(p) ? 'negative' : 'positive'}>{titleCase(health.toLowerCase())}</Pill>}</span>
                 </div>
                 {p.members?.length > 0 && <ul class="pool-members">{p.members.map((m) => (
-                  <li key={m.path}><span class="mono">{m.path.replace('/dev/disk/by-id/', '')}</span>{m.state && !/^online$/i.test(m.state) && <span class="faint"> {m.state}</span>}</li>
+                  <li key={m.path}><span class={m.disk ? '' : 'mono'}>{memberName(m, drives)}</span>{m.state && !/^online$/i.test(m.state) && <> <Pill tone="negative">{titleCase(m.state.toLowerCase())}</Pill></>}</li>
                 ))}</ul>}
-                {(p.progress || p.scan) && <p class="pool-scan muted">{p.progress ? `Rebuilding, ${p.progress}% done` : p.scan.charAt(0).toUpperCase() + p.scan.slice(1)}</p>}
+                {(p.progress || p.scan) && <p class="pool-scan muted">{p.progress ? `Rebuilding, ${p.progress}% done` : scanLine(p.scan)}</p>}
               </div>
             );
           })}
+          {unnamed && <p class="faint" style={{ margin: '10px 0 0' }}>{agentOld ? 'Update this host’s agent to see which drive each partition is on.' : 'Which drive each partition is on isn’t visible to the agent here.'}</p>}
         </div>
       </>}
       {vols.length > 0 && <>
@@ -234,7 +257,7 @@ function HostSettings({ h, twin, noDrives, latest, last, twinLast, onChange }) {
     try { setKey((await api(`api/hosts/${h.id}/key`, { method: 'POST' })).key); } catch (e) { toast(e.message, 'negative'); }
   };
   const del = async () => {
-    if (!(await confirmAsk(`Delete ${h.name} with its drives and history? This can’t be undone.`, { title: 'Delete Host?', yes: 'Delete', danger: true }))) return;
+    if (!(await confirmAsk(`Delete ${h.name} with its drives and history? This can’t be undone.`, { title: 'Delete Host?', yes: 'Delete Host', danger: true, type: h.name }))) return;
     try { await api(`api/hosts/${h.id}`, { method: 'DELETE' }); toast('Host deleted'); location.hash = '#/hosts'; } catch (e) { toast(e.message, 'negative'); }
   };
   const standby = f.standby ?? h.standby_default ?? true;
@@ -254,7 +277,7 @@ function HostSettings({ h, twin, noDrives, latest, last, twinLast, onChange }) {
           {standby && (
             <div class="form-grid">
               <Field label="Look For New Drives Every" help={`Empty: ${def.scan_hours ?? 6} hours`}>{(id) => <Num id={id} value={f.scan_hours} onInput={set('scan_hours')} unit="hours" placeholder={String(def.scan_hours ?? 6)} />}</Field>
-              <Field label="Wake Sleeping Drives Every" help={`0: never. Empty: ${def.wake_hours ? `${def.wake_hours} hours` : 'never'}`}>{(id) => <Num id={id} value={f.wake_hours} onInput={set('wake_hours')} unit="hours" placeholder={String(def.wake_hours ?? 0)} />}</Field>
+              <Field label="Wake Sleeping Drives Every" help={def.wake_hours ? `0: never. Empty: ${def.wake_hours} hours, from Settings` : '0 or empty: never'}>{(id) => <Num id={id} value={f.wake_hours} onInput={set('wake_hours')} unit="hours" placeholder={String(def.wake_hours ?? 0)} />}</Field>
             </div>
           )}
           <SwitchRow title="Pools, RAID And Volumes" desc="Report ZFS pools, Linux RAID and how full each volume is." checked={f.storage} onChange={set('storage')} />

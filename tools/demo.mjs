@@ -381,7 +381,7 @@ await call('/api/release/check', { method: 'POST' });
 // The admin's email, and the API key Home Assistant reads with.
 await call('/api/me', { method: 'PUT', body: { email: 'alex@example.com' } });
 const haKey = await call('/api/keys', { method: 'POST', body: { name: 'Home Assistant', scope: 'read', confirm_password: 'demo-password-1' } });
-// A week of nightly backups (02:30), made from one real backup with its date changed.
+// A week of nightly backups (1 AM, as the app makes them), made from one real backup with its date changed.
 await call('/api/backups', { method: 'POST' });
 {
   const { backups, folder } = await call('/api/backups');
@@ -390,7 +390,7 @@ await call('/api/backups', { method: 'POST' });
   const hl = buf.readUInt32BE(8); const head = JSON.parse(buf.subarray(12, 12 + hl).toString('utf8'));
   const p2 = (n) => String(n).padStart(2, '0');
   for (let d = 0; d < 7; d++) {
-    const t = new Date(now - d * DAY); t.setHours(2, 30, 0, 0);
+    const t = new Date(now - d * DAY); t.setHours(1, 0, 0, 0);
     if (t.getTime() > now) continue;
     const h = Buffer.from(JSON.stringify({ ...head, reason: 'daily', created_at: t.getTime() + 4000 }));
     const n = Buffer.alloc(4); n.writeUInt32BE(h.length);

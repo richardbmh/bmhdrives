@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
-import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Num, Select, SwitchRow, toast, confirmAsk, ago, BusyButton } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Modal, Field, Text, Num, Select, SwitchRow, toast, confirmAsk, ago, BusyButton, Skeleton } from '../ui.jsx';
 import { EventRow } from './overview.jsx';
 
 const KIND = {
@@ -17,8 +17,8 @@ const KIND = {
 export const UPDATE_EVENTS = ['update_run', 'updates_available', 'updates_security', 'vuln_found', 'reboot_needed'];
 export function Alerts({ preset }) {
   const { can } = useApp();
-  // The last 30 days, 50 at a time: Load Older shows more, back to the first one.
-  const [limit, setLimit] = useState(50);
+  // The last 30 days, 20 at a time: Load Older shows more, back to the first one.
+  const [limit, setLimit] = useState(20);
   const ev = useLoad(() => api(`api/events?limit=${limit + 1}`), [limit], { live: ['events'] });
   const ch = useLoad(() => (can('admin') ? api('api/channels') : Promise.resolve({ channels: [] })), []);
   const [edit, setEdit] = useState(preset === 'telegram-updates' && can('admin') ? { preset: 'telegram' } : null);
@@ -54,8 +54,8 @@ export function Alerts({ preset }) {
         </>
       )}
       <div class="section-row" id="history"><h2>History</h2></div>
-      <div class="panel">{events.length ? events.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Notifications Yet">Notifications appear here as they happen.</Empty>}
-        {older && <div class="load-older"><button class="btn small" onClick={() => setLimit(limit + 50)}>Load Older</button></div>}</div>
+      <div class="panel">{!ev.data ? <Skeleton rows={5} title={false} cols={1} /> : events.length ? events.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Notifications Yet">Notifications appear here as they happen.</Empty>}
+        {older && <div class="load-older"><button class="btn small" onClick={() => setLimit(limit + 20)}>Load Older</button></div>}</div>
       {edit && <EditChannel c={edit === 'new' || edit.preset ? null : edit} preset={edit.preset} onClose={() => { setEdit(null); if (preset) location.hash = '#/alerts'; }} onSaved={ch.reload} />}
     </>
   );

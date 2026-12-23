@@ -26,6 +26,8 @@ await send('Runtime.enable'); await send('Page.enable');
 // Reduced motion, so a sliding indicator or a fade is never caught halfway.
 if (!process.env.MOTION) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
+// SKELETON=1: the page's own data never arrives, so its loading state is what's captured.
+if (process.env.SKELETON) await send('Page.addScriptToEvaluateOnNewDocument', { source: `{ const f = window.fetch; window.fetch = (u, o) => (/api\\/(overview|hosts|updates|drives|schedules|settings|events|audit|backups|update-runs|channels|users|apikeys)/.test(String(u)) ? new Promise(() => {}) : f(u, o)); }` });
 await send('Page.navigate', { url: base + '/' }); await sleep(800);
 // The account's theme wins once signed in, so set it there too.
 await fetch(`${base.replace(/\/\/[^:/]+/, "//127.0.0.1")}/api/me`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: process.env.THEME || 'petrol' }) }).catch(() => {});

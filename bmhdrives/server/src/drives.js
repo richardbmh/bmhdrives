@@ -24,7 +24,11 @@ export function publicDrive(d, host) {
   return {
     ...d,
     reasons: parseJson(d.reasons, []), trends: parseJson(d.trends, []), last_test: parseJson(d.last_test, null), ignored: parseJson(d.ignored, []),
-    missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running), tests_supported: d.tests_supported == null ? null : Boolean(d.tests_supported),
+    missing: Boolean(d.missing), asleep: Boolean(d.asleep), archived: Boolean(d.archived), test_running: Boolean(d.test_running),
+    // A short test that hasn't moved for 30 minutes is stuck; any other (a long one moves a step every
+    // hour or two on a big drive) after 6 hours.
+    test_stuck: Boolean(d.test_running && d.test_moved_at && Date.now() - d.test_moved_at > (d.test_kind === 'short' ? 30 * 60000 : 6 * 3600000)),
+    test_moved_at: d.test_moved_at ?? null, tests_supported: d.tests_supported == null ? null : Boolean(d.tests_supported),
     smart_passed: d.smart_passed == null ? null : Boolean(d.smart_passed),
     name: driveName(d),
     virtual: isVirtual(d),
@@ -96,11 +100,14 @@ export async function ingestReport(host, report) {
     await db.run(`UPDATE drives SET device = ?, dev_type = ?, protocol = ?, type = ?, model = ?, family = ?, vendor = ?, serial = ?, wwn = ?, firmware = ?,
       capacity = ?, rpm = ?, form_factor = ?, interface = ?, grade = ?, grade_since = ?, reasons = ?, smart_passed = ?, temp = ?,
       temp_max = MAX(COALESCE(temp_max, -999), COALESCE(?, -999)), power_on_hours = ?, power_cycles = ?, bytes_read = ?, bytes_written = ?,
-      wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, tests_supported = ?, last_seen = ?, last_read = ?, missing = 0, asleep = 0, error = NULL WHERE id = ?`, [
+      wear_pct = ?, spare_pct = ?, test_running = ?, test_remaining = ?, test_kind = ?, tests_supported = ?, last_seen = ?, last_read = ?, missing = 0, asleep = 0, error = NULL,
+      test_moved_at = ? WHERE id = ?`, [
       dev.name, dev.type, id.protocol, id.type, id.model, id.family, id.vendor, id.serial, id.wwn, id.firmware,
       id.capacity, id.rpm, id.form_factor, id.interface, r.grade, gradeChanged ? now : d.grade_since ?? now, JSON.stringify(r.reasons), r.smart_passed,
       m.temp, m.temp, m.power_on_hours, m.power_cycles, m.bytes_read, m.bytes_written, m.wear_pct, m.spare_pct,
-      r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, r.tests.supported == null ? null : r.tests.supported ? 1 : 0, now, now, d.id,
+      r.tests.running ? 1 : 0, r.tests.remaining, r.tests.kind, r.tests.supported == null ? null : r.tests.supported ? 1 : 0, now, now,
+      // Set when a test starts or its percent changes; kept while it stays the same; cleared when none runs.
+      r.tests.running ? (d.test_running && d.test_remaining === r.tests.remaining && d.test_moved_at ? d.test_moved_at : now) : null, d.id,
     ]);
     if (r.tests.running) anyRunning = true;
     // The full smartctl output (Raw Output). Real drives send well under 1 MB; more isn't kept.
@@ -151,11 +158,22 @@ const NO_RESULT = 'The drive stopped the test without logging a result.';
 // Brings a full hour count into the log's range when the log's value has wrapped.
 const logHours = (full, logged) => (full >= 65536 && logged < 65536 ? full % 65536 : full);
 
+// A log entry's hours as a full power-on count. Past 65,535 hours the log can hold both entries from
+// before the counter started again (65,530) and after it (42): each is read as the most recent time
+// it could stand for, so neither lands 7 years off.
+export function fullHours(full, logged) {
+  if (full == null || logged == null) return logged ?? null;
+  const gaps = [full - logged];
+  if (full >= 65536) gaps.push((full % 65536) - logged);
+  const ok = gaps.filter((g) => g >= 0);
+  return ok.length ? full - Math.min(...ok) : logged;
+}
+
 // When a test in the drive's log ran, from the power-on hours then and now (about right for a drive
 // that's always on; null when the hours don't add up).
 function whenAt(d, hours, now) {
   if (d.power_on_hours == null || hours == null) return null;
-  const gap = logHours(d.power_on_hours, hours) - hours;
+  const gap = d.power_on_hours - fullHours(d.power_on_hours, hours);
   return gap >= 0 && gap < 24 * 365 * 10 ? now - gap * 3600000 : null;
 }
 
@@ -187,14 +205,14 @@ async function followTests(d, host, tests, isNew) {
     await db.run('UPDATE tests SET status = ?, finished_at = ?, message = ?, hours = COALESCE(?, hours), lba = ? WHERE id = ?',
       [status, now, done?.text || NO_RESULT, done?.hours ?? null, done?.lba ?? null, t.id]);
     const label = `${KIND_LABEL[t.kind] || ''} self-test`.trim();
-    if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed: ${driveName(d)} on ${host.name}`, message: [`${done?.text || ''}${done?.lba != null ? ` First error at LBA ${done.lba}.` : ''}`.trim(), NEXT_STEP.unhealthy].filter(Boolean).join('\n') });
+    if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed: ${driveName(d)} on ${host.name}`, message: [`${done?.text || ''}${done?.lba != null ? `${done?.text && !/[.!?]$/.test(done.text) ? '.' : ''} First error at LBA ${done.lba}.` : ''}`.trim(), NEXT_STEP.unhealthy].filter(Boolean).join('\n') });
     else if (status === 'passed') await emit('test_passed', { level: 'positive', drive: d, host, title: `${label} passed: ${driveName(d)} on ${host.name}` });
     else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} stopped: ${driveName(d)} on ${host.name}`, message: [done?.text, 'Run it again when the drive is idle.'].filter(Boolean).join('\n') });
   }
   // The drive's own log: record entries we haven't seen (all of them the first time we see the drive).
   const known = await db.all('SELECT id, kind, hours, source, status, message FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
   const has = new Set(known.map((k) => `${k.kind}|${k.hours}`));
-  const top = known.reduce((a, k) => Math.max(a, k.hours), -1);
+  const top = known.reduce((a, k) => Math.max(a, fullHours(d.power_on_hours, k.hours)), -1);
   // The whole log is taken the first time it's read: for a new drive, or after migration 0010 cleared it.
   const whole = isNew || !known.some((k) => k.source === 'drive');
   for (const x of tests.log.slice(0, 50).reverse()) {
@@ -213,7 +231,7 @@ async function followTests(d, host, tests, isNew) {
       continue;
     }
     if (has.has(key)) continue;
-    if (!whole && x.hours <= top) continue;
+    if (!whole && fullHours(d.power_on_hours, x.hours) <= top) continue;
     has.add(key);
     await db.run('INSERT INTO tests(id, drive_id, kind, source, requested_at, finished_at, status, message, hours, lba) VALUES(?,?,?,?,?,?,?,?,?,?)',
       [newId('t_'), d.id, x.kind, 'drive', null, whenAt(d, x.hours, now), x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted', x.text, x.hours, x.lba]);
@@ -273,7 +291,7 @@ export async function warrantyCheck() {
     if (!end || end < today || end > until) continue;
     const already = await db.get("SELECT id FROM events WHERE kind = 'warranty' AND drive_id = ? AND message LIKE ?", [d.id, `%${end}%`]);
     if (already) continue;
-    await emit('warranty', { level: 'warning', drive: d, title: `Warranty ends soon: ${driveName(d)} on ${d.host_name}`, message: `Ends on ${end}.${d.serial ? ` Serial ${d.serial}.` : ''}${d.seller ? ` Bought from ${d.seller}.` : ''}\nFile any claim before then.` });
+    await emit('warranty', { level: 'warning', drive: d, title: `Warranty ends soon: ${driveName(d)} on ${d.host_name}`, message: `Ends on ${new Date(`${end}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}.${d.serial ? ` Serial ${d.serial}.` : ''}${d.seller ? ` Bought from ${d.seller}.` : ''}\nFile any claim before then.` });
   }
 }
 

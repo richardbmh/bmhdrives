@@ -58,3 +58,11 @@ test('a stopped test is corrected even when the log entry for its hour is alread
   const rows = await db.all('SELECT id, status FROM tests WHERE drive_id = ? AND hours = 14417', [drive.id]);
   assert.deepEqual(rows.map((r) => ({ ...r })), [{ id: 't_stuck', status: 'passed' }]);
 });
+
+test('log hours past 65,535 are read as the most recent time they could stand for', async () => {
+  const { fullHours } = await import('../bmhdrives/server/src/drives.js');
+  assert.equal(fullHours(65592, 65530), 65530, 'before the counter started again: 62 hours ago');
+  assert.equal(fullHours(65592, 42), 65578, 'after it: 14 hours ago, not 7 years');
+  assert.equal(fullHours(8750, 352), 352, 'a drive under 65,536 hours is left alone');
+  assert.equal(fullHours(null, 42), 42);
+});

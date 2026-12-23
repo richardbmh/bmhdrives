@@ -173,10 +173,14 @@ export function system() {
 export async function storage() {
   const out = { volumes: [], pools: [], arrays: [] };
   if (process.platform === 'linux') {
-    const l = await run('lsblk', ['-J', '-b', '-o', 'NAME,PATH,SIZE,TYPE,MOUNTPOINT,FSTYPE,MODEL,SERIAL,FSUSED,FSSIZE,PKNAME'], { timeout: 20000 });
+    const l = await run('lsblk', ['-J', '-b', '-o', 'NAME,PATH,SIZE,TYPE,MOUNTPOINT,FSTYPE,MODEL,SERIAL,FSUSED,FSSIZE,PKNAME,PARTUUID'], { timeout: 20000 });
     const tree = parse(l.stdout)?.blockdevices || [];
+    // Which disk each partition is on, by its path and its partition UUID: pool members are listed by
+    // /dev/disk/by-partuuid paths, which say nothing about the drive.
+    const diskOf = new Map();
     const walk = (n, disk) => {
       const d = n.type === 'disk' ? n.path || `/dev/${n.name}` : disk;
+      if (d) { diskOf.set(n.path || `/dev/${n.name}`, d); if (n.partuuid) diskOf.set(`uuid:${n.partuuid.toLowerCase()}`, d); }
       if (n.mountpoint && n.fssize) out.volumes.push({ name: n.mountpoint, device: n.path, disk: d, fs: n.fstype, size: Number(n.fssize), used: Number(n.fsused) || null });
       for (const c of n.children || []) walk(c, d);
     };
@@ -195,7 +199,11 @@ export async function storage() {
       for (const line of zl.stdout.trim().split('\n').filter(Boolean)) {
         const [name, size, alloc, free, health] = line.split('\t');
         const block = zs.stdout.split(/^\s*pool: /m).find((b) => b.startsWith(`${name}\n`)) || '';
-        const members = [...block.matchAll(/^\s+(\/dev\/\S+)\s+(\w+)/gm)].map((x) => ({ path: x[1], state: x[2] }));
+        const members = [...block.matchAll(/^\s+(\/dev\/\S+)\s+(\w+)/gm)].map((x) => {
+          const uuid = /by-partuuid\/([\w-]+)/.exec(x[1])?.[1];
+          let real = null; try { real = fs.realpathSync(x[1]); } catch { /* the link isn't visible here (a container) */ }
+          return { path: x[1], state: x[2], disk: (uuid && diskOf.get(`uuid:${uuid.toLowerCase()}`)) || (real && diskOf.get(real)) || null };
+        });
         const scan = (/scan: (.+)/.exec(block) || [])[1] || null;
         out.pools.push({ name, kind: 'zfs', size: Number(size), used: Number(alloc), free: Number(free), health: health.toLowerCase(), members, scan });
       }

@@ -133,8 +133,9 @@ export function BarChart({ labels, series, stacked = true, height = 220, fmtVal 
 // ---- lines over time -------------------------------------------------------------------------------
 function timeTicks(from, to, max) {
   const span = to - from;
-  const steps = [3600e3, 3 * 3600e3, 6 * 3600e3, 12 * 3600e3, 864e5, 2 * 864e5, 7 * 864e5, 14 * 864e5, 30 * 864e5, 91 * 864e5, 182 * 864e5, 365 * 864e5];
-  // Past two days the labels are dates, so a tick is at least a day apart (no "Dec 17, Dec 17").
+  const steps = [3600e3, 3 * 3600e3, 6 * 3600e3, 12 * 3600e3, 864e5, 2 * 864e5, 3 * 864e5, 7 * 864e5, 14 * 864e5, 30 * 864e5, 91 * 864e5, 182 * 864e5, 365 * 864e5];
+  // Past two days the labels are dates, so a tick is at least a day apart (no "Dec 17, Dec 17");
+  // the 3-day step gives a phone's week chart more than one date.
   const step = steps.find((s) => span / s <= max && (span <= 2 * 864e5 || s >= 864e5)) || steps[steps.length - 1];
   const out = [];
   const d = new Date(from);
@@ -165,7 +166,8 @@ export function LineChart({ series: input, height = 200, fmtVal = (v) => short(v
   const vals = all.map((p) => p[1]);
   const lo = yMin ?? Math.min(...vals); const hi = yMax ?? Math.max(...vals);
   const ticks = niceTicks(lo, hi, 4, vals.every((v) => Number.isInteger(v)) ? 1 : 0);
-  const t0 = yMin ?? ticks[0]; const t1 = yMax ?? ticks[ticks.length - 1];
+  // A given top is rounded up to the next tick, so the highest line never sits above the last label.
+  const t0 = yMin ?? ticks[0]; const t1 = Math.max(yMax ?? -Infinity, ticks[ticks.length - 1]);
   const left = Math.max(28, Math.max(...ticks.map((t) => fmtVal(t, true).length)) * 7 + 10);
   const pad = { l: left, r: 8, t: 10, b: 24 };
   const pw = Math.max(1, width - pad.l - pad.r); const ph = height - pad.t - pad.b;
