@@ -230,13 +230,28 @@ export function Encryption({ s, short }) {
   return <Pill tone="warning" icon="alert">Not Encrypted</Pill>;
 }
 
-export async function sendUpdate(h, done) {
+export async function sendUpdate(h, done, { quiet = false } = {}) {
   try {
     const out = await api(`api/hosts/${h.id}/update`, { method: 'POST', body: {} });
-    toast(`Sent to ${h.name}: ${[out.version && `update to ${out.version}`, out.url && 'switch to HTTPS'].filter(Boolean).join(' and ')}`, 'positive');
+    if (!quiet) toast(`Updating the agent on ${h.name}${out.version ? ` to ${out.version}` : ''}${out.url ? `${out.version ? ' and' : ''} moving it to HTTPS` : ''}. Its row shows how it’s going.`, 'positive');
     done?.();
-  } catch (e) { toast(e.message, 'negative'); }
+    return true;
+  } catch (e) { toast(quiet ? `${h.name}: ${e.message}` : e.message, 'negative'); return false; }
 }
+
+// An agent's update as it goes: asked, picked up and downloading, restarting, and back on the new version.
+const AGENT_STEPS = ['Sent', 'Downloading', 'Restarting', 'Updated'];
+function AgentProgress({ step, version }) {
+  const label = step === 0 ? 'Sent, waiting for the agent' : step === 1 ? 'Downloading and checking' : step === 2 ? 'Restarting' : `On ${version}`;
+  return (
+    <span class={`agent-progress ${step === 3 ? 'done' : ''}`} role="status" aria-label={`Agent update: ${label}`}>
+      <span class="steps" aria-hidden="true">{AGENT_STEPS.map((x, i) => <span key={x} class={i < step || step === 3 ? 'on' : i === step ? 'now' : ''} />)}</span>
+      <span class="label">{label}</span>
+    </span>
+  );
+}
+// Why a Docker agent before 1.0.4 is left out of Update Agents: it can't take updates from BmhDrives.
+export const imageNote = (s) => `Agent ${s.version} can’t update from BmhDrives. Pull the new image once, and later updates come from here.`;
 
 export function UpdateCell({ h, s, latest, last, onChange, admin, quiet: hush }) {
   // Silent since the update was asked for (or since it said it was restarting): the agent stopped
@@ -249,11 +264,14 @@ export function UpdateCell({ h, s, latest, last, onChange, admin, quiet: hush })
       : 'Restart the agent on the host (for example systemctl restart bmhdrives-agent), or run the install command again.';
     return <span class="neg-text" title={hint}>Not back after updating</span>;
   }
-  const pending = waiting && Date.now() - last.created_at < 10 * 60000;
-  if (pending) return <span class="muted updating"><span class="dot" />Updating…</span>;
+  // Its progress, from the command's state and the version the agent reports once it's back.
+  if (last && last.status !== 'error' && Date.now() - last.created_at < 10 * 60000) {
+    const step = last.status === 'pending' ? 0 : last.status === 'sent' ? 1 : s.outdated ? 2 : 3;
+    if (step < 3 || Date.now() - (last.done_at || last.created_at) < 3 * 60000) return <AgentProgress step={step} version={s.version} />;
+  }
   const needs = (s.outdated && !s.viaApp) || s.secure === false;
   if (!needs || !admin || s.status === 'off') {
-    if (s.outdated && s.viaApp) return <span class="muted">{s.viaImage ? 'Pull the new image' : 'Update in Home Assistant'}</span>;
+    if (s.outdated && s.viaApp) return s.viaImage ? <span class="muted" title={imageNote(s)}>Pull The Image Once</span> : <span class="muted">Update in Home Assistant</span>;
     return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last Update Failed</span> : hush ? null : <span class="faint">Up To Date</span>;
   }
   if (!s.canUpdate) return <a class="btn small" href={`#/hosts/add?system=${h.platform || 'linux'}`} onClick={(e) => e.stopPropagation()}>Reinstall Once</a>;

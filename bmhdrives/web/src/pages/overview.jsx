@@ -84,7 +84,7 @@ function SortHead({ by, sort, onSort, class: cls = '' }) {
   );
 }
 
-export function DriveTable({ drives, showHost = true, groups = null, why = null, quiet = null, hosts = null }) {
+export function DriveTable({ drives, showHost = true, groups = null, why = null, quiet = null, hosts = null, pool = null }) {
   const { unit } = useApp();
   const go = (d) => { location.hash = `#/d/${d.id}`; };
   const [sort, setSort] = useState(readSort);
@@ -140,7 +140,7 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
       <td><DriveCell d={d} brief={showHost} withType /></td>
       {showHost && <td class="muted"><span class="host-name">{hosts?.get(d.host_id) && <HostIcon h={hosts.get(d.host_id)} size={14} />}{d.host_name}</span></td>}
       <td class="status-cell"><Pill tone={STATUS(d, quiet)[0]}>{STATUS(d, quiet)[1]}</Pill></td>
-      <td class={why?.(d) ? 'wrap' : ''}>{d.virtual ? <span class="muted" title="A virtual machine's disk: its health comes from the drive behind it">Virtual Disk</span> : GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class={`sub ${/^(Degraded|Faulted|Removed|Unavail|Offline)\b/.test(why(d)) ? 'neg-text' : ''}`}>{why(d)}</span>}</td>
+      <td class={why?.(d) || pool?.get(d.id) ? 'wrap' : ''}>{pool?.get(d.id) ? <><Pill tone="negative">{pool.get(d.id)}</Pill><span class="sub">{GRADE[d.grade] ? `The drive itself reads ${GRADE[d.grade].label.toLowerCase()}` : 'Not graded'}</span></> : d.virtual ? <span class="muted" title="A virtual machine's disk: its health comes from the drive behind it">Virtual Disk</span> : GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class={`sub ${/^(Degraded|Faulted|Removed|Unavail|Offline)\b/.test(why(d)) ? 'neg-text' : ''}`}>{why(d)}</span>}</td>
       <td class="right num">{temp(d.temp, unit)}</td>
       <td class="right num">{bytes(d.capacity, 1)}</td>
       <td class="right num hide-lg">{age(d.power_on_hours)}</td>
@@ -236,7 +236,9 @@ export function Overview() {
   // A degraded pool or array comes first: it's a drive problem the drives' own grades can miss.
   const pools = badPools(o.hosts);
   const poolNote = pools.length ? `${poolTitle(pools[0].pool)} on ${pools[0].host.name} is ${String(pools[0].pool.health).toLowerCase()}${pools.length > 1 ? `, and ${countOf(pools.length - 1, 'other pool')} ${pools.length === 2 ? 'isn’t' : 'aren’t'} healthy` : ''}. ` : '';
-  const lede = !c.total ? poolNote : poolNote + (worst ? `${countOf(attention.length, 'drive')} need${attention.length === 1 ? 's' : ''} attention. Start with ${worst.label || worst.model} on ${worst.host_name}.` : pools.length ? 'The drives themselves are healthy.' : 'Every drive is healthy.');
+  const full = fullPools(o.hosts).filter(({ pool }) => !pools.some((x) => x.pool === pool));
+  const fullNote = full.length ? `${poolTitle(full[0].pool)} on ${full[0].host.name} is ${Math.round((full[0].pool.used / full[0].pool.size) * 100)}% full${full.length > 1 ? `, and ${countOf(full.length - 1, 'other pool')} ${full.length === 2 ? 'is' : 'are'} nearly full` : ''}. ` : '';
+  const lede = !c.total ? poolNote + fullNote : poolNote + fullNote + (worst ? `${countOf(attention.length, 'drive')} need${attention.length === 1 ? 's' : ''} attention. Start with ${worst.label || worst.model} on ${worst.host_name}.` : pools.length || full.length ? 'The drives themselves are healthy.' : 'Every drive is healthy.');
   const rank = new Map(attention.map((d, i) => [d.id, i]));
   const ordered = [...list].sort((x, y) => (rank.get(x.id) ?? 999) - (rank.get(y.id) ?? 999));
   const refresh = async () => {

@@ -172,7 +172,9 @@ export function cleanCheck(b) {
     modes: (Array.isArray(b.modes) ? b.modes : []).filter((m) => ['security', 'all'].includes(m)), allowed: Boolean(b.allowed),
     allowed_modes: Array.isArray(b.allowed_modes) ? b.allowed_modes.filter((m) => ['security', 'all'].includes(m)) : null, reboots: b.reboots !== false,
     pending, security: pending.filter((p) => p.security).length,
-    reboot: { required: Boolean(b.reboot?.required), reason: clip(b.reboot?.reason, 200) },
+    reboot: { required: Boolean(b.reboot?.required), reason: clip(b.reboot?.reason, 200),
+      // Restarted, but on an older kernel than the newest installed: it isn't the one the machine boots.
+      boots_older: b.reboot?.boots_older && typeof b.reboot.boots_older === 'object' ? { running: clip(b.reboot.boots_older.running, 60), newest: clip(b.reboot.boots_older.newest, 60), pinned: clip(b.reboot.boots_older.pinned, 60) || null, reason: b.reboot.boots_older.reason === 'pinned' ? 'pinned' : 'default' } : undefined },
     os: b.os && typeof b.os === 'object' ? { id: clip(b.os.id, 40), version: clip(b.os.version, 40), codename: clip(b.os.codename, 40), name: clip(b.os.name, 120) } : null,
     ecosystem: /^(Debian:\d+|Ubuntu:\d+\.\d+(:LTS)?|Alpine:v\d+\.\d+)$/.test(String(b.ecosystem || '')) ? b.ecosystem : null,
     virt: b.virt && typeof b.virt === 'object' ? { kind: ['vm', 'container'].includes(b.virt.kind) ? b.virt.kind : null, type: clip(b.virt.type, 30) } : null,
@@ -363,6 +365,14 @@ export function cannotUpdate(h, u, mode) {
   return null;
 }
 
+// A failed check's reason in words a person can act on. A Docker agent before 1.0.5 on TrueNAS tried
+// TrueNAS's own command, which isn't in its container: what fixes it is the newer agent.
+function plainError(u, info) {
+  const e = u?.error || null;
+  if (e && u.manager === 'truenas' && /midclt/.test(e) && info.managed === 'docker') return `The agent (${info.version || 'old'}) can’t ask TrueNAS for its updates from inside Docker. Pull the new agent image once, then add /var/run/middleware:/var/run/middleware to the app’s volumes.`;
+  return e;
+}
+
 export async function hostSummary(h, runs = null) {
   const u = parseJson(h.updates, null);
   const info = parseJson(h.agent_info, null) || {};
@@ -389,7 +399,7 @@ export async function hostSummary(h, runs = null) {
   return {
     id: h.id, name: h.name, platform: h.platform, os: h.os, hostname: h.hostname, local: Boolean(h.local), offline: Boolean(h.offline), disabled: Boolean(h.disabled), last_seen: h.last_seen,
     agent_version: h.agent_version, state, stale, checked_at: h.updates_at || null, manager: u?.manager || null, reason: u?.reason || null,
-    pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot ? { ...u.reboot, reason: shortRestart(u.reboot.reason), full: u.reboot.reason || null } : null, error: u?.error || null, guests: u?.guests ?? null,
+    pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot ? { ...u.reboot, reason: shortRestart(u.reboot.reason), full: u.reboot.reason || null } : null, error: plainError(u, info), guests: u?.guests ?? null,
     virt: hostKind(h).kind ? { kind: hostKind(h).kind, type: hostKind(h).type } : null, kind: hostKind(h).kind,
     vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, modes: u?.modes || [], installs: Boolean(u?.installs),
     allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
@@ -515,7 +525,8 @@ async function sendRun(run) {
   // in a known exploited vulnerability that the host doesn't have now.
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [run.host_id]);
   const pre = h ? await withTimeout(precheck(h, run.mode).catch(() => null), 25000) : null;
-  if (pre) await db.run('UPDATE update_runs SET precheck = ? WHERE id = ?', [JSON.stringify(pre), run.id]);
+  // A run with nothing to install (a restart) has nothing to check.
+  if (pre && pre.packages > 0) await db.run('UPDATE update_runs SET precheck = ? WHERE id = ?', [JSON.stringify(pre), run.id]);
   if (pre && run.source === 'auto' && pre.introduced.some((v) => v.kev)) {
     const which = pre.introduced.filter((v) => v.kev).map((v) => v.aliases.find((a) => /^CVE-/.test(a)) || v.id).slice(0, 3).join(', ');
     await finishRun(run, { status: 'cancelled', message: `Held back: the new versions carry a known exploited vulnerability (${which}) that this host doesn’t have now. Install by hand if you still want them.` });

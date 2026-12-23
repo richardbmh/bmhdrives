@@ -39,7 +39,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.5';
+export const VERSION = '1.0.6';
 // In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
 // volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
 const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
@@ -313,6 +313,8 @@ async function report() {
     r = { drives: [], error: e.message, system: system() }; // keep the host's details on a failed scan
     log.warn(`reading drives failed: ${e.message}`);
   }
+  // In Docker, TrueNAS's version comes from its middleware (the container can't read it): "TrueNAS 25.10.9".
+  if (r.system && trueNasVersion && /^TrueNAS(?: SCALE)?$/i.test(String(r.system.os || '').trim())) r.system.os = `TrueNAS ${trueNasVersion}`;
   r.agent_version = VERSION;
   r.agent = agentInfo();
   const out = await call('/api/agent/report', { method: 'POST', body: r, timeout: 120000 });
@@ -636,6 +638,7 @@ export function parseTrueNAS(json) {
 // TrueNAS's own update check, update.status (25.10) or update.check_available (older), asked of its middleware
 // over a WebSocket: on the host with midclt; from the Docker agent through the middleware socket mounted into
 // the container (the socket is root's, so no key), or over the network with an API key. Read-only calls only.
+let trueNasVersion = null; // learned from the middleware, for the report's OS name
 const truenasSocket = () => process.env.BMHDRIVES_TRUENAS_SOCKET || '/var/run/middleware/middlewared.sock';
 const TRUENAS_CALLS = ['system.version', 'update.status', 'update.check_available'];
 
@@ -853,9 +856,38 @@ async function rebootNeeded(det, virt) {
     const flavour = (v) => v.replace(/^[\d.]+-?\d*\.?/, '').replace(/^[^a-z]*/i, '');
     const same = mods.filter((m) => flavour(m) === flavour(running));
     const newest = same.sort(versionCompare).pop();
-    if (newest && versionCompare(newest, running) > 0) return { required: true, reason: `Kernel ${newest} is installed; ${running} is running` };
+    if (newest && versionCompare(newest, running) > 0) {
+      // Restarted since that kernel came, yet still on the older one: it isn't the kernel this machine
+      // boots (pinned, or not the boot loader's default). Another restart wouldn't change that.
+      const pinned = det.proxmox || has('/usr/sbin/proxmox-boot-tool') ? await proxmoxPin() : null;
+      const boot = bootKernel({ running, newest, pinned, bootedAt: Date.now() - os.uptime() * 1000, installedAt: kernelInstalledAt(newest) });
+      if (boot) return { required: false, reason: null, boots_older: boot };
+      return { required: true, reason: `Kernel ${newest} is installed; ${running} is running` };
+    }
   } catch { /* no modules folder */ }
   return { required: false, reason: null };
+}
+
+// When a kernel was installed: its modules folder (or /boot image) is written then.
+function kernelInstalledAt(v) {
+  for (const f of [`/boot/vmlinuz-${v}`, `/lib/modules/${v}`]) { try { return fs.statSync(f).mtimeMs; } catch { /* next */ } }
+  return null;
+}
+// Proxmox's pinned kernel, from proxmox-boot-tool kernel list ("Pinned kernel:" then the version).
+async function proxmoxPin() {
+  const r = await sh('proxmox-boot-tool', ['kernel', 'list'], { timeout: 20000 });
+  return r.code === 0 ? parseProxmoxPin(r.stdout) : null;
+}
+export function parseProxmoxPin(text) {
+  const m = /Pinned kernel:\s*\n\s*(\S+)/i.exec(String(text || ''));
+  return m ? m[1] : null;
+}
+// A newer kernel is installed but the machine came up on an older one after it arrived: null when a
+// restart would still move it to the newer one. { running, newest, pinned, reason } otherwise.
+export function bootKernel({ running, newest, pinned, bootedAt, installedAt }) {
+  if (pinned && pinned === running) return { running, newest, pinned, reason: 'pinned' };
+  if (installedAt && bootedAt && bootedAt > installedAt + 60000) return { running, newest, pinned: pinned || null, reason: 'default' };
+  return null;
 }
 
 // Running Proxmox guests: a reboot would stop them.
@@ -936,7 +968,7 @@ async function checkUpdates({ refresh = true } = {}) {
       const t = await trueNasUpdates({ container });
       if (t.ok) {
         if (t.latest) res.pending = [{ name: 'TrueNAS', from: t.current || sys.os, to: t.latest, repo: 'TrueNAS', security: false }];
-        if (t.current) res.version = t.current;
+        if (t.current) { res.version = t.current; trueNasVersion = t.current; }
       } else if (t.unreachable) {
         // The Docker agent can't reach TrueNAS's middleware: say where updates come from, and don't guess.
         Object.assign(res, { supported: false, reason: 'truenas_api' });

@@ -675,3 +675,26 @@ test('a failed update check that found nothing reads Check Failed and isn’t sc
   s = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'nas-check');
   assert.equal(s.state, 'unsupported'); assert.equal(s.reason, 'truenas_api'); assert.match(s.why_not, /\/var\/run\/middleware/);
 });
+
+test('a machine that restarted onto an older kernel than the newest installed isn’t told to restart again', () => {
+  const t0 = Date.UTC(2026, 11, 23, 12);
+  // Pinned with proxmox-boot-tool: the pin is what it boots.
+  assert.equal(agent.parseProxmoxPin('Manually selected kernels:\nNone.\n\nAutomatically selected kernels:\n6.14.11-9-pve\n7.0.14-36-pve\n\nPinned kernel:\n6.14.11-9-pve\n'), '6.14.11-9-pve');
+  assert.equal(agent.parseProxmoxPin('Automatically selected kernels:\n6.14.11-9-pve\n'), null);
+  assert.deepEqual(agent.bootKernel({ running: '6.14.11-9-pve', newest: '7.0.14-36-pve', pinned: '6.14.11-9-pve', bootedAt: t0, installedAt: t0 + 3600000 }), { running: '6.14.11-9-pve', newest: '7.0.14-36-pve', pinned: '6.14.11-9-pve', reason: 'pinned' });
+  // Restarted after the kernel came, still on the old one: not the boot default.
+  assert.equal(agent.bootKernel({ running: '6.14.11-9-pve', newest: '7.0.14-36-pve', pinned: null, bootedAt: t0 + 3600000, installedAt: t0 }).reason, 'default');
+  // Installed after the last start: a restart moves it to the new kernel.
+  assert.equal(agent.bootKernel({ running: '6.14.11-9-pve', newest: '7.0.14-36-pve', pinned: null, bootedAt: t0, installedAt: t0 + 3600000 }), null);
+});
+
+test('a host that boots an older kernel reads restart not needed, with why; the old TrueNAS agent’s failure says what fixes it', async () => {
+  const h = await newHost('pinned-node');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, pending: [], reboot: { required: false, reason: null, boots_older: { running: '6.14.11-9-pve', newest: '7.0.14-36-pve', pinned: '6.14.11-9-pve', reason: 'pinned' } } } });
+  const s = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'pinned-node');
+  assert.equal(s.reboot.required, false); assert.equal(s.reboot.boots_older.reason, 'pinned'); assert.equal(s.reboot.boots_older.newest, '7.0.14-36-pve');
+  const nas = await newHost('old-nas', agentInfo({ managed: 'docker', version: '1.0.3' }));
+  await call('/api/agent/updates', { method: 'POST', token: nas.key, body: { manager: 'truenas', supported: true, installs: false, modes: [], reason: 'appliance', pending: [], error: 'TrueNAS update check failed: spawn midclt ENOENT', reboot: { required: false } } });
+  const n = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'old-nas');
+  assert.equal(n.state, 'failed'); assert.match(n.error, /Pull the new agent image once/); assert.doesNotMatch(n.error, /ENOENT/);
+});

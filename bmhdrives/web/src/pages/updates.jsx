@@ -36,13 +36,15 @@ const vulnLine = (v) => [v?.kev && `${v.kev} exploited`, v?.critical && `${v.cri
 // The same count as the host's Updates tab: exploited, or critical and high with a fix out.
 const urgentLine = (v) => (v?.urgent ? `${v.urgent} urgent vulnerabilit${v.urgent === 1 ? 'y' : 'ies'}` : null);
 const updatesLine = (h) => (h.pending == null ? null : !h.pending ? 'nothing waiting' : `${h.pending} update${h.pending === 1 ? '' : 's'} (${h.security ? `${h.security} for security` : 'none for security'})`);
+// A run that had nothing to install and was asked to restart: it's a restart, and is called one.
+const restartRun = (r) => r.before_pending === 0 && r.reboot === 'if-needed';
 const unchecked = (h) => ['waiting', 'agent_old', 'unsupported', 'failed'].includes(h.state);
 
 // What's waiting on a host: the most serious thing first, then the rest in grey.
 function waitingFor(h) {
   const restart = h.reboot?.required ? 'restart needed' : null;
   const join = (...x) => x.filter(Boolean).join(', ');
-  if (h.state === 'failed') return ['The check failed', h.error ? h.error.replace(/^.*?:\s*/, '').slice(0, 80) : 'Check again', true];
+  if (h.state === 'failed') return ['The check failed', !h.error ? 'Check again' : /Pull the new agent image/.test(h.error) ? 'Pull the new agent image once' : h.error.replace(/^[^:]*:\s*/, '').slice(0, 80), true];
   if (unchecked(h)) return [h.state === 'agent_old' ? 'Agent too old to check' : 'Not checked', h.state === 'agent_old' ? 'Update the agent first' : notChecked(h)];
   if (h.state === 'vulnerable') return [urgentLine(h.vulns) || 'Vulnerable', join(h.vulns.kev && `${h.vulns.kev} exploited`, updatesLine(h), restart), h.vulns.kev > 0 || h.vulns.critical_fix > 0];
   if (h.pending) return [`${h.pending} update${h.pending === 1 ? '' : 's'}`, join(h.security ? `${h.security} for security` : 'None for security', restart)];
@@ -173,7 +175,7 @@ export function HostUpdates({ id, host }) {
         </div>
         <div class="actions">
           {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton min={2000} class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
-          {can('admin') && <button class="btn primary" disabled={!s.can_update || Boolean(active) || !(s.pending || (s.reboot?.required && s.reboots !== false))} title={s.why_not || (!s.pending && !s.reboot?.required ? 'Nothing is waiting' : '')} onClick={() => setDialog(true)}><Icon name={!s.pending && s.reboot?.required ? 'refresh' : 'download'} size={16} />{!s.pending && s.reboot?.required && s.reboots !== false ? 'Restart…' : 'Install Updates…'}</button>}
+          {can('admin') && s.installs !== false && <button class="btn primary" disabled={!s.can_update || Boolean(active) || !(s.pending || (s.reboot?.required && s.reboots !== false))} title={s.why_not || (!s.pending && !s.reboot?.required ? 'Nothing is waiting' : '')} onClick={() => setDialog(true)}><Icon name={!s.pending && s.reboot?.required ? 'refresh' : 'download'} size={16} />{!s.pending && s.reboot?.required && s.reboots !== false ? 'Restart…' : 'Install Updates…'}</button>}
         </div>
       </div>
       {s.error && <div class="reason replace_soon reasons"><Icon name="alert" /><span>{s.error}</span></div>}
@@ -190,9 +192,10 @@ export function HostUpdates({ id, host }) {
           <div><span>Security Score</span><strong class="with-grade">{d.posture?.scored ? <>{d.posture.score}<Grade g={d.posture.grade} /></> : '—'}</strong><em>{d.posture?.scored ? (d.posture.gain ? `${d.posture.after} ${s.pending ? 'with the updates in' : 'after a restart'}` : null) : 'Not scored yet'}</em></div>
           <div><span>Updates Waiting</span><strong class={s.pending ? '' : 'zero'}>{s.pending}</strong>{s.security ? <em>{s.security} security{s.security_since && Date.now() - s.security_since > 86400000 ? `, for ${ago(s.security_since).replace(/ ago$/, '')}` : ''}</em> : null}</div>
           <div><span>Urgent Vulnerabilities</span><strong class={s.vulns.urgent ? 'unhealthy' : 'zero'}>{s.vulns.urgent}</strong><em>{s.vulns.total ? `${s.vulns.total.toLocaleString()} known${s.vulns.kev ? `, ${s.vulns.kev} exploited` : ''}${s.vulns.fixable ? '' : ', no fixes yet'}` : 'None known'}</em></div>
-          <div><span>Restart</span><strong>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.full || s.reboot.reason}>{s.reboot.reason}</em> : null}</div>
+          <div><span>Restart</span><strong>{s.reboot?.required ? 'Needed' : 'Not Needed'}</strong>{s.reboot?.reason ? <em title={s.reboot.full || s.reboot.reason}>{s.reboot.reason}</em> : s.reboot?.boots_older ? <em>Restarted on its kernel {s.reboot.boots_older.running}</em> : null}</div>
         </div>
       )}
+      {s.reboot?.boots_older && <BootsOlder h={s} b={s.reboot.boots_older} />}
       <HostPosture posture={d.posture} vulns={d.vulns} link={vulnLink} pending={s.pending} />
       <Pending d={d} />
       {s.manager !== 'homeassistant' && <Vulns d={d} />}
@@ -205,6 +208,19 @@ export function HostUpdates({ id, host }) {
   );
 }
 
+// Restarted since a newer kernel came, but still on the older one: that's what it boots. Saying it
+// plainly, with the command that changes it, so another restart isn't tried for nothing.
+function BootsOlder({ h, b }) {
+  const pinned = b.reason === 'pinned';
+  return (
+    <div class="notice row-notice boots-older" style={{ marginBottom: 'var(--gap)' }}>
+      <Icon name="refresh" size={15} />
+      <span class="grow">{h.name} has restarted, but it boots kernel {b.running}. Kernel {b.newest} is installed, and {pinned ? `${b.running} is pinned with proxmox-boot-tool, so another restart starts the same kernel` : 'it isn’t the boot loader’s default, so another restart starts the same kernel'}. BmhDrives doesn’t count this as a restart waiting.
+        {h.platform === 'proxmox' ? <> To boot {b.newest}, run on {h.name}: <code>{pinned ? 'proxmox-boot-tool kernel unpin' : 'proxmox-boot-tool kernel list'}</code>{pinned ? ', then restart.' : ' to see what it boots.'}</> : null}</span>
+    </div>
+  );
+}
+
 function Pending({ d }) {
   const [only, setOnly] = useState(false);
   const [more, setMore] = useState(false);
@@ -214,7 +230,7 @@ function Pending({ d }) {
     <>
       <div class="section-row"><h2>Updates Waiting</h2>{d.summary.security > 0 && <Seg value={only ? 'sec' : 'all'} onChange={(v) => setOnly(v === 'sec')} label="Show" options={[{ value: 'all', label: `All ${d.pending.length}` }, { value: 'sec', label: `Security ${d.summary.security}` }]} />}</div>
       <div class="panel">
-        {!d.pending.length ? <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty> : (
+        {!d.pending.length ? (d.summary.state === 'failed' ? <Empty icon="alert" title="Not Known">The last check failed, so what’s waiting isn’t known. Check Now tries again.</Empty> : <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Package</th><th>Installed</th><th>New</th><th class="hide-sm">From</th><th /></tr></thead>
@@ -300,7 +316,7 @@ function Runs({ runs, onOpen }) {
                 {runs.map((r) => (
                   <tr key={r.id} class="link" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => e.key === 'Enter' && onOpen(r.id)}>
                     <td class="muted">{dateTime(r.started_at || r.created_at)}</td>
-                    <td>{r.mode === 'all' ? 'All' : 'Security'}{r.reboot === 'if-needed' ? <span class="sub">Restart if needed</span> : null}</td>
+                    <td>{restartRun(r) ? 'Restart' : <>{r.mode === 'all' ? 'All' : 'Security'}{r.reboot === 'if-needed' ? <span class="sub">Restart if needed</span> : null}</>}</td>
                     <td><Pill tone={RUN_STATE[r.status]?.[0]}>{RUN_STATE[r.status]?.[1] || r.status}</Pill>{r.message && <span class="sub wrap">{r.message}</span>}</td>
                     <td class="hide-sm muted">{SOURCE[r.source] || r.source}{r.requested_by && r.source !== 'auto' ? `, ${r.requested_by}` : ''}</td>
                     <td class="right num hide-sm">{r.after_pending ?? '—'}</td>
@@ -365,7 +381,7 @@ export function RunLog({ id, onClose }) {
   const shown = allPkgs ? pkgs : pkgs.slice(0, 8);
   const took = r?.finished_at ? Math.max(1, Math.round((r.finished_at - (r.started_at || r.created_at)) / 60000)) : null;
   return (
-    <Modal title={r ? `${r.mode === 'all' ? 'All Updates' : 'Security Updates'} On ${r.host_name}` : 'Update'} onClose={onClose} wide
+    <Modal title={r ? (restartRun(r) ? `Restart ${r.host_name}` : `${r.mode === 'all' ? 'All Updates' : 'Security Updates'} On ${r.host_name}`) : 'Update'} onClose={onClose} wide
       foot={<>{r && ['waiting', 'queued'].includes(r.status) && <BusyButton class="btn danger" onClick={cancel}>Cancel Update</BusyButton>}<span class="grow" /><button class="btn" onClick={onClose}>Close</button></>}>
       {!r ? <Skeleton tiles={0} rows={3} title={false} /> : (
         <div class="run-view">
@@ -373,7 +389,7 @@ export function RunLog({ id, onClose }) {
             <Pill tone={RUN_STATE[r.status]?.[0]}>{RUN_STATE[r.status]?.[1]}</Pill>
             <span class="muted">{SOURCE[r.source] || r.source}{r.requested_by && r.source !== 'auto' ? ` by ${r.requested_by}` : ''} · {dateTime(r.created_at)}{took ? ` · took ${took} min` : ''}</span>
           </div>
-          {r.precheck && <SecurityCheck p={r.precheck} />}
+          {r.precheck && r.precheck.packages > 0 && <SecurityCheck p={r.precheck} />}
           {r.status !== 'cancelled' && (
             <ol class="run-steps" aria-label="Steps">
               {STEPS.slice(1).map((name, i) => {
