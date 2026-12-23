@@ -426,6 +426,8 @@ Administrators see under **Settings → About** whether a newer BmhDrives is out
 
 <p align="center"><img src="docs/screenshot-new-version.png" alt="A line at the top of the Drives page: BmhDrives 1.1.0 is available, with What's New, Details and Dismiss" width="900"></p>
 
+After an update, the first time each person opens BmhDrives it shows **What's New**: what changed since the version they last saw, by topic, with **OK** to close it. It shows once per person, on any device, and someone added later starts from the version they joined on.
+
 ### Settings
 
 <p align="center"><img src="docs/screenshot-settings.png" alt="Settings, General: health rules, readings, updates and history" width="900"></p>

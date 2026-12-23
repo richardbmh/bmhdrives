@@ -33,7 +33,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.2';
+export const VERSION = '1.0.3';
 const CAPS = ['update', 'tls', 'reading', 'power', 'packages'];
 const HA_OPTIONS = '/data/options.json';
 
@@ -470,9 +470,10 @@ export function detectManager({ platform, rel, container, haApp, hasCmd }) {
   const say = (manager, extra = {}) => ({ manager, supported: true, installs: true, modes: ['security', 'all'], ...extra });
   const off = (reason, manager = null) => ({ manager, supported: false, installs: false, modes: [], reason });
   if (haApp) return off('homeassistant', 'homeassistant');
-  if (container) return off('container');
+  // TrueNAS and Unraid update themselves, also when the agent runs in Docker on them.
   if (platform === 'truenas') return { manager: 'truenas', supported: true, installs: false, modes: [], reason: 'appliance' };
   if (platform === 'unraid') return { manager: 'unraid', supported: true, installs: false, modes: [], reason: 'appliance' };
+  if (container) return off('container');
   if (platform === 'windows') return say('windows');
   if (platform === 'macos') return say('softwareupdate', { modes: ['all'] });
   const is = (x) => rel?.id === x || rel?.like?.includes(x);

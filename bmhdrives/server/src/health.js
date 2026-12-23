@@ -124,6 +124,9 @@ export function selfTests(info) {
   if (proto === 'ATA') {
     const st = info.ata_smart_data?.self_test?.status;
     if (st && st.value >> 4 === 0xf) { out.running = true; out.remaining = num(st.remaining_percent); }
+    // How long the drive says each test takes, in minutes.
+    const poll = info.ata_smart_data?.self_test?.polling_minutes;
+    if (poll) out.minutes = { short: num(poll.short), long: num(poll.extended) };
     // smartctl -x reads the extended log (xselftest) where the drive has one, else the standard log.
     const ataLog = info.ata_smart_self_test_log || {};
     for (const t of ataLog.extended?.table || ataLog.standard?.table || []) {

@@ -25,6 +25,7 @@ import { AddAgent } from './pages/agents.jsx';
 import { Updates } from './pages/updates.jsx';
 import { Account } from './pages/account.jsx';
 import { applyTheme, chooseTheme, storedTheme } from './theme.js';
+import { WhatsNew } from './whatsnew.jsx';
 
 // A drive's tabs, with the other names people type for them.
 const DRIVE_TAB = { overview: 'overview', attributes: 'attributes', smart: 'attributes', tests: 'tests', 'self-tests': 'tests', selftests: 'tests', details: 'details', warranty: 'details', alerts: 'alerts', notifications: 'alerts', raw: 'raw' };
@@ -245,6 +246,7 @@ function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <Shell user={user} setUser={setUser} route={route} onSignOut={signOut} attention={attention} updatesAttention={updatesAttention}>{meta ? <><ReleaseNotice r={meta.release} />{page}</> : null}</Shell>
+      {meta && !user.must_change && <WhatsNew user={user} meta={meta} setUser={setUser} />}
       <TestNotices />
       <Toasts />
       <Asks />

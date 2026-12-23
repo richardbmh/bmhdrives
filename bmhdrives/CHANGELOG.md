@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.0.7 (2026-12-23)
+
+Fixes from the first look at 1.0.6 on a live install, a What's New screen, and easier-to-read update output. Agent 1.0.3: recognises TrueNAS when it runs in Docker there.
+
+**New**
+
+- **What's New after each update.** The first time you open BmhDrives after it's updated, it shows what changed since the version you last saw, laid out by topic, with OK to close it. Each person sees it once, on any device. Someone added later starts from the version they joined on.
+- **Update output that's easy to read.** An update's window shows its steps (Checking, Downloading, Installing, Finished), the packages it changed from and to, any warnings or the reason it stopped, and how many updates were waiting before and after. The full output is still there, with each step as a heading and warnings and errors marked.
+
+**After an update**
+
+- **Drives are graded again when BmhDrives starts,** so a change in grading shows at once rather than at each drive's next reading.
+- **A pool that was already degraded is news once.** Pool Degraded is sent for a degraded pool the first time BmhDrives sees it, not only when it turns degraded.
+- About checks for a newer version within seconds of an update, instead of showing the last check from before it.
+
+**TrueNAS and pools**
+
+- **TrueNAS in Docker shows as TrueNAS,** with its logo, instead of the container's Debian. Updates says TrueNAS updates itself rather than "The agent runs in a container". Update the agent image to 1.0.3 to see it.
+- **Hosts shows a bad pool and a drive that needs attention together;** one no longer hides the other.
+- A pool whose name starts with The reads "TheWarehouse pool", not "The TheWarehouse pool".
+- Pool members on a plain partition (/dev/sda3) or a by-id name show their drive's name, even from an older agent.
+- RAID arrays reported as clean or active are healthy, not degraded.
+
+**Self-tests**
+
+- **Schedules leave out virtual disks** (QEMU and the like), which can't run a self-test of their own. One can still be chosen by name.
+- **Several results at once are one notice:** "4 self-tests stopped, on truenas II", as passed ones already were. Failed ones come first.
+- **A stuck self-test is found sooner** where the drive says how long its test takes: after a fifth of that plus half an hour without progress.
+
+**Updates and agents**
+
+- Update All opens on the kind of updates its button named: All Updates when no host has a security update.
+- Hosts left out of Update All are named in the dialog, with Why to see the reasons.
+- "1 update", not "1 updates"; each host shows its type (Machine, VM, Container) and its own system's logo.
+- Update Agents names the hosts it updates, and says which agents update another way (pull the new image, or in Home Assistant).
+
+**Drives page**
+
+- A drive seen for less than two days opens its charts on Day, not a mostly empty Week.
+
 ## 1.0.6 (2026-12-23)
 
 Fixes from testing the live app in a browser, a second pass over every page, and a detailed review of a live install. Agent 1.0.2: update agents to see which drive each pool member is on.

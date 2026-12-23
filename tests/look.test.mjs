@@ -125,3 +125,53 @@ test('Install On N Hosts names the kind of updates it installs', () => {
   assert.equal(U.readyCount([sec, mac]), 1);
   assert.equal(U.readyMode([mac]), 'all');
 });
+
+test('pools: a name starting with The, and members named by their drive', async () => {
+  const P = await import(path.join(src, 'pools.js'));
+  assert.equal(P.poolTitle({ name: 'TheWarehouse', kind: 'zfs' }), 'TheWarehouse pool');
+  assert.equal(P.poolTitle({ name: 'tank', kind: 'zfs' }), 'The tank pool');
+  assert.equal(P.poolTitle({ name: 'theater', kind: 'zfs' }), 'The theater pool');
+  assert.equal(P.poolTitle({ name: 'md0', kind: 'raid1' }), 'The md0 array');
+  const drives = [{ device: '/dev/sda', serial: '9LG5K2RA' }, { device: '/dev/nvme0n1', serial: 'S5GXNF0R412873' }];
+  assert.equal(P.memberDrive({ path: '/dev/sda3' }, drives), drives[0]);
+  assert.equal(P.memberDrive({ path: '/dev/nvme0n1p2' }, drives), drives[1]);
+  assert.equal(P.memberDrive({ path: '/dev/disk/by-id/ata-WDC_WD140EDGZ-11B2DA2_9LG5K2RA-part1' }, drives), drives[0]);
+  assert.equal(P.memberDrive({ path: '/dev/disk/by-partuuid/ace7c871' }, drives), null);
+  assert.equal(P.memberDrive({ path: '/dev/disk/by-partuuid/ace7c871', disk: '/dev/sda' }, drives), drives[0]);
+});
+
+test('update output: steps, packages and problems read from apt, apk and dnf', () => {
+  const apt = ['== 2026-12-23T17:06:40Z sh -c apt-get update -q && apt-get -y upgrade', 'Get:1 http://deb.debian.org/debian trixie InRelease [140 kB]',
+    'Unpacking openssl (3.5.4-1~deb13u1) over (3.5.1-1) ...', 'Setting up openssl (3.5.4-1~deb13u1) ...', 'Setting up libc-bin (2.41-12) ...', 'W: Possible missing firmware /lib/firmware/x.bin'].join('\n');
+  const r = U.readRunLog(apt);
+  assert.deepEqual(r.packages.find((p) => p.name === 'openssl'), { name: 'openssl', to: '3.5.4-1~deb13u1', from: '3.5.1-1' });
+  assert.equal(r.packages.find((p) => p.name === 'libc-bin').to, '2.41-12');
+  assert.equal(r.problems.length, 1);
+  assert.equal(U.runStep('running', apt), 3);
+  assert.equal(U.runStep('running', 'Get:1 http://x InRelease'), 2);
+  assert.equal(U.runStep('running', ''), 1);
+  assert.equal(U.runStep('done', ''), 4);
+  assert.equal(U.runStep('waiting', ''), 0);
+  assert.deepEqual(U.readRunLog('(1/2) Upgrading musl (1.2.4-r2 -> 1.2.4-r3)').packages[0], { name: 'musl', from: '1.2.4-r2', to: '1.2.4-r3' });
+  assert.equal(U.readRunLog('  Upgrading        : openssl-libs-1:3.0.7-27.el9.x86_64       1/4').packages[0].name, 'openssl-libs');
+  assert.equal(U.readRunLog('E: Unable to locate package foo').problems.length, 1);
+  const h = U.logHeading('== 2026-12-23T17:06:40Z sh -c apt-get update -q && apt-get -y upgrade');
+  assert.equal(h.what, 'Installing with apt');
+  assert.equal(U.logHeading('Setting up x'), null);
+});
+
+test('What’s New: the releases someone hasn’t seen, from the changelog', async () => {
+  const W = await import(path.join(src, 'whatsnew-logic.js'));
+  const md = fs.readFileSync(path.join(root, 'bmhdrives/CHANGELOG.md'), 'utf8');
+  const list = W.releases(md);
+  const version = JSON.parse(fs.readFileSync(path.join(root, 'bmhdrives/server/package.json'), 'utf8')).version;
+  assert.equal(list[0].version, version, 'the changelog starts with this version, so What’s New has its notes');
+  assert.deepEqual(W.unseen('1.0.7', '1.0.5', null, list).map((r) => r.version), ['1.0.7', '1.0.6']);
+  assert.deepEqual(W.unseen('1.0.7', null, '1.0.6', list).map((r) => r.version), ['1.0.7']);
+  assert.deepEqual(W.unseen('1.0.7', null, null, list).map((r) => r.version), ['1.0.7']);
+  assert.deepEqual(W.unseen('1.0.7', '1.0.7', null, list), []);
+  const s = W.sections(list[0].lines);
+  assert.ok(s[0].intro.length && !s[0].title, 'an opening paragraph');
+  assert.ok(s.some((x) => x.title === 'New' && x.items.length >= 2));
+  assert.ok(s.every((x) => x.items.every((i) => !i.startsWith('- '))));
+});

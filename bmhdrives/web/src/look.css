@@ -309,3 +309,18 @@ details.skipped { margin-top: 4px; font-size: 13px; }
 details.skipped summary { cursor: pointer; color: var(--warning); list-style: none; }
 details.skipped summary::-webkit-details-marker { display: none; }
 details.skipped ul { margin: 6px 0 0; padding-left: 16px; max-width: 360px; white-space: normal; }
+
+/* What's New: the release notes once after an update. */
+.whats-new-lede { margin: 0 0 18px; }
+.whats-new { display: grid; gap: 22px; }
+.wn-release { display: grid; gap: 18px; }
+.wn-version { margin: 0; font-size: 15px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.wn-group h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text); }
+.wn-group p { margin: 0 0 8px; color: var(--muted); line-height: 1.55; }
+.wn-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wn-group li { display: grid; grid-template-columns: 16px 1fr; gap: 10px; align-items: start; line-height: 1.55; color: var(--muted); }
+.wn-group li .icon { color: var(--positive); margin-top: 4px; }
+.wn-group li strong { color: var(--text); font-weight: 600; }
+details.skipped summary { display: inline-flex; align-items: center; gap: 6px; }
+details.skipped summary .icon { transition: transform .15s var(--ease); }
+details.skipped[open] summary .icon { transform: rotate(90deg); }

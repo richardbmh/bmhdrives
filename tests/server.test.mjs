@@ -731,3 +731,25 @@ test('a scheduled run keeps what it skipped and why', async () => {
   assert.equal(got.last_skipped.length, run.data.skipped.length);
   await call(`/api/schedules/${id}`, { method: 'DELETE', token: admin });
 });
+
+test('a pool already degraded when first seen is news once; a name with The reads once', async () => {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'Warehouse' } });
+  const send = (health) => call('/api/agent/report', { method: 'POST', token: made.data.key, body: { drives: [], agent_version: 'test', storage: { volumes: [], arrays: [{ name: 'md0', health: 'clean', members: ['/dev/sda1'] }], pools: [{ name: 'TheWarehouse', kind: 'zfs', health, members: [{ path: '/dev/sdb1', state: health === 'online' ? 'ONLINE' : 'DEGRADED' }] }] } } });
+  await send('degraded');
+  await send('degraded');
+  const told = (await call('/api/events?limit=200', { token: admin })).data.events.filter((e) => /Warehouse/.test(e.title));
+  assert.equal(told.filter((e) => e.kind === 'pool_degraded').length, 1);
+  assert.match(told[0].title, /^TheWarehouse pool on Warehouse is degraded$/);
+  assert.ok(!told.some((e) => /md0/.test(e.title)), 'a clean RAID array is healthy');
+});
+
+test('What’s New: someone added starts from this version; a version they saw is kept', async () => {
+  const made = await call('/api/users', { method: 'POST', token: admin, body: { username: 'newcomer', password: 'fresh-start-2026', role: 'viewer' } });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const version = (await call('/api/meta', { token: admin })).data.version;
+  assert.equal((made.data.user || made.data).seen_version, version);
+  const me = await call('/api/me', { method: 'PUT', token: admin, body: { seen_version: version } });
+  assert.equal(me.data.user.seen_version, version);
+  assert.equal((await call('/api/me', { method: 'PUT', token: admin, body: { seen_version: '<b>' } })).data.user.seen_version, null);
+});
+

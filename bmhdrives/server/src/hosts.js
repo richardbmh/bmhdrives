@@ -2,7 +2,7 @@
 // Work for a host (start or stop a self-test, report now) waits in `commands`: the server runs its
 // own at once; an agent picks them up through a long poll, so no port needs opening on the agent.
 import crypto from 'node:crypto';
-import { db, newId, sha256, parseJson, prefs, NEW_HOST_POLICY } from './db.js';
+import { db, newId, sha256, parseJson, prefs, settings, NEW_HOST_POLICY } from './db.js';
 import { config } from './config.js';
 import { HttpError } from './http.js';
 import { ingestReport } from './drives.js';
@@ -149,26 +149,42 @@ export async function agentAuth(req) {
   return host;
 }
 
-// ZFS pools and RAID arrays: healthy is ONLINE (zfs) or healthy (mdraid, Storage Spaces).
-export const poolBad = (p) => Boolean(p?.health) && !['online', 'healthy'].includes(String(p.health).toLowerCase());
-// The drive a pool member sits on, by the disk the agent resolved for it (agent 1.0.2 and later).
-export const memberDrive = (m, drives) => (m?.disk ? drives.find((d) => d.device === m.disk) : null);
+// ZFS pools and RAID arrays: healthy is ONLINE (zfs), healthy, clean or active (mdraid, Storage Spaces).
+export const poolBad = (p) => Boolean(p?.health) && !['online', 'healthy', 'clean', 'active'].includes(String(p.health).toLowerCase());
+// The disk a member path is on, read from the path itself: /dev/sda3 is on /dev/sda, /dev/nvme0n1p2 on /dev/nvme0n1.
+export const diskOfPath = (p) => /^(\/dev\/(?:sd|vd|hd|xvd)[a-z]+)\d*$/.exec(p || '')?.[1] || /^(\/dev\/nvme\d+n\d+)(?:p\d+)?$/.exec(p || '')?.[1] || null;
+// The drive a pool member sits on: by the disk the agent resolved for it (agent 1.0.2 and later), by a
+// partition of a whole-disk path, or by the serial number in a /dev/disk/by-id name.
+export function memberDrive(m, drives) {
+  if (!m) return null;
+  const disk = m.disk || diskOfPath(m.path);
+  if (disk) { const d = drives.find((x) => x.device === disk); if (d) return d; }
+  const id = /\/by-id\/[^/]*$/.test(m.path || '') ? m.path.split('/').pop().replace(/-part\d+$/, '') : '';
+  return id ? drives.find((x) => x.serial && x.serial.length >= 6 && id.endsWith(`_${x.serial}`)) || null : null;
+}
+// "The tank pool", but "TheWarehouse pool" when the name already starts with The.
+export const poolTitle = (p) => `${/^[Tt]he(?:[\s_-]|[A-Z])/.test(p.name) ? '' : 'The '}${p.name} ${p.kind === 'zfs' ? 'pool' : 'array'}`;
 
-// A pool or array that turns degraded (or worse) is news; so is one that's healthy again.
-async function poolChanges(host, before, after, drives = []) {
-  const old = new Map([...(before?.pools || []), ...(before?.arrays || [])].map((p) => [p.name, p]));
+// A pool or array that is degraded (or worse) is news once, including one that was already degraded
+// when BmhDrives first saw it; so is one that's healthy again. What was told is kept per host.
+async function poolChanges(host, after, drives = []) {
+  const key = `pools_told:${host.id}`;
+  const told = await settings.get(key, {});
+  const next = {};
   for (const p of [...(after.pools || []), ...(after.arrays || [])]) {
-    const was = old.get(p.name);
-    const label = p.kind === 'zfs' ? 'pool' : 'array';
-    if (poolBad(p) && (!was || !poolBad(was) || was.health !== p.health)) {
-      const bad = (p.members || []).filter((m) => m.state && !/^(ONLINE|AVAIL|INUSE)$/i.test(m.state));
+    const health = String(p.health || '').toLowerCase();
+    if (poolBad(p)) {
+      next[p.name] = health;
+      if (told[p.name] === health) continue;
+      const bad = (p.members || []).filter((m) => typeof m === 'object' && m.state && !/^(ONLINE|AVAIL|INUSE)$/i.test(m.state));
       const which = bad.map((m) => { const d = memberDrive(m, drives); return `${d ? `${d.label || d.model || d.device} (${d.device})` : m.disk || m.path}: ${String(m.state).toLowerCase()}`; });
-      await emit('pool_degraded', { level: /faulted|unavail|removed|failed/i.test(p.health) ? 'critical' : 'warning', host, title: `The ${p.name} ${label} on ${host.name} is ${String(p.health).toLowerCase()}`,
+      await emit('pool_degraded', { level: /faulted|unavail|removed|failed/i.test(health) ? 'critical' : 'warning', host, title: `${poolTitle(p)} on ${host.name} is ${health}`,
         message: [which.join('\n'), p.scan ? `Last scrub: ${p.scan}` : null, 'Check it on the host, and replace the drive that is failing.'].filter(Boolean).join('\n') });
-    } else if (!poolBad(p) && was && poolBad(was)) {
-      await emit('pool_ok', { level: 'positive', host, title: `The ${p.name} ${label} on ${host.name} is healthy again` });
+    } else if (told[p.name]) {
+      await emit('pool_ok', { level: 'positive', host, title: `${poolTitle(p)} on ${host.name} is healthy again` });
     }
   }
+  if (JSON.stringify(next) !== JSON.stringify(told)) await settings.set(key, next);
 }
 
 // A report from an agent or from this server's own collector.
@@ -195,9 +211,8 @@ export async function receiveReport(host, report, ip = null, secure = null) {
   }) : null;
   await db.run('UPDATE hosts SET secure = COALESCE(?, secure), agent_info = COALESCE(?, agent_info) WHERE id = ?', [secure == null ? null : secure ? 1 : 0, info, host.id]);
   if (report.storage) {
-    const before = typeof host.storage === 'string' ? parseJson(host.storage, null) : host.storage || null;
-    const drives = await db.all('SELECT id, device, label, model FROM drives WHERE host_id = ?', [host.id]);
-    await poolChanges(host, before, report.storage, drives).catch((e) => log.warn(`${host.name}: ${e.message}`));
+    const drives = await db.all('SELECT id, device, label, model, serial FROM drives WHERE host_id = ? AND archived = 0', [host.id]);
+    await poolChanges(host, report.storage, drives).catch((e) => log.warn(`${host.name}: ${e.message}`));
   }
   const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);
   if (wasOffline) await emit('host_back', { level: 'positive', host: fresh, title: `${fresh.name} is reporting again` });

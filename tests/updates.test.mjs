@@ -74,6 +74,7 @@ test('which package manager, and whether BmhDrives may install with it', () => {
   assert.equal(agent.detectManager({ platform: 'proxmox', rel: rel('ID=debian\nVERSION_ID="12"'), hasCmd: none }).proxmox, true);
   assert.deepEqual(agent.detectManager({ platform: 'linux', rel: rel('ID=alpine'), hasCmd: none }).modes, ['all'], 'Alpine has no separate security updates');
   assert.equal(agent.detectManager({ platform: 'linux', rel: rel('ID="rocky"\nID_LIKE="rhel centos fedora"'), hasCmd: (c) => c === 'dnf' }).manager, 'dnf');
+  assert.equal(agent.detectManager({ platform: 'truenas', container: true, rel: rel('ID=debian'), hasCmd: none }).manager, 'truenas', 'TrueNAS updates itself, also with the agent in Docker');
   const nas = agent.detectManager({ platform: 'truenas', rel: rel('ID=debian'), hasCmd: none });
   assert.deepEqual([nas.manager, nas.installs], ['truenas', false], 'TrueNAS: report only, never apt');
   assert.equal(agent.detectManager({ platform: 'linux', rel: rel('ID=debian'), container: true, hasCmd: none }).supported, false, 'a Docker agent can’t see the host’s packages');
