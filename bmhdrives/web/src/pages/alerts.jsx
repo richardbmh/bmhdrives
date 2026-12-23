@@ -17,11 +17,14 @@ const KIND = {
 export const UPDATE_EVENTS = ['update_run', 'updates_available', 'updates_security', 'vuln_found', 'reboot_needed'];
 export function Alerts({ preset }) {
   const { can } = useApp();
-  const ev = useLoad(() => api('api/events?limit=200'), [], { live: ['events'] });
+  // The last 30 days, 50 at a time: Load Older shows more, back to the first one.
+  const [limit, setLimit] = useState(50);
+  const ev = useLoad(() => api(`api/events?limit=${limit + 1}`), [limit], { live: ['events'] });
   const ch = useLoad(() => (can('admin') ? api('api/channels') : Promise.resolve({ channels: [] })), []);
   const [edit, setEdit] = useState(preset === 'telegram-updates' && can('admin') ? { preset: 'telegram' } : null);
   const channels = ch.data?.channels || [];
-  const events = ev.data?.events || [];
+  const events = (ev.data?.events || []).slice(0, limit);
+  const older = (ev.data?.events || []).length > limit;
   return (
     <>
       <div class="title-row">
@@ -50,8 +53,9 @@ export function Alerts({ preset }) {
           </div>
         </>
       )}
-      <div class="section-row"><h2>History</h2></div>
-      <div class="panel">{events.length ? events.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Notifications Yet">Notifications appear here as they happen.</Empty>}</div>
+      <div class="section-row" id="history"><h2>History</h2></div>
+      <div class="panel">{events.length ? events.map((e) => <EventRow key={e.id} e={e} />) : <Empty icon="bell" title="No Notifications Yet">Notifications appear here as they happen.</Empty>}
+        {older && <div class="load-older"><button class="btn small" onClick={() => setLimit(limit + 50)}>Load Older</button></div>}</div>
       {edit && <EditChannel c={edit === 'new' || edit.preset ? null : edit} preset={edit.preset} onClose={() => { setEdit(null); if (preset) location.hash = '#/alerts'; }} onSaved={ch.reload} />}
     </>
   );
@@ -80,7 +84,7 @@ function EditChannel({ c, preset, onClose, onSaved }) {
     } catch (e) { setErr(e.message); onSaved(); } finally { setBusy(false); }
   };
   const del = async () => {
-    if (!confirmAsk(`Delete “${c.name}”? Notifications stop going there.`)) return;
+    if (!(await confirmAsk(`Delete “${c.name}”? Notifications stop going there.`, { title: 'Delete Channel?', yes: 'Delete', danger: true }))) return;
     try { await api(`api/channels/${c.id}`, { method: 'DELETE' }); toast('Channel deleted'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   return (

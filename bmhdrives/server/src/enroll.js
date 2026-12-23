@@ -40,7 +40,7 @@ function same(a, b) {
 //   202 { pending: true }       waiting for an admin: ask again in a few seconds
 //   403 { declined: true }      an admin declined it
 // A machine never gets a key by itself, not even one BmhDrives already knows: it asks to join, and an
-// admin approves or declines it on the Drives or Agents page (a known machine then gets a new key for its
+// admin approves or declines it on the Hosts page (a known machine then gets a new key for its
 // host, not a second host). The setup token and a machine id are not enough, since anyone who has them
 // could otherwise take a quiet host's key. `request` is a secret the agent keeps, so only the machine that
 // asked collects the key once it's approved.
@@ -76,8 +76,10 @@ export async function enroll(body, ip = null) {
     await db.run(`INSERT INTO join_requests(id, machine_id, secret_hash, name, platform, os, ip, drives, agent_version, status, created_at, last_seen)
       VALUES(?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`, [id, machine, sha256(secret), facts.name, facts.platform, facts.os, facts.ip, facts.drives, facts.agent_version, now, now]);
     // At most 10 alerts an hour: every request still shows on the Hosts page.
-    if (!overLimit('host_join_alert', 10, 3600000)) await emit('host_join', { level: 'warning', title: `${facts.name} wants to join BmhDrives${facts.drives != null ? ` with ${facts.drives} drive${facts.drives === 1 ? '' : 's'}` : ''}`,
-      message: [[PLATFORM_LABEL[facts.platform], facts.os, facts.ip && `from ${facts.ip}`].filter(Boolean).join(' · '), 'Approve or decline it on the Drives page in BmhDrives.'].filter(Boolean).join('\n') });
+    // One notification per machine a day: the same machine asking again doesn't list it twice.
+    const told = await db.get("SELECT id FROM events WHERE kind = 'host_join' AND title LIKE ? AND ts > ?", [`${facts.name} wants to join%`, now - 86400000]);
+    if (!told && !overLimit('host_join_alert', 10, 3600000)) await emit('host_join', { level: 'warning', title: `${facts.name} wants to join BmhDrives${facts.drives != null ? ` with ${facts.drives} drive${facts.drives === 1 ? '' : 's'}` : ''}`,
+      message: [[PLATFORM_LABEL[facts.platform], facts.os, facts.ip && `from ${facts.ip}`].filter(Boolean).join(' · '), 'Approve or decline it on the Hosts page in BmhDrives.'].filter(Boolean).join('\n') });
     return { status: 202, body: { pending: true, retry_s: 10 }, changed: true };
   }
   const update = (status, secretHash = r.secret_hash) => db.run(

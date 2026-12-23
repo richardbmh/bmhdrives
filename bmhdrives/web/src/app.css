@@ -55,7 +55,7 @@ main.page { padding: 32px 0 40px; }
 .strip { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); background: var(--surface); border-radius: var(--radius-card); margin-bottom: var(--gap); }
 .strip > div { padding: 18px 22px; min-width: 0; }
 .strip > div + div { box-shadow: inset 1px 0 0 var(--border); }
-.strip span { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip span { display: block; color: var(--muted); font-size: 13px; text-wrap: balance; }
 .strip strong { display: block; font-size: var(--fs-kpi); font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 4px; letter-spacing: -.01em; white-space: nowrap; }
 .strip strong small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 3px; }
 .strip em { display: block; font-style: normal; color: var(--faint); font-size: 12px; margin-top: 2px; }

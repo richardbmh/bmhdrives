@@ -127,7 +127,7 @@ every(12 * 3600000, () => checkRelease().catch((e) => log.warn(`release check: $
 every(6 * 3600000, () => warrantyCheck().catch((e) => log.warn(`warranty check: ${e.message}`)), 5 * 60000);
 const { dailyBackup } = await import('./backup.js');
 const { emit } = await import('./events.js');
-every(3600000, () => dailyBackup().catch((e) => {
+every(5 * 60000, () => dailyBackup().catch((e) => {
   log.warn(`daily backup: ${e.message}`);
   emit('backup_failed', { level: 'warning', title: 'Daily backup failed', message: `${e.message}\nCheck free space in the BmhDrives data folder.` }).catch(() => {});
 }), 15 * 60000);

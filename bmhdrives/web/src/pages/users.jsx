@@ -25,13 +25,13 @@ export function Users() {
       <div class="panel">
         <div class="table-wrap">
           <table class="rows">
-            <thead><tr><th>User</th><th>Role</th><th>Last Sign-In</th><th class="right">Status</th></tr></thead>
+            <thead><tr><th>User</th><th>Role</th><th>Last Seen</th><th class="right">Status</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id} class="link" onClick={() => setEdit(u)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setEdit(u)}>
                   <td><span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Avatar name={u.name} photo={u.photo} size={34} /><span><span class="main">{u.name}{u.id === me.id ? <span class="faint"> (You)</span> : ''}</span><span class="sub">{u.username}{u.email ? ` · ${u.email}` : ''}</span></span></span></td>
                   <td><Pill tone={ROLE_TONE[u.role]}>{title(u.role)}</Pill>{u.ha_linked && <> <Pill icon="ha">Home Assistant</Pill></>}{u.two_factor && <> <Pill icon="check">Two-Factor</Pill></>}</td>
-                  <td class="muted">{u.last_login_at ? ago(u.last_login_at) : 'Never'}</td>
+                  <td class="muted" title={u.last_login_at ? `Signed in ${ago(u.last_login_at)}` : ''}>{u.id === me?.id ? 'Now' : u.last_seen_at ? (Date.now() - u.last_seen_at < 3600000 ? 'In the last hour' : ago(u.last_seen_at)) : 'Never'}</td>
                   <td class="right">{u.disabled ? <Pill tone="negative">Disabled</Pill> : u.must_change ? <Pill tone="warning">Must Change Password</Pill> : <Pill tone="positive">Active</Pill>}</td>
                 </tr>
               ))}
@@ -70,7 +70,7 @@ function UserModal({ user, me, onClose, onSaved }) {
     } catch (e) { pw.clear(); setErr(e.message); } finally { setBusy(false); }
   };
   const del = async () => {
-    if (!confirmAsk(`Delete ${user.username}?\n\nTheir activity history is kept.`)) return;
+    if (!(await confirmAsk(`Delete ${user.username}?\n\nTheir activity history is kept.`, { title: 'Delete User?', yes: 'Delete', danger: true }))) return;
     try { await api(`api/users/${user.id}`, { method: 'DELETE' }); toast('User deleted'); onSaved(); onClose(); } catch (e) { setErr(e.message); }
   };
   return (

@@ -26,6 +26,9 @@ import { Updates } from './pages/updates.jsx';
 import { Account } from './pages/account.jsx';
 import { applyTheme, chooseTheme, storedTheme } from './theme.js';
 
+// A drive's tabs, with the other names people type for them.
+const DRIVE_TAB = { overview: 'overview', attributes: 'attributes', smart: 'attributes', tests: 'tests', 'self-tests': 'tests', selftests: 'tests', details: 'details', warranty: 'details', alerts: 'alerts', notifications: 'alerts', raw: 'raw' };
+
 function useRoute() {
   const [hash, setHash] = useState(location.hash.slice(1) || '/');
   useEffect(() => {
@@ -218,7 +221,7 @@ function App() {
   const [a, b, c] = route;
   if (user.must_change) page = <Account />;
   else if (!a) page = <Overview />;
-  else if (a === 'd' && b) page = <Drive id={b} tab={c || 'overview'} key={b} />;
+  else if (a === 'd' && b) page = <Drive id={b} tab={DRIVE_TAB[c] || 'overview'} key={b} />;
   else if ((a === 'hosts' || a === 'agents') && b === 'add' && can('admin')) page = <AddAgent />;
   else if (a === 'hosts' || a === 'agents') page = <Hosts />;
   else if (a === 'h' && b) page = <Host id={b} tab={c || 'drives'} key={b} />;
@@ -229,6 +232,10 @@ function App() {
   else if (a === 'alerts' || a === 'notifications') page = <SettingsFrame at="alerts"><Alerts preset={b} key={b || ''} /></SettingsFrame>;
   else if (a === 'about') page = <SettingsFrame at="about"><About /></SettingsFrame>;
   else if (a === 'users' && can('admin')) page = <SettingsFrame at="users"><Users /></SettingsFrame>;
+  // Settings' own sections, reached under /settings too: #/settings/notifications, /users, /about.
+  else if (a === 'settings' && ['alerts', 'notifications'].includes(b)) page = <SettingsFrame at="alerts"><Alerts key="" /></SettingsFrame>;
+  else if (a === 'settings' && b === 'about') page = <SettingsFrame at="about"><About /></SettingsFrame>;
+  else if (a === 'settings' && b === 'users' && can('admin')) page = <SettingsFrame at="users"><Users /></SettingsFrame>;
   else if (a === 'settings' && ['general', 'connections', 'backups'].includes(b) && can('admin')) page = <SettingsFrame at={b}><Settings tab={b} key={b} /></SettingsFrame>;
   else if (a === 'settings') page = <SettingsFrame at="appearance"><Appearance /></SettingsFrame>;
   else if (a === 'activity' && can('admin')) page = <Activity />;

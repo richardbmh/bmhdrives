@@ -49,6 +49,18 @@ export function cleanChecks(list) {
   return out;
 }
 
+// Why a restart is needed, short: Debian lists every package that asked for one, often several kernels.
+export function shortRestart(reason) {
+  const m = /^Updated: (.+)$/.exec(String(reason || ''));
+  if (!m) return reason || null;
+  const items = [...new Set(m[1].split(/,\s*/).filter(Boolean))];
+  const kernels = items.filter((x) => /kernel|linux-image|-pve(-signed)?$/i.test(x));
+  const rest = items.filter((x) => !kernels.includes(x));
+  const others = (n) => `${n} other package${n === 1 ? '' : 's'}`;
+  if (kernels.length) return `A new kernel is installed${rest.length ? `, and ${rest.length <= 2 ? rest.join(' and ') : others(rest.length)} updated` : ''}`;
+  return items.length <= 3 ? `Updated: ${items.join(', ')}` : `Updated: ${items.slice(0, 2).join(', ')} and ${others(items.length - 2)}`;
+}
+
 export const grade = (s) => (s == null ? null : s >= 90 ? 'A' : s >= 80 ? 'B' : s >= 65 ? 'C' : s >= 50 ? 'D' : 'F');
 // Which checks installing the waiting updates (and restarting) would pass.
 const BY_PATCHING = new Set(['patched', 'patched_late', 'exploited', 'critical', 'high', 'restart']);
@@ -65,7 +77,7 @@ export function hostPosture({ s, v, u, policy, info, p }) {
   add('exploited', v.kev ? 'fail' : 'pass', v.kev ? `${v.kev} known exploited` : null);
   add('critical', v.critical_fix ? 'fail' : 'pass', v.critical_fix ? `${v.critical_fix} with a fix` : null);
   add('high', v.high_fix ? 'warn' : 'pass', v.high_fix ? `${v.high_fix} with a fix` : null);
-  add('restart', u.reboot?.required ? 'warn' : 'pass', u.reboot?.required ? u.reboot.reason : null);
+  add('restart', u.reboot?.required ? 'warn' : 'pass', u.reboot?.required ? shortRestart(u.reboot.reason) : null);
   if (!s.local) add('agent', String(info.url || '').startsWith('https:') && info.trusted !== false ? 'pass' : 'warn'); // the server itself has no agent
   add('fresh', s.stale ? 'warn' : 'pass');
   for (const c of cleanChecks(u.checks)) {

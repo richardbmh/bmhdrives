@@ -144,6 +144,14 @@ const NO_RESULT = 'The drive stopped the test without logging a result.';
 // Brings a full hour count into the log's range when the log's value has wrapped.
 const logHours = (full, logged) => (full >= 65536 && logged < 65536 ? full % 65536 : full);
 
+// When a test in the drive's log ran, from the power-on hours then and now (about right for a drive
+// that's always on; null when the hours don't add up).
+function whenAt(d, hours, now) {
+  if (d.power_on_hours == null || hours == null) return null;
+  const gap = logHours(d.power_on_hours, hours) - hours;
+  return gap >= 0 && gap < 24 * 365 * 10 ? now - gap * 3600000 : null;
+}
+
 // Matches the drive's own self-test log with the tests BmhDrives started, finishes them, and
 // records tests started some other way (another tool, the drive's own schedule).
 async function followTests(d, host, tests, isNew) {
@@ -172,9 +180,9 @@ async function followTests(d, host, tests, isNew) {
     await db.run('UPDATE tests SET status = ?, finished_at = ?, message = ?, hours = COALESCE(?, hours), lba = ? WHERE id = ?',
       [status, now, done?.text || NO_RESULT, done?.hours ?? null, done?.lba ?? null, t.id]);
     const label = `${KIND_LABEL[t.kind] || ''} self-test`.trim();
-    if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed on ${driveName(d)} (${host.name})`, message: [`${done?.text || ''}${done?.lba != null ? ` First error at LBA ${done.lba}.` : ''}`.trim(), NEXT_STEP.unhealthy].filter(Boolean).join('\n') });
-    else if (status === 'passed') await emit('test_passed', { level: 'positive', drive: d, host, title: `${label} passed on ${driveName(d)} (${host.name})` });
-    else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} stopped on ${driveName(d)} (${host.name})`, message: [done?.text, 'Run it again when the drive is idle.'].filter(Boolean).join('\n') });
+    if (status === 'failed') await emit('test_failed', { level: 'critical', drive: d, host, title: `${label} failed: ${driveName(d)} on ${host.name}`, message: [`${done?.text || ''}${done?.lba != null ? ` First error at LBA ${done.lba}.` : ''}`.trim(), NEXT_STEP.unhealthy].filter(Boolean).join('\n') });
+    else if (status === 'passed') await emit('test_passed', { level: 'positive', drive: d, host, title: `${label} passed: ${driveName(d)} on ${host.name}` });
+    else await emit('test_failed', { level: 'warning', drive: d, host, title: `${label} stopped: ${driveName(d)} on ${host.name}`, message: [done?.text, 'Run it again when the drive is idle.'].filter(Boolean).join('\n') });
   }
   // The drive's own log: record entries we haven't seen (all of them the first time we see the drive).
   const known = await db.all('SELECT id, kind, hours, source, status, message FROM tests WHERE drive_id = ? AND hours IS NOT NULL', [d.id]);
@@ -201,9 +209,14 @@ async function followTests(d, host, tests, isNew) {
     if (!whole && x.hours <= top) continue;
     has.add(key);
     await db.run('INSERT INTO tests(id, drive_id, kind, source, requested_at, finished_at, status, message, hours, lba) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      [newId('t_'), d.id, x.kind, 'drive', null, null, x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted', x.text, x.hours, x.lba]);
+      [newId('t_'), d.id, x.kind, 'drive', null, whenAt(d, x.hours, now), x.result === 'passed' ? 'passed' : x.result === 'failed' ? 'failed' : 'aborted', x.text, x.hours, x.lba]);
   }
-  const last = await db.get("SELECT kind, status, finished_at, hours FROM tests WHERE drive_id = ? AND status IN ('passed','failed','aborted') ORDER BY COALESCE(hours, -1) DESC, COALESCE(finished_at, 0) DESC LIMIT 1", [d.id]);
+  // Entries from the drive's log carry only its power-on hours: when they ran is worked out from those.
+  for (const t of await db.all("SELECT id, hours FROM tests WHERE drive_id = ? AND source = 'drive' AND finished_at IS NULL AND hours IS NOT NULL", [d.id])) {
+    const at = whenAt(d, t.hours, now);
+    if (at) await db.run('UPDATE tests SET finished_at = ? WHERE id = ?', [at, t.id]);
+  }
+  const last = await db.get("SELECT kind, status, finished_at, hours, source FROM tests WHERE drive_id = ? AND status IN ('passed','failed','aborted') ORDER BY COALESCE(hours, -1) DESC, COALESCE(finished_at, 0) DESC LIMIT 1", [d.id]);
   await db.run('UPDATE drives SET last_test = ? WHERE id = ?', [last ? JSON.stringify(last) : null, d.id]);
   return stillOpen;
 }
@@ -252,7 +265,7 @@ export async function warrantyCheck() {
     if (!end || end < today || end > until) continue;
     const already = await db.get("SELECT id FROM events WHERE kind = 'warranty' AND drive_id = ? AND message LIKE ?", [d.id, `%${end}%`]);
     if (already) continue;
-    await emit('warranty', { level: 'warning', drive: d, title: `Warranty for ${driveName(d)} (${d.host_name}) ends soon`, message: `Ends on ${end}.${d.serial ? ` Serial ${d.serial}.` : ''}${d.seller ? ` Bought from ${d.seller}.` : ''}\nFile any claim before then.` });
+    await emit('warranty', { level: 'warning', drive: d, title: `Warranty ends soon: ${driveName(d)} on ${d.host_name}`, message: `Ends on ${end}.${d.serial ? ` Serial ${d.serial}.` : ''}${d.seller ? ` Bought from ${d.seller}.` : ''}\nFile any claim before then.` });
   }
 }
 

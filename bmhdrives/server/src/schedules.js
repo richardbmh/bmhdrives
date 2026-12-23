@@ -135,7 +135,7 @@ export async function scheduleTick() {
   for (const s of stuck) {
     await db.run("UPDATE commands SET status = 'error', result = 'Not started in time' WHERE test_id = ? AND status IN ('pending','sent')", [s.test_id]);
     await db.run("UPDATE tests SET status = 'error', finished_at = ?, message = 'The host didn’t start this self-test within 30 minutes.' WHERE id = ? AND status = 'queued'", [Date.now(), s.test_id]);
-    await emit('test_failed', { level: 'warning', drive: s, title: `Self-test didn’t start on ${driveName(s)} (${s.host_name})`, message: 'Check that the host is reporting, then try again.' });
+    await emit('test_failed', { level: 'warning', drive: s, title: `Self-test didn’t start: ${driveName(s)} on ${s.host_name}`, message: 'Check that the host is reporting, then try again.' });
   }
   if (stuck.length) bus.emit('changed', { kinds: ['tests'] });
   const due = await db.all('SELECT * FROM schedules WHERE enabled = 1 AND next_run IS NOT NULL AND next_run <= ?', [Date.now()]);

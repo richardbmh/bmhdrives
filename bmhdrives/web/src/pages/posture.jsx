@@ -21,7 +21,7 @@ export function ScoreLine({ posture: p }) {
   return (
     <section class="score-line" aria-label="Security score" title="From updates, vulnerabilities and each host’s security checks. The lowest host counts twice.">
       <div class="score-now"><strong class="num">{p.score}</strong><Grade g={p.grade} />
-        <span>Security Score<br />{p.days?.length > 1 ? `${change > 0 ? `Up ${change}` : change < 0 ? `Down ${-change}` : 'No change'} in ${p.days.length - 1} days` : `${p.hosts} host${p.hosts === 1 ? '' : 's'}`}</span></div>
+        <span>Security Score<br />{p.days?.length > 1 ? `${change > 0 ? `Up ${change}` : change < 0 ? `Down ${-change}` : 'No change'} ${p.days.length === 2 ? 'since yesterday' : `in ${p.days.length - 1} days`}` : `${p.hosts} host${p.hosts === 1 ? '' : 's'}`}</span></div>
       <div class="score-bar" role="img" aria-label={`${p.score} out of 100${up ? `, ${p.after} once everything is installed` : ''}`}>
         {up && <i class={`g-${gradeFor(p.after).toLowerCase()} later`} style={{ width: `${p.after}%` }} />}<i class={`g-${p.grade.toLowerCase()}`} style={{ width: `${p.score}%` }} />
       </div>
@@ -53,7 +53,7 @@ function VulnItems({ items, link }) {
   );
 }
 
-export function HostPosture({ posture: p, vulns = [], link }) {
+export function HostPosture({ posture: p, vulns = [], link, pending = null }) {
   const [open, setOpen] = useState(null);
   const [all, setAll] = useState(false);
   if (!p?.scored) return null;
@@ -69,7 +69,7 @@ export function HostPosture({ posture: p, vulns = [], link }) {
         <div class="host-score">
           <div>
             <strong>{passed} of {list.length} checks passed</strong>
-            <p class="muted">{p.gain > 0 ? <>The waiting updates add <strong class="good-ink">+{p.gain}</strong>, to {p.after}.</> : bad.length ? 'Open a check to see how to fix it.' : 'Nothing to fix.'}</p>
+            <p class="muted">{p.gain > 0 ? <>{pending ? 'Installing the waiting updates adds' : 'Restarting adds'} <strong class="good-ink">+{p.gain}</strong>, to {p.after}.</> : bad.length ? 'Open a check to see how to fix it.' : 'Nothing to fix.'}</p>
           </div>
         </div>
         <ul class="checks">
