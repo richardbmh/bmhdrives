@@ -310,7 +310,7 @@ test('Update all: a plan, the count typed, one host at a time, stopping at a fai
   assert.equal((await call('/api/agent/poll?wait=0', { token: c.key })).data.commands.length, 0);
 });
 
-test('installing updates asks for the password, refuses API keys, and keeps viewers out of the vulnerability list', async () => {
+test('allowing installs asks for the password, installs refuse API keys, and keeps viewers out of the vulnerability list', async () => {
   const h = await newHost('guarded-vm');
   await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
   const put = (body, token = admin) => call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token, body });
@@ -321,7 +321,7 @@ test('installing updates asks for the password, refuses API keys, and keeps view
   assert.equal((await put({ allow: false })).status, 200, 'turning it off needs no password');
   await put({ allow: true, password: PW });
   const go = (body, token = admin) => call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token, body: { mode: 'security', confirm: 'guarded-vm', ...body } });
-  assert.match((await go({})).data.error, /Enter your password/);
+  assert.match((await go({ confirm: 'someone-else' })).data.error, /Type the host’s name/);
   // A control API key is an operator at most, so it can't reach these at all.
   const key = (await call('/api/keys', { method: 'POST', token: admin, body: { name: 'ha', scope: 'control', confirm_password: PW } })).data.key;
   assert.equal((await go({ password: PW }, key)).status, 403);
@@ -553,7 +553,7 @@ test('this server’s machine: Set Up Updates asks for the password and, where i
   assert.equal((await call('/api/hosts', { token: admin })).data.hosts.length, n, 'the same host, not a second one');
 });
 
-test('installing asks for the password the first time on each host; after that, typing its name is enough', async () => {
+test('installing takes the host’s name typed to confirm, with no password; allowing installs still takes it', async () => {
   const h = await newHost('once-vm');
   await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
   const go = (body) => call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', confirm: 'once-vm', ...body } });
@@ -563,22 +563,16 @@ test('installing asks for the password the first time on each host; after that, 
     await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: c.id, ok: true, message: 'Started' } });
     await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run, offset: 0, log: 'ok\n', done: true, exit: 0, ok: true, pending: 1, security: 1 } });
   };
-  assert.equal(await asks(), true);
-  assert.match((await go({})).data.error, /Enter your password/);
-  const first = await go({ password: PW });
-  assert.equal(first.status, 200, JSON.stringify(first.data));
-  await finish(first.data.run.id);
   assert.equal(await asks(), false);
   assert.equal((await call('/api/updates', { token: admin })).data.hosts.find((x) => x.id === h.id).needs_password, false);
-  const second = await go({});
-  assert.equal(second.status, 200, JSON.stringify(second.data));
-  await finish(second.data.run.id);
+  const first = await go({});
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  await finish(first.data.run.id);
   assert.match((await go({ confirm: 'once' })).data.error, /Type the host’s name/, 'the name is still typed');
-  // Turning installs off forgets it: the next install asks again.
+  // Allowing installs again (or a wider schedule) still takes the password.
   await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: false } });
-  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true, password: PW } });
-  assert.equal(await asks(), true);
-  assert.match((await go({})).data.error, /Enter your password/);
+  assert.match((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true } })).data.error, /Enter your password/);
+  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: true, password: PW } })).status, 200);
 });
 
 test('nothing waiting: no run is started, unless it restarts a host that needs one', async () => {
@@ -595,4 +589,13 @@ test('nothing waiting: no run is started, unless it restarts a host that needs o
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const s = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary;
   assert.equal(s.reboot.reason, 'A new kernel is installed');
+});
+
+test('a Docker agent that keeps updates in /state gets new agent files; an older Docker agent is told to pull the image', async () => {
+  const old = await newHost('docker-old', agentInfo({ managed: 'docker' }));
+  const r1 = await call(`/api/hosts/${old.id}/update`, { method: 'POST', token: admin, body: {} });
+  assert.equal(r1.status, 409); assert.match(r1.data.error, /pull the new bmhdrives-agent image/);
+  const fresh = await newHost('docker-new', agentInfo({ managed: 'docker', caps: ['update', 'tls', 'reading', 'power', 'packages', 'self-update'] }));
+  const r2 = await call(`/api/hosts/${fresh.id}/update`, { method: 'POST', token: admin, body: {} });
+  assert.equal(r2.status, 200, JSON.stringify(r2.data)); assert.ok(r2.data.version, 'the new version is sent');
 });

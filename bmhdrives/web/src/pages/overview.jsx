@@ -178,11 +178,14 @@ export function EventRow({ e }) {
 }
 
 // How many drives are in each grade, as one bar. Pressing Needs Attention's part of the line shows them.
-function HealthLine({ c }) {
+function HealthLine({ c, stuck = 0 }) {
   const n = (x) => `${(x / c.total) * 100}%`;
+  // A stuck test isn't counted as running: it's said apart.
+  const run = Math.max(0, (c.running || 0) - stuck);
+  const tests = [run && `${run} self-test${run === 1 ? '' : 's'} running`, stuck && `${stuck} stuck`].filter(Boolean).join(', ');
   return (
     <section class="score-line" aria-label="Drive health">
-      <div class="score-now"><strong class="num">{c.healthy}<small> of {c.total}</small></strong><span>Drives Healthy{c.running ? <><br />{c.running} self-test{c.running === 1 ? '' : 's'} running</> : null}</span></div>
+      <div class="score-now"><strong class="num">{c.healthy}<small> of {c.total}</small></strong><span>Drives Healthy{tests ? <><br />{run ? tests : `${stuck} self-test${stuck === 1 ? '' : 's'} stuck`}</> : null}</span></div>
       <div class="score-bar parts" aria-hidden="true">
         <i class="g-a" style={{ width: n(c.healthy) }} />{c.replace_soon > 0 && <i class="g-c" style={{ width: n(c.replace_soon) }} />}{c.unhealthy > 0 && <i class="g-f" style={{ width: n(c.unhealthy) }} />}
       </div>
@@ -254,7 +257,7 @@ export function Overview() {
       {pools.map(({ host, pool }) => (
         <div class="reason unhealthy reasons" key={host.id + pool.name}><Icon name="alert" /><span>{poolTitle(pool)} on {host.name} is {String(pool.health).toLowerCase()}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
       ))}
-      {c.total > 0 && <HealthLine c={c} />}
+      {c.total > 0 && <HealthLine c={c} stuck={o.drives.filter((d) => d.test_stuck).length} />}
       {o.drives.length > 0 && <div class="filters">
           <label class="search">
             <Icon name="search" size={16} />

@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.8 (2026-12-23)
+
+TrueNAS and other Docker agents update from BmhDrives, installs no longer ask for your password, and an update's window leads with its security check. Agent 1.0.4: pull its image once, then it updates from Hosts.
+
+**New**
+
+- **Docker agents update from BmhDrives.** On TrueNAS, Unraid and plain Docker, the agent now takes its updates from Update To and Update Agents on Hosts, like every other agent: it keeps the update in its /state volume, checked against BmhDrives' own copy, and starts from it. A newer image takes over again once it's pulled. Pull the image once to get agent 1.0.4; after that, no more image pulls for agent updates.
+- **No password to install updates.** Typing the host's name (or the number of hosts for Update All) confirms an install. Allowing installs on a host, or a wider update schedule, still asks for your password.
+
+**Following an update**
+
+- **A host's row on Updates opens its updates,** where you install them. The eye at the end of the row shows a quick look (score, vulnerabilities, updates, remote updates) in a small popup, so no row ends empty.
+- **The update's window opens when you start one,** so you can follow it.
+- **The security check leads the window:** how many packages were checked, how many known vulnerabilities the update fixes and how many stay, each by its CVE, package and severity. The steps follow, then what changed, then the host's own output, open.
+- Runs are called Manual, Scheduled or Update All, not By hand.
+
+**Smaller fixes**
+
+- TrueNAS hosts are called TrueNAS, not TrueNAS SCALE.
+- A stuck self-test reads Test Stuck in its drive's header, and the Drives page counts it as stuck, not running.
+- A degraded pool's sentence on its host starts with a capital letter.
+
 ## 1.0.7 (2026-12-23)
 
 Fixes from the first look at 1.0.6 on a live install, a What's New screen, and easier-to-read update output. Agent 1.0.3: recognises TrueNAS when it runs in Docker there.

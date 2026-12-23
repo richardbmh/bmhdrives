@@ -8,13 +8,14 @@
 FROM node:22-alpine
 RUN apk add --no-cache smartmontools zfs util-linux tini
 WORKDIR /agent
-COPY package.json agent.js collector.js ./
+COPY package.json agent.js collector.js start.js ./
 ENV NODE_ENV=production \
     BMHDRIVES_STATE=/state \
-    BMHDRIVES_NO_SELF_UPDATE=1
+    BMHDRIVES_UPDATE_DIR=/state/agent
 VOLUME /state
 LABEL org.opencontainers.image.title="BmhDrives Agent" \
       org.opencontainers.image.description="Reports this machine's drive health to BmhDrives" \
       org.opencontainers.image.licenses="MIT"
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "agent.js"]
+# start.js runs an update kept in /state when it is newer than the image (see start.js).
+CMD ["node", "start.js"]

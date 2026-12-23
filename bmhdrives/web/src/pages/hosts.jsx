@@ -194,7 +194,8 @@ const memberName = (m, drives) => {
 function poolProblem(p, drives) {
   const bad = (p.members || []).filter((m) => m.state && !/^(online|avail|inuse)$/i.test(m.state));
   const errors = /with ([1-9]\d*) errors?/.exec(p.scan || '')?.[1];
-  return [bad.length ? `${bad.map((m) => `${memberName(m, drives)} is ${m.state.toLowerCase()}`).join('; ')}.` : null, errors ? `The last scrub found ${errors} error${errors === '1' ? '' : 's'}.` : null].filter(Boolean).join(' ');
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  return [bad.length ? `${cap(bad.map((m) => `${memberName(m, drives)} is ${m.state.toLowerCase()}`).join('; '))}.` : null, errors ? `The last scrub found ${errors} error${errors === '1' ? '' : 's'}.` : null].filter(Boolean).join(' ');
 }
 
 function Storage({ st, drives = [], agentOld = false }) {

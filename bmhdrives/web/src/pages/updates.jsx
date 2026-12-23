@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { Icon, deviceIcon } from '../icons.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
-import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Drawer, GroupHead, clockStr, timeStr } from '../ui.jsx';
+import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Popover, GroupHead, clockStr, timeStr } from '../ui.jsx';
 import { hostCommand } from './agents.jsx';
 import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode, readRunLog, runStep, logHeading } from '../updates-logic.js';
 
@@ -57,12 +57,13 @@ const usePassword = (on = true) => useConfirmPassword('Updates install as root, 
 export function Updates() {
   const { can } = useApp();
   const q = useLoad(() => api('api/updates'), [], { every: 30000, live: ['updates', 'drives'] });
+  const [run, setRun] = useState(null);
   // The filters live in the address (replaced, not added to the history), so a filtered list can be kept.
   const [f, setF] = useState(() => readFilters(location.hash));
   const setFilters = (next) => { const v = { ...f, ...next }; setF(v); try { history.replaceState(null, '', filtersHash(v)); } catch { /* sandboxed */ } };
   useEffect(() => { const on = () => { if (location.hash.split('?')[0] === '#/updates') setF(readFilters(location.hash)); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
   const { kind, grades, search } = f;
-  const [open, setOpen] = useState(null);
+  const [peek, setPeek] = useState(null); // { id, at }: the quick look open from a row's button
   const [showCurrent, setShowCurrent] = useState(false);
   const [dialog, setDialog] = useState(null); // { host } or { all: true }
   if (!q.data) return q.error ? <div class="empty"><strong>Couldn’t Load Updates</strong><span>{q.error}</span></div> : <Skeleton rows={6} action filters tiles={1} cols={3} />;
@@ -73,7 +74,8 @@ export function Updates() {
   const groups = groupHosts(shown);
   const checkAll = async () => { try { const r = await api('api/updates/check', { method: 'POST' }); toast(`Asked ${r.asked} host${r.asked === 1 ? '' : 's'} to check for updates`); } catch (e) { toast(e.message, 'negative'); } };
   const ready = readyCount(hosts);
-  const sel = open && hosts.find((h) => h.id === open);
+  const sel = peek && hosts.find((h) => h.id === peek.id);
+  const go = (h) => { location.hash = `#/updates/${h.id}`; };
   const canInstall = (h) => can('admin') && h.can_update && (h.pending || (h.reboot?.required && h.reboots !== false)) && !h.run;
   return (
     <>
@@ -105,11 +107,12 @@ export function Updates() {
                         const [what, more, bad] = waitingFor(h);
                         const note = whyNot(h);
                         return (
-                          <tr key={h.id} class={`link ${open === h.id ? 'on' : ''}`} tabIndex={0} aria-label={`${h.name}: ${what}`} onClick={() => setOpen(h.id)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setOpen(h.id)}>
+                          <tr key={h.id} class={`link ${peek?.id === h.id ? 'on' : ''}`} tabIndex={0} aria-label={`${h.name}: ${what}`} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
                             <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{osLine(h) || 'Not reported yet'}</span></span></span></td>
                             <td><GradeBadge p={h.posture} after /></td>
                             <td class="wrap"><span class={bad ? 'neg-text' : ''}>{what}</span>{more && <span class="sub">{more}</span>}</td>
-                            <td class="right">{localSetup(h) && can('admin') ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ setup: h }); }}>Set Up Updates</button> : h.run ? <Pill tone="info">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : canInstall(h) ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>{h.pending ? 'Install' : 'Restart'}</button> : note ? <span class="muted">{note}</span> : null}</td>
+                            <td class="right"><span class="row-end">{localSetup(h) && can('admin') ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ setup: h }); }}>Set Up Updates</button> : h.run ? <Pill tone="info">{h.run.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : canInstall(h) ? <button class="btn small" onClick={(e) => { e.stopPropagation(); setDialog({ host: h }); }}>{h.pending ? 'Install' : 'Restart'}</button> : note ? <span class="muted">{note}</span> : null}
+                              <button type="button" class="btn quiet small icon-only" aria-label={`Quick look at ${h.name}`} title="Quick Look" aria-expanded={peek?.id === h.id} onClick={(e) => { e.stopPropagation(); setPeek(peek?.id === h.id ? null : { id: h.id, at: e.currentTarget.getBoundingClientRect() }); }} onKeyDown={(e) => e.stopPropagation()}><Icon name="eye" size={16} /></button></span></td>
                           </tr>
                         );
                       })}
@@ -124,7 +127,8 @@ export function Updates() {
       {q.data.hidden?.length > 0 && <HiddenHosts list={q.data.hidden} admin={can('admin')} onChange={q.reload} />}
       {!q.data.osv && <p class="faint" style={{ marginTop: 12 }}>osv.dev lookups are off in Settings, so only Windows Update and DNF name vulnerabilities.</p>}
       {sel && !dialog && (
-        <Drawer title={sel.name} sub={[osLine(sel), sel.kind && sel.kind !== 'machine' && kindLabel(sel.kind, sel.virt?.type)].filter(Boolean).join(', ')} icon={<HostIcon h={sel} size={26} />} onClose={() => setOpen(null)}>
+        <Popover anchor={peek.at} title={sel.name} onClose={() => setPeek(null)}>
+          <header class="pop-head"><HostIcon h={sel} size={22} /><div><strong>{sel.name}</strong><span class="sub">{[osLine(sel), sel.kind && sel.kind !== 'machine' && kindLabel(sel.kind, sel.virt?.type)].filter(Boolean).join(', ')}</span></div></header>
           <dl class="kv">
             <dt>Score</dt><dd><GradeBadge p={sel.posture} after /></dd>
             <dt>Vulnerabilities</dt><dd class={sel.vulns?.urgent ? 'neg-text' : ''}>{unchecked(sel) ? 'Not checked' : !sel.vulns?.total ? 'None known' : `${sel.vulns.urgent ? `${sel.vulns.urgent} urgent, ` : ''}${sel.vulns.total.toLocaleString()} known${sel.vulns.fixable ? '' : ', no fixes yet'}${vulnLine(sel.vulns) ? ` (${vulnLine(sel.vulns)})` : ''}`}</dd>
@@ -134,12 +138,13 @@ export function Updates() {
             <dt>Remote Updates</dt><dd>{unchecked(sel) ? '—' : remoteLine(sel)}</dd>
             <dt>Last Checked</dt><dd>{sel.checked_at ? ago(sel.checked_at) : 'Never'}</dd>
           </dl>
-          {canInstall(sel) && <button class="btn primary" onClick={() => setDialog({ host: sel })}>Install Updates…</button>}
-          <a class="btn" href={`#/updates/${sel.id}`}>Packages, Checks And History</a>
+          <div class="pop-actions">{canInstall(sel) && <button class="btn primary small" onClick={() => { setPeek(null); setDialog({ host: sel }); }}>Install Updates…</button>}
+          <a class="btn small" href={`#/updates/${sel.id}`}>Open Updates</a></div>
           {!canInstall(sel) && sel.why_not && (sel.pending || sel.state === 'agent_old') ? <p class="muted">{sel.why_not}</p> : null}
-        </Drawer>
+        </Popover>
       )}
-      {dialog?.host && <UpdateDialog host={dialog.host} onClose={() => setDialog(null)} onDone={q.reload} />}
+      {dialog?.host && <UpdateDialog host={dialog.host} onClose={() => setDialog(null)} onDone={q.reload} onStarted={setRun} />}
+      {run && <RunLog id={run} onClose={() => setRun(null)} />}
       {dialog?.all && <UpdateAllDialog initialMode={readyMode(hosts)} onClose={() => setDialog(null)} onDone={q.reload} />}
       {dialog?.setup && <SetUpDialog host={dialog.setup} onClose={() => setDialog(null)} onDone={q.reload} />}
     </>
@@ -192,7 +197,7 @@ export function HostUpdates({ id, host }) {
       <Runs runs={d.runs} onOpen={setRun} />
       {can('admin') && <Policy s={s} host={host} policy={d.policy} onChange={q.reload} />}
       {can('admin') && <ShowOnUpdates id={s.id} hidden={Boolean(d.policy?.hidden)} onChange={q.reload} />}
-      {dialog && <UpdateDialog host={s} pending={d.pending} onClose={() => setDialog(false)} onDone={q.reload} />}
+      {dialog && <UpdateDialog host={s} pending={d.pending} onClose={() => setDialog(false)} onDone={q.reload} onStarted={setRun} />}
       {run && <RunLog id={run} onClose={() => setRun(null)} />}
     </>
   );
@@ -278,7 +283,7 @@ function Vulns({ d }) {
 }
 
 const RUN_STATE = { waiting: ['', 'Waiting'], queued: ['warning', 'Queued'], running: ['warning', 'Running'], done: ['positive', 'Installed'], failed: ['negative', 'Failed'], cancelled: ['', 'Cancelled'] };
-const SOURCE = { manual: 'By hand', auto: 'Automatic', batch: 'Update All' };
+const SOURCE = { manual: 'Manual', auto: 'Scheduled', batch: 'Update All' };
 function Runs({ runs, onOpen }) {
   if (!runs.length) return null;
   return (
@@ -308,24 +313,7 @@ function Runs({ runs, onOpen }) {
   );
 }
 
-// The check that ran before the install, written out like the install's own output: what was looked at,
-// where, what the update fixes, and what the new versions still carry.
 const CVE = (v) => v.aliases?.find((a) => /^CVE-/.test(a)) || v.id;
-function precheckLog(p) {
-  const out = [`== ${new Date(p.at).toISOString().replace(/\.\d+Z$/, 'Z')} Security check before installing${p.ecosystem ? ` (osv.dev, ${p.ecosystem}${p.fixes.kev || p.remaining.some((v) => v.kev) ? ', CISA’s exploited list' : ''})` : ''}`];
-  out.push(`Packages to install: ${p.packages}`);
-  for (const x of p.checked || []) out.push(`  ${x.name} ${x.from || '?'} -> ${x.to || '?'}${x.security ? '  [security]' : ''}`);
-  if ((p.checked || []).length < p.packages) out.push(`  … and ${p.packages - p.checked.length} more`);
-  out.push(p.fixes.total ? `Fixes ${p.fixes.total} known vulnerabilit${p.fixes.total === 1 ? 'y' : 'ies'} on this host${p.fixes.kev ? ` (${p.fixes.kev} exploited)` : ''}:` : 'Fixes no known vulnerability on this host.');
-  for (const v of p.fixed || []) out.push(`  ${v.id} in ${v.package}${v.severity ? ` (${v.severity})` : ''}${v.kev ? ' [exploited]' : ''}`);
-  if (!p.scanned) out.push(`New versions not checked: ${p.reason || 'no data for this system'}`);
-  else if (!p.remaining.length) out.push('New versions: no known vulnerabilities.');
-  else {
-    out.push(`New versions still carry ${p.remaining.length} known vulnerabilit${p.remaining.length === 1 ? 'y' : 'ies'}${p.introduced.length ? `, ${p.introduced.length} new with them` : ''}:`);
-    for (const v of p.remaining.slice(0, 50)) out.push(`  ${CVE(v)} in ${v.package} ${v.version}${v.severity ? ` (${v.severity})` : ''}${v.kev ? ' [exploited]' : ''}${p.introduced.includes(v) || p.introduced.some((x) => x.id === v.id && x.package === v.package) ? ' [new]' : ''}`);
-  }
-  return out.join('\n');
-}
 
 const STEPS = ['Waiting', 'Checking', 'Downloading', 'Installing', 'Finished'];
 // The output as written, with the agent's own markers as headings and the lines that warn or fail marked.
@@ -336,6 +324,28 @@ function LogLines({ log }) {
     const bad = /^(?:E:|Err:)|^(?:error|fatal|failed)\b/i.test(l.trim()) ? 'log-bad' : /^W:|^warning\b/i.test(l.trim()) ? 'log-warn' : '';
     return <div key={i} class={bad}>{l || '\u00a0'}</div>;
   });
+}
+
+// The security check that ran before the install, as a card: what the updates fix, and what the new
+// versions still carry, with each vulnerability by its CVE, package and severity.
+function SecurityCheck({ p }) {
+  const fixed = p.fixed || [];
+  const left = p.scanned ? p.remaining || [] : [];
+  const bad = left.some((v) => v.kev) || (p.introduced || []).length > 0;
+  const row = (v, i) => <li key={i}><span class="mono">{CVE(v)}</span><span>{v.package}{v.version ? ` ${v.version}` : ''}</span>{v.severity && <Pill tone={/critical|high/i.test(v.severity) ? 'negative' : /medium|moderate/i.test(v.severity) ? 'warning' : ''}>{v.severity}</Pill>}{v.kev && <Pill tone="negative">Exploited</Pill>}</li>;
+  return (
+    <section class={`sec-check ${bad ? 'warn' : 'ok'}`} aria-label="Security check before installing">
+      <div class="sec-head"><Icon name="shield" size={16} /><strong>Security Check Before Installing</strong><span class="muted">{p.ecosystem ? `osv.dev, ${p.ecosystem}` : 'osv.dev'}{p.at ? ` · ${timeStr(p.at)}` : ''}</span></div>
+      <div class="run-figures">
+        <div><span class="muted">Packages checked</span><strong>{p.packages}</strong><span class="muted">{(p.checked || []).filter((x) => x.security).length} for security</span></div>
+        <div><span class="muted">Fixed by this update</span><strong>{p.fixes.total}</strong><span class="muted">{p.fixes.kev ? `${p.fixes.kev} exploited` : 'known vulnerabilities'}</span></div>
+        <div><span class="muted">Left after it</span><strong>{p.scanned ? left.length : '—'}</strong><span class="muted">{p.scanned ? ((p.introduced || []).length ? `${p.introduced.length} new with it` : left.length ? 'no fix out yet' : 'none known') : (p.reason || 'not checked')}</span></div>
+      </div>
+      {fixed.length > 0 && <div class="sec-list"><span class="label">Fixed</span><ul>{fixed.slice(0, 8).map(row)}</ul></div>}
+      {left.length > 0 && <div class="sec-list"><span class="label">Still there</span><ul>{left.slice(0, 8).map(row)}</ul>{left.length > 8 && <span class="muted">and {left.length - 8} more</span>}</div>}
+      {p.scanned && !left.length && <p class="good-ink">The new versions have no known vulnerabilities.</p>}
+    </section>
+  );
 }
 
 export function RunLog({ id, onClose }) {
@@ -361,6 +371,7 @@ export function RunLog({ id, onClose }) {
             <Pill tone={RUN_STATE[r.status]?.[0]}>{RUN_STATE[r.status]?.[1]}</Pill>
             <span class="muted">{SOURCE[r.source] || r.source}{r.requested_by && r.source !== 'auto' ? ` by ${r.requested_by}` : ''} · {dateTime(r.created_at)}{took ? ` · took ${took} min` : ''}</span>
           </div>
+          {r.precheck && <SecurityCheck p={r.precheck} />}
           {r.status !== 'cancelled' && (
             <ol class="run-steps" aria-label="Steps">
               {STEPS.slice(1).map((name, i) => {
@@ -379,7 +390,6 @@ export function RunLog({ id, onClose }) {
                 {pkgs.length > 0 && <div><span class="muted">Packages changed</span><strong>{pkgs.length}</strong><span class="muted">{r.status === 'running' ? 'so far' : 'in this run'}</span></div>}
               </div>
             )}
-            {r.precheck && <p class="muted"><Icon name="shield" size={13} /> Checked before installing: {r.precheck.fixes.total ? `fixes ${r.precheck.fixes.total} known vulnerabilit${r.precheck.fixes.total === 1 ? 'y' : 'ies'}` : 'fixes no known vulnerability'}; {r.precheck.scanned ? (r.precheck.remaining.length ? `the new versions have ${r.precheck.remaining.length} known (${r.precheck.introduced.filter((v) => v.kev).length} exploited, new)` : 'the new versions have no known vulnerabilities') : 'the new versions weren’t checked'}.</p>}
           </div>
           {read.problems.length > 0 && (
             <div class={`run-problems ${r.status === 'failed' ? 'bad' : ''}`}>
@@ -396,9 +406,8 @@ export function RunLog({ id, onClose }) {
               {pkgs.length > shown.length && <button type="button" class="btn small quiet" onClick={() => setAllPkgs(true)}>Show All {pkgs.length}</button>}
             </div>
           )}
-          {r.precheck && <details class="run-details"><summary>Security Check Before Installing</summary><pre class="run-log precheck-log">{precheckLog(r.precheck)}</pre></details>}
-          <details class="run-details" open={running || r.status === 'failed' || !pkgs.length}>
-            <summary>Full Output</summary>
+          <details class="run-details" open>
+            <summary>Output From {r.host_name}</summary>
             <div class="run-log" ref={pre} role="log">{r.log ? <LogLines log={r.log} /> : (r.status === 'waiting' ? 'Waiting for its turn…' : r.status === 'queued' ? 'Waiting for the host to pick it up…' : r.status === 'cancelled' ? 'It didn’t start.' : 'No output yet…')}</div>
           </details>
         </div>
@@ -408,7 +417,7 @@ export function RunLog({ id, onClose }) {
 }
 
 // ---- update one host ---------------------------------------------------------------------------------------
-export function UpdateDialog({ host: s, pending: given, onClose, onDone }) {
+export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStarted }) {
   // From the Updates list the packages aren't loaded yet: fetch them, so the dialog lists them as on the host's tab.
   const fetched = useLoad(() => (given ? Promise.resolve(null) : api(`api/hosts/${s.id}/updates`)), [s.id]);
   const pending = given || fetched.data?.pending;
@@ -427,9 +436,11 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone }) {
   const what = restartOnly ? `${s.name} has no updates waiting, but the last ones need a restart to finish. It restarts a minute after you confirm.${guests}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`} Once started, updates can’t be stopped.`;
   const start = async () => {
     try {
-      await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, password: pw.password } });
+      const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, password: pw.password } });
       toast(`Updating ${s.name}`, 'positive');
       onDone?.(); onClose();
+      // Its window opens at once, so the check and the host's output can be followed as they come.
+      if (out?.run?.id) onStarted?.(out.run.id);
     } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   return (

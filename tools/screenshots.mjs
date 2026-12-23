@@ -44,7 +44,7 @@ for (const r of routes) {
   for (const click of clicks) {
     const js = click.startsWith('=')
       ? `(() => { const i = [...document.querySelectorAll(document.querySelector('.modal-body') ? '.modal-body input' : 'input')].find((x) => !x.value && x.offsetParent); if (!i) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(click.slice(1))}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`
-      : `([...document.querySelectorAll('button,a')].find((b) => b.textContent.trim() === ${JSON.stringify(click)}) || [...document.querySelectorAll('tr.link')].find((r) => r.textContent.includes(${JSON.stringify(click)})))?.click()`;
+      : `([...document.querySelectorAll('button,a')].find((b) => (b.textContent.trim() || b.getAttribute("aria-label")) === ${JSON.stringify(click)}) || [...document.querySelectorAll('tr.link')].find((r) => r.textContent.includes(${JSON.stringify(click)})))?.click()`;
     await send('Runtime.evaluate', { expression: js }); await sleep(Number(process.env.CLICK_WAIT) || 2500);
   }
   const { result } = await send('Page.getLayoutMetrics');

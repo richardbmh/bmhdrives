@@ -16,7 +16,7 @@ export const SYSTEMS = [
   { id: 'macos', label: 'macOS', sub: 'Apple silicon and Intel', brand: 'apple' },
   { id: 'windows', label: 'Windows', sub: '10, 11, Server 2019+', brand: 'windows' },
   { id: 'docker', label: 'Docker', sub: 'Any Linux with Docker', brand: 'docker' },
-  { id: 'truenas', label: 'TrueNAS SCALE', sub: 'As a custom app', brand: 'truenas' },
+  { id: 'truenas', label: 'TrueNAS', sub: 'As a custom app', brand: 'truenas' },
   { id: 'unraid', label: 'Unraid', sub: 'From the terminal', brand: 'unraid' },
   { id: 'homeassistant', label: 'Home Assistant', sub: 'The BmhDrives Agent app', brand: 'homeassistant' },
 ];
@@ -209,8 +209,9 @@ export function agentState(h, latest) {
     canUpdate: Array.isArray(a.caps) && a.caps.includes('update'),
     secure: h.secure,
     pinned: Boolean(a.pinned),
-    viaApp: a.managed === 'homeassistant' || h.platform === 'homeassistant' || a.managed === 'docker',
-    viaImage: a.managed === 'docker',
+    // A Docker agent from 1.0.4 on updates itself from here (into its /state volume); older ones need the new image.
+    viaApp: a.managed === 'homeassistant' || h.platform === 'homeassistant' || (a.managed === 'docker' && !a.caps?.includes('self-update')),
+    viaImage: a.managed === 'docker' && !a.caps?.includes('self-update'),
   };
 }
 

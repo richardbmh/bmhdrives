@@ -81,7 +81,7 @@ const shots = [
   ['themes', '/settings', 'petrol', 1000],
   ['updates-plum', '/updates', 'plum', 1000],
   ['updates-daylight', '/updates', 'daylight', 1000],
-  ['updates-drawer', '/updates|pve-01', 'petrol', 1000],
+  ['updates-drawer', '/updates|Quick look at pve-01', 'petrol', 1000],
   ['phone', '/@390', 'petrol', 1700],
   ['updates-phone', '/updates@390', 'petrol', 1700],
   // Taken from a second demo that hears of a newer release.
