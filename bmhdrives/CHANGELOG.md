@@ -2,12 +2,18 @@
 
 ## 1.0.12 (2026-12-24)
 
-Three fixes from testing 1.0.11 on a real setup.
+Hosts says when Home Assistant has a newer agent app waiting, and fixes from testing 1.0.11 on a real setup. Agent 1.0.8: update it from Hosts, and in Home Assistant.
+
+**New**
+
+- **A newer Home Assistant app shows on Hosts.** When Home Assistant has a newer version of the BmhDrives Agent app ready, its row on Hosts reads "1.0.13 Ready In Home Assistant", and the host's Settings tab says the same under Version. Installing it stays in Home Assistant, which needs no new permission for the app. This needs agent 1.0.8, which asks Home Assistant at most once an hour.
+- **One line in Activity for Update Agents.** Updating several agents at once writes one line that names them, and any that couldn't update, in place of one line for each host.
 
 **Fixes**
 
 - **Updates lists the riskiest host first.** Among vulnerable hosts, the one with the most critical vulnerabilities comes first, whatever else is on the list. Before, up-to-date hosts in the list could change the order, so a host with 42 critical vulnerabilities could show fourth.
 - **Chart labels name the day.** When a chart's hours cross midnight, as on a drive with two days of readings, the midnight label shows the date, such as Dec 24, so each 8 PM says which day it is.
+- **A drive's numbers stay even.** When they don't all fit on one row, they split into two even rows, so a drive with eight numbers never leaves the last one alone on a row.
 - **Home Assistant's Updates tab says it once.** The line at the top no longer repeats "Updated by Home Assistant", the box says the waiting updates are in Home Assistant, and the Remote Updates section, which had only the same sentence, is gone. TrueNAS without its middleware gets the same.
 
 ## 1.0.11 (2026-12-23)

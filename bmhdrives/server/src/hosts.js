@@ -220,6 +220,7 @@ export async function receiveReport(host, report, ip = null, secure = null) {
     rss: Number(a.rss) || null, managed: a.managed ? String(a.managed).slice(0, 20) : null, report_ms: Number(report.took_ms) || null,
     updates_allowed: Boolean(a.updates_allowed), drives: a.drives !== false, checks: a.checks !== false,
     allowed_modes: Array.isArray(a.allowed_modes) ? a.allowed_modes.filter((m) => ['security', 'all'].includes(m)) : null, reboots: a.reboots !== false,
+    addon: a.addon && typeof a.addon === 'object' && a.addon.version ? { version: String(a.addon.version).slice(0, 20), latest: a.addon.latest ? String(a.addon.latest).slice(0, 20) : null, update_available: Boolean(a.addon.update_available), auto_update: Boolean(a.addon.auto_update) } : null,
     virt: a.virt && typeof a.virt === 'object' && ['machine', 'vm', 'container'].includes(a.virt.kind) ? { kind: a.virt.kind, type: a.virt.type ? String(a.virt.type).slice(0, 30) : null } : null,
   }) : null;
   await db.run('UPDATE hosts SET secure = COALESCE(?, secure), agent_info = COALESCE(?, agent_info) WHERE id = ?', [secure == null ? null : secure ? 1 : 0, info, host.id]);

@@ -607,6 +607,25 @@ test('a Docker agent that keeps updates in /state gets new agent files; an older
   assert.equal(r2.status, 200, JSON.stringify(r2.data)); assert.ok(r2.data.version, 'the new version is sent');
 });
 
+test('Update Agents sends each host its update and writes one line in Activity', async () => {
+  const a = await newHost('batch-a'); const b = await newHost('batch-b');
+  const old = await newHost('batch-old', agentInfo({ managed: 'docker' }));
+  const r = await call('/api/agents/update', { method: 'POST', token: admin, body: { ids: [a.id, b.id, old.id] } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.sent, 2);
+  assert.deepEqual(r.data.failed.map((f) => f.name), ['batch-old']);
+  const lines = (await call('/api/audit?limit=50', { token: admin })).data.items.map((e) => e.summary).filter((x) => /^Asked.*batch-/.test(x));
+  assert.equal(lines.length, 1, lines.join('\n'));
+  assert.match(lines[0], /^Asked the agents on 2 hosts to update to [\d.]+: batch-a and batch-b\. 1 couldn’t: batch-old$/);
+});
+
+test('a Home Assistant app reports a newer version waiting, kept on the host', async () => {
+  const h = await newHost('ha-box', agentInfo({ managed: 'homeassistant', addon: { version: '1.0.11', latest: '1.0.12', update_available: true, auto_update: false, junk: 'x'.repeat(50) } }));
+  const host = (await call(`/api/hosts/${h.id}`, { token: admin })).data;
+  const info = (host.host || host).agent;
+  assert.deepEqual(info.addon, { version: '1.0.11', latest: '1.0.12', update_available: true, auto_update: false });
+});
+
 // A stand-in for TrueNAS's middleware on a unix socket: the WebSocket upgrade, then JSON-RPC 2.0 at
 // /api/current (25.04 and later) or DDP at /websocket (older), answering the read-only calls the agent makes.
 function fakeMiddleware(sockPath, { protocol = 'jsonrpc', status } = {}) {

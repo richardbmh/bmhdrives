@@ -76,7 +76,11 @@ export function Hosts() {
     if (!(await confirmAsk(`Update the agent on ${names(updatable.map(([h]) => h.name))} to ${latest}? Each downloads it from this server, checks it and restarts.${left ? ` Not included: ${left}.` : ''}`, { title: `Update ${updatable.length} Agent${updatable.length === 1 ? '' : 's'}?`, yes: 'Update' }))) return;
     let sent = 0;
     setSending(true);
-    try { for (const [h] of updatable) if (await sendUpdate(h, null, { quiet: true })) sent++; } finally { setSending(false); }
+    try {
+      const out = await api('api/agents/update', { method: 'POST', body: { ids: updatable.map(([h]) => h.id) } });
+      sent = out.sent;
+      for (const f of out.failed) toast(`${f.name || 'A host'}: ${f.error}`, 'negative');
+    } catch (e) { toast(e.message, 'negative'); } finally { setSending(false); }
     if (sent) toast(`Updating ${sent} agent${sent === 1 ? '' : 's'}. Each row shows how it’s going.`, 'positive');
     q.reload();
   };

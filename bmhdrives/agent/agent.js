@@ -39,7 +39,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.7';
+export const VERSION = '1.0.8';
 // In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
 // volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
 const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
@@ -316,6 +316,7 @@ async function report() {
   // In Docker, TrueNAS's version comes from its middleware (the container can't read it): "TrueNAS 25.10.9".
   if (r.system && trueNasVersion && /^TrueNAS(?: SCALE)?$/i.test(String(r.system.os || '').trim())) r.system.os = `TrueNAS ${trueNasVersion}`;
   r.agent_version = VERSION;
+  await addonInfo();
   r.agent = agentInfo();
   const out = await call('/api/agent/report', { method: 'POST', body: r, timeout: 120000 });
   if (out?.options) options = out.options;
@@ -336,6 +337,21 @@ async function reportLoop() {
 }
 const soon = (ms) => setTimeout(() => reportNow?.(), ms);
 
+// As a Home Assistant app: whether Home Assistant has a newer version of the app waiting, so the Hosts
+// page can say so. Supervisor lets an app read its own info without any extra permission. Asked at
+// most once an hour; installing stays in Home Assistant.
+let addon = null; let addonAt = 0;
+async function addonInfo() {
+  if (supervisor() !== 'homeassistant' || !process.env.SUPERVISOR_TOKEN || Date.now() - addonAt < 3600000) return addon;
+  addonAt = Date.now();
+  try {
+    const r = await fetch('http://supervisor/addons/self/info', { headers: { Authorization: `Bearer ${process.env.SUPERVISOR_TOKEN}` }, signal: AbortSignal.timeout(10000) });
+    const d = (await r.json())?.data;
+    if (r.ok && d?.version) addon = { version: String(d.version), latest: d.version_latest ? String(d.version_latest) : null, update_available: Boolean(d.update_available), auto_update: Boolean(d.auto_update) };
+  } catch (e) { log.debug(`couldn’t read this app’s info from Home Assistant: ${e.message}`); }
+  return addon;
+}
+
 // How this agent is doing, for the Hosts page.
 const started = Date.now();
 function agentInfo() {
@@ -343,6 +359,7 @@ function agentInfo() {
     version: VERSION, caps: CAPS, url: conn.url, pinned: Boolean(conn.pin), trusted: conn.trusted, node: process.versions.node,
     started_at: started, rss: process.memoryUsage().rss, managed: supervisor(), dir: HERE,
     updates_allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, drives: !DRIVES_OFF, checks: !CHECKS_OFF, virt: virtKnown,
+    addon,
   };
 }
 

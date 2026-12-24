@@ -123,7 +123,8 @@ function Overview({ d, host, detail }) {
         {info.map((r, i) => <div class="reason info" key={`i${i}`}><Icon name="alert" /><span>{r.text}</span></div>)}
       </div>
       <Trends d={d} />
-      <div class="facts">
+      {/* All on one row when they fit, else two even rows: never one number left alone on a row. */}
+      <div class={`facts even half-${Math.ceil(tiles.length / 2)}`} style={{ '--n': tiles.length, '--half': Math.ceil(tiles.length / 2) }}>
         {tiles.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
       </div>
       <div class="panel" style={{ marginBottom: 'var(--gap)' }}>

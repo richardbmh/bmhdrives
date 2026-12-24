@@ -219,6 +219,7 @@ Good to know:
 - **No duplicates.** Running a command again on the same host asks to join again, and approving it gives that host a new key.
 - **You can replace or turn off the Enrollment Token** on the Add Host page once your hosts are set up. Hosts already set up keep working.
 - **Hosts from before 0.5.0 stay connected.** Approval applies only to machines that join from now on. Agents older than 0.5.0 can't ask for approval, so a new machine needs the current install command.
+- **The Home Assistant agent updates in Home Assistant.** When Home Assistant has a newer BmhDrives Agent app ready, its row on Hosts says so (agent 1.0.8 and later). Install it in **Settings → Apps**, or turn on the app's **Auto update** there.
 - **A host's own key also works.** Use `BMHDRIVES_KEY=bda_…`, from the host's page, in place of the Enrollment Token.
 - **The agent only connects out.** It reads drives with `smartctl`, and starts or stops a self-test when asked. It never writes to a drive.
 - **Drives behind a RAID card** can be added on the host's page under **Extra Drives**, for example `/dev/sda:megaraid,0`.

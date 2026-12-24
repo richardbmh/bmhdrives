@@ -492,6 +492,21 @@ router.post('/api/hosts/:id/update', role('admin'), async (req) => {
   await audit({ req, action: 'host.agent_update', entity_type: 'host', entity_id: h.id, summary: `Asked the agent on ${h.name} to ${[out.version && `update to ${out.version}`, out.url && 'switch to HTTPS'].filter(Boolean).join(' and ')}` });
   return out;
 });
+// Update Agents: several hosts at once, with one line in Activity for the lot.
+router.post('/api/agents/update', role('admin'), async (req) => {
+  const b = await readJson(req).catch(() => ({}));
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].slice(0, 500) : [];
+  if (!ids.length) throw new HttpError(400, 'Choose the hosts to update.');
+  const sent = []; const failed = []; let version = null;
+  for (const id of ids) {
+    const h = await db.get('SELECT id, name FROM hosts WHERE id = ?', [id]);
+    if (!h) { failed.push({ id, error: 'That host wasn’t found.' }); continue; }
+    try { const out = await requestUpdate(h.id); version = out.version || version; sent.push(h.name); } catch (e) { failed.push({ id: h.id, name: h.name, error: e.message }); }
+  }
+  const list = (n) => (n.length <= 1 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
+  if (sent.length) await audit({ req, action: 'host.agent_update', entity_type: 'host', entity_id: sent.length === 1 ? ids[0] : null, summary: `Asked the agent${sent.length === 1 ? '' : 's'} on ${sent.length === 1 ? sent[0] : `${sent.length} hosts`} to update${version ? ` to ${version}` : ''}${sent.length > 1 ? `: ${list(sent)}` : ''}${failed.length ? `. ${failed.length} couldn’t: ${list(failed.map((f) => f.name || f.id))}` : ''}` });
+  return { sent: sent.length, failed, version };
+});
 router.post('/api/enroll/new', role('admin'), async (req) => {
   const t = await newEnrollToken();
   await audit({ req, action: 'enroll.new', summary: 'Made a new agent setup token (the old one stops working; set-up agents keep working)' });
