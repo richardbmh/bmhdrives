@@ -175,8 +175,11 @@ test('What’s New: the releases someone hasn’t seen, from the changelog', asy
   assert.deepEqual(W.unseen('1.0.7', '1.0.7', null, list), []);
   const s = W.sections(list[0].lines);
   assert.ok(s[0].intro.length && !s[0].title, 'an opening paragraph');
-  assert.ok(s.some((x) => x.title === 'New' && x.items.length >= 2));
+  assert.ok(s.some((x) => x.title && x.items.length), 'a titled section with items');
   assert.ok(s.every((x) => x.items.every((i) => !i.startsWith('- '))));
+  // A release with features has its New section; a fixes-only release, like 1.0.12, doesn't need one.
+  const withNew = list.find((r) => r.version === '1.0.11');
+  assert.ok(W.sections(withNew.lines).some((x) => x.title === 'New' && x.items.length >= 2));
 });
 
 test('update output: progress redrawn on one line keeps only its last state', async () => {
