@@ -87,7 +87,7 @@ export function Updates() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Updates</h1><p class="lede">{headline(hosts)}</p></div>
+        <div><h1>Updates</h1><p class="lede">{headline(hosts)}{q.data.quiet_until ? <> <span class="quiet-note">Quiet until {timeStr(q.data.quiet_until)}: scheduled updates wait.</span></> : null}</p></div>
         <div class="actions">
           {can('operator') && hosts.length > 0 && <BusyButton min={2000} class="btn" onClick={checkAll}><Icon name="refresh" size={16} />Check Again</BusyButton>}
           {can('admin') && hosts.some((h) => h.can_update) && <button class="btn" onClick={() => setDialog({ auto: true })}><Icon name="clock" size={16} />Automatic Updates</button>}
@@ -423,6 +423,13 @@ export function RunLog({ id, onClose }) {
           )}
           <div class="run-summary">
             {r.message && <p>{r.message}</p>}
+            {r.snapshot && (
+              <div class="snapshot-note">
+                <p><Icon name="check" size={14} />Snapshot taken before installing: <span class="mono">{r.snapshot}</span></p>
+                <p class="muted">To roll back, run this on {r.host_name} from a rescue shell, then restart it:</p>
+                <CodeBlock code={`zfs rollback -r ${r.snapshot}`} />
+              </div>
+            )}
             {r.before_pending != null && r.after_pending != null && (
               <div class="run-figures">
                 <div><span class="muted">Waiting before</span><strong>{r.before_pending}</strong><span class="muted">{r.before_security} for security</span></div>
@@ -475,7 +482,7 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
   const guests = s.guests ? ` Its ${s.guests} VM${s.guests === 1 ? '' : 's'} and container${s.guests === 1 ? '' : 's'} stop for the restart and start again if they’re set to start at boot.` : '';
   const installsFirst = restartOnly && older(s.agent_version, '1.0.7');
   const why = s.reboot?.full || s.reboot?.reason;
-  const what = restartOnly ? `${s.name} has no updates waiting, but it needs a restart${why ? `: ${String(why).replace(/^./, (c) => c.toLowerCase()).replace(/\.?$/, '.')}` : '.'} It restarts a minute after you confirm.${guests}${installsFirst ? ` Its agent (${s.agent_version}) runs the package manager first and installs anything that has come out since the last check. From agent 1.0.7 a restart installs nothing.` : ' Nothing installs.'}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`} Once started, updates can’t be stopped.`;
+  const what = restartOnly ? `${s.name} has no updates waiting, but it needs a restart${why ? `: ${String(why).replace(/^./, (c) => c.toLowerCase()).replace(/\.?$/, '.')}` : '.'} It restarts a minute after you confirm.${guests}${installsFirst ? ` Its agent (${s.agent_version}) runs the package manager first and installs anything that has come out since the last check. From agent 1.0.7 a restart installs nothing.` : ' Nothing installs.'}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`}${s.snapshot ? ` A ZFS snapshot of ${s.snapshot} is taken first, so you can roll back.` : ''} Once started, updates can’t be stopped.`;
   // Held back by Hold Updates: what holds it, and Install Anyway.
   const [held, setHeld] = useState(null);
   const start = async () => {
@@ -585,6 +592,9 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
   const [reboot, setReboot] = useState(false);
   const [parallel, setParallel] = useState('1');
   const [stop, setStop] = useState(true);
+  const [first, setFirst] = useState(false);
+  const [firstHost, setFirstHost] = useState('');
+  const [wait, setWait] = useState('2');
   const [picked, setPicked] = useState(null);
   const [confirm, setConfirm] = useState('');
   const plan = useLoad(() => api(`api/updates/plan?mode=${mode}`), [mode]);
@@ -597,14 +607,19 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
   const flip = (id) => { const s = new Set(chosen); if (s.has(id)) s.delete(id); else s.add(id); setPicked(s); setConfirm(''); };
   const start = async () => {
     try {
-      const r = await api('api/updates/run', { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', hosts: ready.filter((h) => chosen.has(h.id)).map((h) => h.id), parallel: Number(parallel), stop_on_failure: stop, confirm, password: pw.password } });
-      toast(`Updating ${r.hosts.length} host${r.hosts.length === 1 ? '' : 's'}, ${r.started} at a time`, 'positive');
+      const r = await api('api/updates/run', { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', hosts: ready.filter((h) => chosen.has(h.id)).map((h) => h.id), parallel: Number(parallel), stop_on_failure: stop, confirm, password: pw.password, ...(testing ? { first: test.id, wait_hours: Number(wait) } : {}) } });
+      toast(r.first ? `Updating ${r.first} first` : `Updating ${r.hosts.length} host${r.hosts.length === 1 ? '' : 's'}, ${r.started} at a time`, 'positive');
       onDone?.(); onClose();
     } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const guests = ready.filter((h) => chosen.has(h.id) && h.guests).length;
   const at = Number(parallel);
-  const what = n ? `${mode === 'all' ? 'All waiting updates' : 'Security updates'} install on ${n} host${n === 1 ? '' : 's'}, ${at === 1 ? 'one at a time' : `${at} at a time`}, after a check of the new versions. ${reboot ? `Each restarts only if its updates need it${guests ? `, except ${guests} Proxmox host${guests === 1 ? '' : 's'} with running guests` : ''}.` : 'None restarts.'}` : '';
+  // Test One Host First: the host chosen, or the one with the fewest updates waiting.
+  const pool = ready.filter((h) => chosen.has(h.id));
+  const test = pool.find((h) => h.id === firstHost) || [...pool].sort((a, b) => (a.pending ?? 0) - (b.pending ?? 0))[0];
+  const testing = first && n > 1 && test;
+  const waitWord = (w) => (w === '24' ? 'a day' : `${w} hour${w === '1' ? '' : 's'}`);
+  const what = n ? `${testing ? `${test.name} updates first. ${wait === '0' ? 'Once it installs and reports again' : `If it installs and is still reporting after ${waitWord(wait)}`}, the other ${n - 1} host${n - 1 === 1 ? '' : 's'} update` : `${mode === 'all' ? 'All waiting updates' : 'Security updates'} install on ${n} host${n === 1 ? '' : 's'}`}, ${at === 1 ? 'one at a time' : `${at} at a time`}, after a check of the new versions. ${reboot ? `Each restarts only if its updates need it${guests ? `, except ${guests} Proxmox host${guests === 1 ? '' : 's'} with running guests` : ''}.` : 'None restarts.'}` : '';
   return (
     <Modal title="Update All" onClose={onClose} wide
       foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={!n || confirm.trim() !== String(n) || !pw.ok} onClick={start}>{n ? `Install On ${n} Host${n === 1 ? '' : 's'} Now` : 'Choose Hosts'}</BusyButton></>}>
@@ -635,6 +650,13 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
         <div class="form-grid">
           <Field label="At A Time" help="One is safest">{(id) => <Select id={id} value={parallel} onChange={setParallel} options={[['1', 'One host at a time'], ['2', 'Two at a time'], ['3', 'Three at a time'], ['5', 'Five at a time']].map(([value, label]) => ({ value, label }))} />}</Field>
         </div>
+        {n > 1 && <SwitchRow title="Test One Host First" desc="Update one host, wait, and do the rest only if it came back well." checked={first} onChange={setFirst} />}
+        {testing && (
+          <div class="form-grid">
+            <Field label="Test On">{(id) => <Select id={id} value={test.id} onChange={setFirstHost} options={pool.map((h) => ({ value: h.id, label: h.name }))} />}</Field>
+            <Field label="Then Wait" help="Quiet times can make it longer">{(id) => <Select id={id} value={wait} onChange={setWait} options={[['0', 'Until it reports again'], ['1', '1 hour'], ['2', '2 hours'], ['4', '4 hours'], ['8', '8 hours'], ['24', 'A day']].map(([value, label]) => ({ value, label }))} />}</Field>
+          </div>
+        )}
         <SwitchRow title="Stop At The First Failure" checked={stop} onChange={setStop} />
         <SwitchRow title="Restart If Needed" checked={reboot} onChange={setReboot} />
         {n > 0 && <div class="notice">{what}</div>}

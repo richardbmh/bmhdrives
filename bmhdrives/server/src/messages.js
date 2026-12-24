@@ -5,7 +5,7 @@ import { db, parseJson } from './db.js';
 
 const LABEL = { critical: 'Critical', negative: 'Critical', warning: 'Warning', info: 'Info' };
 const DONE = new Set(['update_run', 'agent_update', 'test_passed', 'host_new']);
-export const levelWord = (ev) => (ev.level === 'positive' ? (DONE.has(ev.kind) ? 'Done' : 'Resolved') : LABEL[ev.level] || 'Info');
+export const levelWord = (ev) => (ev.kind === 'weekly_summary' ? 'Summary' : ev.level === 'positive' ? (DONE.has(ev.kind) ? 'Done' : 'Resolved') : LABEL[ev.level] || 'Info');
 
 const AREA = {
   grade_worse: 'Drive health', grade_better: 'Drive health', trend: 'Drive health', warranty: 'Warranty',
@@ -13,7 +13,7 @@ const AREA = {
   host_offline: 'Hosts', host_back: 'Hosts', host_join: 'Hosts', host_new: 'Hosts', agent_update: 'Agents',
   pool_degraded: 'Storage', pool_ok: 'Storage', pool_full: 'Storage', backup_failed: 'Backups',
   updates_security: 'Updates', updates_available: 'Updates', update_run: 'Updates', reboot_needed: 'Updates',
-  vuln_found: 'Vulnerabilities', app_update: 'BmhDrives', test: 'BmhDrives',
+  vuln_found: 'Vulnerabilities', app_update: 'BmhDrives', test: 'BmhDrives', weekly_summary: 'This week',
 };
 
 // What to do next, in one line, for the notifications that ask something of you.

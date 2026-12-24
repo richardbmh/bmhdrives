@@ -116,6 +116,11 @@ export const DEFAULT_PREFS = {
   updatesStaleDays: 2,    // a check older than this shows as out of date
   securityWarnDays: 7,    // remind when security updates have waited this long (0: never)
   releaseCheck: true,     // ask GitHub twice a day whether a newer BmhDrives is out (read-only)
+  quietTimes: [],         // when no host installs or restarts on its own: [{ days: [0-6], from: 'HH:MM', to: 'HH:MM' }] (server time)
+  updatesSnapshot: true,  // on a host whose system disk is on ZFS, take a snapshot just before installing
+  weeklySummary: false,   // one notification a week: drive health, vulnerabilities, updates and the replacement plan
+  weeklyDay: 1,           // 0 Sunday to 6 Saturday
+  weeklyTime: '09:00',    // server time
 };
 
 export async function prefs() {

@@ -24,6 +24,8 @@ import { newId } from './db.js';
 import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir } from './backup.js';
 import { readBody } from './http.js';
 import * as updates from './updates.js';
+import * as summary from './summary.js';
+import { replacementPlan } from './planner.js';
 import * as hostAgent from './host-agent.js';
 import fs from 'node:fs';
 
@@ -321,6 +323,14 @@ async function mustDrive(id) {
   return d;
 }
 
+// The replacement plan: when each drive will likely need replacing, beside its warranty.
+router.get('/api/plan', auth, async () => replacementPlan());
+// The weekly summary, sent now to the channels that send it (to see how it reads).
+router.post('/api/summary/send', role('admin'), async (req) => {
+  const s = await summary.sendWeekly();
+  await audit({ req, action: 'summary.send', summary: 'Sent the weekly summary' });
+  return { title: s.title };
+});
 router.get('/api/drives', auth, async (req) => ({ drives: await listDrives({ includeArchived: req.query.get('archived') === '1' }) }));
 router.get('/api/drives/:id', auth, async (req) => {
   const d = await mustDrive(req.params.id);
@@ -988,13 +998,15 @@ router.post('/api/restore', role('admin'), async (req) => {
 router.get('/api/settings', role('admin'), async () => {
   const ha = await settings.get('ha', {});
   const p = await prefs();
-  return { prefs: p, defaults: DEFAULT_PREFS, next_check: updates.nextCheckAt(p.updatesCheckTimes), version: config.version, addon: config.isAddon, ha: { url: ha.url || config.ha.url || '', token_set: Boolean(ha.token || config.ha.token) } };
+  return { prefs: p, defaults: DEFAULT_PREFS, next_check: updates.nextCheckAt(p.updatesCheckTimes), next_summary: summary.nextWeekly(p), quiet_until: await updates.quietNow(), version: config.version, addon: config.isAddon, ha: { url: ha.url || config.ha.url || '', token_set: Boolean(ha.token || config.ha.token) } };
 });
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
   intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), webHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
   osvLookups: (v) => Boolean(v), kevLookups: (v) => Boolean(v), updatesCheckHours: [1, 168], updatesCheckTimes: (v) => (Array.isArray(v) && v.length <= 8 && v.every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ? [...new Set(v)].sort() : null),
   updatesHold: (v) => (['off', 'exploited', 'critical', 'high'].includes(v) ? v : null), updatesHoldAll: (v) => Boolean(v), updatesStaleDays: [1, 30], securityWarnDays: [0, 90], releaseCheck: (v) => Boolean(v),
+  quietTimes: (v) => updates.cleanQuiet(v), updatesSnapshot: (v) => Boolean(v), weeklySummary: (v) => Boolean(v), weeklyDay: [0, 6],
+  weeklyTime: (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : null),
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

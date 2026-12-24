@@ -2,7 +2,7 @@
 
 ## 1.0.12 (2026-12-24)
 
-Agent 1.0.8. It tells BmhDrives when Home Assistant has a newer version of this app waiting, so the Hosts page can say so. It reads only this app's own info from Home Assistant, which needs no new permission. Released with BmhDrives 1.0.12: see the BmhDrives app's changelog.
+Agent 1.0.9. It tells BmhDrives when Home Assistant has a newer version of this app waiting, so the Hosts page can say so, and on a machine whose system disk is on ZFS it takes a snapshot before installing updates when BmhDrives asks. It reads only this app's own info from Home Assistant, which needs no new permission. Released with BmhDrives 1.0.12: see the BmhDrives app's changelog.
 
 ## 1.0.11 (2026-12-23)
 

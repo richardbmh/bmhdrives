@@ -448,12 +448,17 @@ test('a real agent: checks with a stand-in package manager, installs over HTTPS 
   const dir = path.join(tmp, 'real-ct'); fs.mkdirSync(dir);
   const fake = path.join(dir, 'packages.json');
   fs.writeFileSync(fake, JSON.stringify({
-    check: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [{ name: 'libssl3', from: '1', to: '2', security: true }], security: 1, reboot: { required: false } },
+    check: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [{ name: 'libssl3', from: '1', to: '2', security: true }], security: 1, reboot: { required: false }, snapshot: 'rpool/ROOT/pve-1' },
     after: { manager: 'apt', supported: true, installs: true, modes: ['security', 'all'], pending: [], security: 0, reboot: { required: true, reason: 'test' } },
     log: ['Reading package lists...', 'Setting up libssl3 (2) ...'], exit: 0, virt: { kind: 'vm', type: 'kvm' },
   }));
+  // Stand-ins for findmnt and zfs: the system disk is on ZFS, and four BmhDrives snapshots are already there.
+  const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
+  const zfsLog = path.join(dir, 'zfs.log');
+  fs.writeFileSync(path.join(bin, 'findmnt'), '#!/bin/sh\necho "zfs rpool/ROOT/pve-1"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'zfs'), `#!/bin/sh\necho "$@" >> ${zfsLog}\nif [ "$1" = list ]; then printf 'rpool/ROOT/pve-1@manual\\nrpool/ROOT/pve-1@bmhdrives-a\\nrpool/ROOT/pve-1@bmhdrives-b\\nrpool/ROOT/pve-1@bmhdrives-c\\nrpool/ROOT/pve-1@bmhdrives-d\\n'; fi\n`, { mode: 0o755 });
   const a = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], {
-    env: { ...process.env, BMHDRIVES_IMPORT_ONLY: '', BMHDRIVES_URL: `https://127.0.0.1:${httpsPort}`, BMHDRIVES_PIN: en.tls.pin, BMHDRIVES_KEY: made.data.key, BMHDRIVES_STATE: dir, BMHDRIVES_DRIVES: 'off', BMHDRIVES_UPDATES: 'allow', BMHDRIVES_FAKE_PACKAGES: fake, LOG_LEVEL: 'info', INVOCATION_ID: '' },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BMHDRIVES_ZFS_TEST: '1', BMHDRIVES_IMPORT_ONLY: '', BMHDRIVES_URL: `https://127.0.0.1:${httpsPort}`, BMHDRIVES_PIN: en.tls.pin, BMHDRIVES_KEY: made.data.key, BMHDRIVES_STATE: dir, BMHDRIVES_DRIVES: 'off', BMHDRIVES_UPDATES: 'allow', BMHDRIVES_FAKE_PACKAGES: fake, LOG_LEVEL: 'info', INVOCATION_ID: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let agentLog = ''; a.stdout.on('data', (b) => { agentLog += b; }); a.stderr.on('data', (b) => { agentLog += b; });
@@ -466,6 +471,13 @@ test('a real agent: checks with a stand-in package manager, installs over HTTPS 
     assert.equal(r.status, 200, JSON.stringify(r.data));
     const run = await until(async () => { const x = (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run; return x.status === 'done' && x; }, 30000).catch((e) => { throw new Error(`${e.message}\n${agentLog}`); });
     assert.match(run.log, /Setting up libssl3 \(2\)/);
+    // Snapshot Before Updating: taken first, the oldest BmhDrives one removed, a manual one left alone.
+    assert.match(run.log, /Snapshot taken: rpool\/ROOT\/pve-1@bmhdrives-\d{8}-\d{6}/);
+    assert.match(run.snapshot, /^rpool\/ROOT\/pve-1@bmhdrives-\d{8}-\d{6}$/);
+    const zl = fs.readFileSync(zfsLog, 'utf8');
+    assert.match(zl, /^snapshot rpool\/ROOT\/pve-1@bmhdrives-/m);
+    assert.match(zl, /^destroy rpool\/ROOT\/pve-1@bmhdrives-a$/m);
+    assert.doesNotMatch(zl, /destroy .*(@manual|@bmhdrives-[bcd])/);
     assert.deepEqual([run.after_pending, run.reboot_required], [0, 1]);
     assert.match(run.message, /^Installed\. Restart it to finish\.$/);
     const after2 = (await call(`/api/hosts/${made.data.host.id}/updates`, { token: admin })).data.summary;
@@ -815,4 +827,119 @@ test('a restart with nothing waiting: the agent is told to only restart, the run
 test('a restart with nothing to install is logged as a restart', async () => {
   const audit = (await call('/api/audit', { token: admin })).data.items.map((e) => e.summary).join('\n');
   assert.match(audit, /Restarted restart-box, with nothing to install/);
+});
+
+test('Quiet Times: overnight, weekdays, all day, and windows that join up', () => {
+  const at = (s) => new Date(s).getTime();
+  const night = [{ days: [0, 1, 2, 3, 4, 5, 6], from: '22:00', to: '07:00' }];
+  assert.equal(upd.quietUntil(night, at('2026-12-24T23:30:00')), at('2026-12-25T07:00:00'));
+  assert.equal(upd.quietUntil(night, at('2026-12-25T06:59:00')), at('2026-12-25T07:00:00'), 'after midnight, from the night before');
+  assert.equal(upd.quietUntil(night, at('2026-12-25T12:00:00')), null);
+  const work = [{ days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00' }];
+  assert.equal(upd.quietUntil(work, at('2026-12-24T10:00:00')), at('2026-12-24T17:00:00'), 'Thursday');
+  assert.equal(upd.quietUntil(work, at('2026-12-26T10:00:00')), null, 'Saturday');
+  const allDay = [{ days: [0], from: '00:00', to: '00:00' }, { days: [1], from: '00:00', to: '06:00' }];
+  assert.equal(upd.quietUntil(allDay, at('2026-12-27T15:00:00')), at('2026-12-28T06:00:00'), 'Sunday runs into Monday morning');
+  assert.deepEqual(upd.cleanQuiet([{ days: [5, 1, 1], from: '22:00', to: '07:00' }]), [{ days: [1, 5], from: '22:00', to: '07:00' }]);
+  assert.equal(upd.cleanQuiet([{ days: [], from: '22:00', to: '07:00' }]), null);
+  assert.equal(upd.cleanQuiet([{ days: [1], from: '25:00', to: '07:00' }]), null);
+});
+
+test('the replacement plan: grade now, then trends, then a hard drive’s age, with the warranty beside it', async () => {
+  const { planFor } = await import(path.join(root, 'bmhdrives/server/src/planner.js'));
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  assert.equal(planFor({ grade: 'unhealthy', reasons: [{ level: 'unhealthy', text: 'SMART health check failed' }] }, { now }).why, 'Unhealthy: SMART health check failed');
+  const t = planFor({ grade: 'healthy', trends: [{ title: 'Reallocated sectors rising', eta_days: 35, eta_grade: 'unhealthy' }] }, { now });
+  assert.deepEqual([t.basis, t.when], ['trend', now + 35 * 86400000]);
+  assert.match(t.why, /^Reallocated sectors rising: Unhealthy in about 5 weeks at this rate$/);
+  const old = planFor({ grade: 'healthy', type: 'hdd', power_on_hours: 3 * 8766 }, { now });
+  assert.equal(old.basis, 'age'); assert.match(old.why, /^5 years powered on in about 2 years$/);
+  assert.equal(planFor({ grade: 'healthy', type: 'hdd', power_on_hours: 3 * 8766 }, { now, maxAgeYears: 4 }).why, '4 years powered on in about 12 months');
+  assert.deepEqual(planFor({ grade: 'healthy', type: 'nvme', wear_pct: 3 }, { now }).when, null);
+  const plan = (await call('/api/plan', { token: admin })).data;
+  assert.ok(Array.isArray(plan.drives) && 'counts' in plan);
+});
+
+test('Test One Host First: the rest wait until it installs and reports again, and don’t start when it fails', async () => {
+  const a = await newHost('first-a'); const b = await newHost('first-b'); const c = await newHost('first-c');
+  for (const h of [a, b, c]) {
+    await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+    await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  }
+  const start = (first, hosts) => call('/api/updates/run', { method: 'POST', token: admin, body: { password: PW, mode: 'security', hosts: hosts.map((h) => h.id), parallel: 2, confirm: String(hosts.length), first: first.id, wait_hours: 0 } });
+  assert.equal((await start({ id: 'nope' }, [a, b])).status, 400);
+  const out = await start(b, [a, b, c]);
+  assert.equal(out.status, 200, JSON.stringify(out.data));
+  assert.deepEqual([out.data.first, out.data.started, out.data.waiting], ['first-b', 1, 2]);
+  const cmd = (await call('/api/agent/poll?wait=0', { token: b.key })).data.commands.find((x) => x.action === 'os_update');
+  assert.ok(cmd, 'the test host goes first');
+  assert.equal((await call('/api/agent/poll?wait=0', { token: a.key })).data.commands.length, 0, 'the rest wait, even two at a time');
+  await call('/api/agent/result', { method: 'POST', token: b.key, body: { id: cmd.id, ok: true, message: 'Started' } });
+  await call('/api/agent/os-update', { method: 'POST', token: b.key, body: { run: cmd.args.run, offset: 0, log: 'ok\n', done: true, exit: 0, ok: true, pending: 0, security: 0 } });
+  const ev = await until(async () => (await call('/api/events?limit=20', { token: admin })).data.events.find((e) => e.title === 'Security updates installed on first-b'));
+  assert.match(ev.message, /The other 2 hosts start now if first-b is still reporting then\./);
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal((await call('/api/agent/poll?wait=0', { token: a.key })).data.commands.length, 0, 'not until the test host reports again');
+  await call('/api/agent/poll?wait=0', { token: b.key }); // first-b reports after its update
+  const next = await until(async () => (await call('/api/agent/poll?wait=0', { token: a.key })).data.commands.find((x) => x.action === 'os_update'));
+  assert.ok(next);
+  assert.ok((await until(async () => (await call('/api/agent/poll?wait=0', { token: c.key })).data.commands.find((x) => x.action === 'os_update'))), 'then two at a time');
+
+  // A failed test host: nothing else starts, and you're told.
+  const d = await newHost('first-d'); const e2 = await newHost('first-e');
+  for (const h of [d, e2]) {
+    await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+    await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  }
+  assert.equal((await start(d, [d, e2])).status, 200);
+  const c2 = (await call('/api/agent/poll?wait=0', { token: d.key })).data.commands.find((x) => x.action === 'os_update');
+  await call('/api/agent/result', { method: 'POST', token: d.key, body: { id: c2.id, ok: false, message: 'dpkg was interrupted' } });
+  const runs = await until(async () => { const x = (await call(`/api/hosts/${e2.id}/updates`, { token: admin })).data.runs; return x[0]?.status === 'cancelled' && x; });
+  assert.match(runs[0].message, /^Not started: The test host, first-d, didn’t finish its update\./);
+  assert.ok((await call('/api/events?limit=20', { token: admin })).data.events.some((x) => x.title === 'Update All stopped after testing first-d'));
+});
+
+test('Quiet Times hold scheduled updates; Snapshot Before Updating is asked for where the system disk is on ZFS', async () => {
+  const bad = await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { quietTimes: [{ days: [9], from: '22:00', to: '07:00' }] } });
+  assert.equal(bad.status, 400);
+  const h = await newHost('zfs-pve');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, snapshot: 'rpool/ROOT/pve-1' } });
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.snapshot, 'rpool/ROOT/pve-1');
+  const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve' } });
+  const cmd = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
+  assert.equal(cmd.args.snapshot, true);
+  await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: cmd.id, ok: true, message: 'Started' } });
+  await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run: r.data.run.id, offset: 0, log: 'Snapshot taken: rpool/ROOT/pve-1@bmhdrives-20261224-221000\n', snapshot: 'rpool/ROOT/pve-1@bmhdrives-20261224-221000', done: true, exit: 0, ok: true, pending: 0, security: 0 } });
+  assert.equal((await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run.snapshot, 'rpool/ROOT/pve-1@bmhdrives-20261224-221000');
+  // The agent's own helpers: names, and only BmhDrives' older snapshots of that dataset are removed.
+  assert.equal(agent.snapshotName('rpool/ROOT/pve-1', new Date(2026, 11, 24, 22, 10, 5)), 'rpool/ROOT/pve-1@bmhdrives-20261224-221005');
+  const names = ['rpool/ROOT/pve-1@manual', 'rpool/ROOT/pve-1@bmhdrives-1', 'rpool/ROOT/pve-1@bmhdrives-2', 'rpool/ROOT/pve-1@bmhdrives-3', 'rpool/ROOT/pve-1@bmhdrives-4', 'rpool/data@bmhdrives-1'];
+  assert.deepEqual(agent.oldSnapshots(names, 'rpool/ROOT/pve-1'), ['rpool/ROOT/pve-1@bmhdrives-1']);
+  // Off in Settings: not asked for.
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { updatesSnapshot: false, quietTimes: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '00:00', to: '00:00' }] } });
+  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.snapshot, null);
+  // Quiet all day: the Updates page says until when, and an install by hand still runs.
+  const ov = (await call('/api/updates', { token: admin })).data;
+  assert.ok(ov.quiet_until > Date.now() + 3600000);
+  const r3 = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve' } });
+  assert.equal(r3.status, 200, JSON.stringify(r3.data));
+  const c3 = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
+  assert.equal(c3.args.snapshot, undefined, 'no snapshot once turned off');
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { updatesSnapshot: true, quietTimes: [] } });
+});
+
+test('the weekly summary: drives, vulnerabilities, updates and the plan in one notification, sent on its day', async () => {
+  const s = await import(path.join(root, 'bmhdrives/server/src/summary.js'));
+  const p = { weeklySummary: true, weeklyDay: 1, weeklyTime: '09:00' };
+  const from = new Date(2026, 11, 24, 12, 0).getTime(); // a Thursday
+  assert.equal(s.nextWeekly(p, from), new Date(2026, 11, 28, 9, 0).getTime());
+  assert.equal(s.nextWeekly({ ...p, weeklySummary: false }, from), null);
+  const r = await call('/api/summary/send', { method: 'POST', token: admin });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const ev = (await call('/api/events?limit=10', { token: admin })).data.events.find((e) => e.kind === 'weekly_summary');
+  assert.match(ev.title, /^Your week in BmhDrives, \w{3} \d+ to \w{3} \d+$/);
+  assert.match(ev.message, /^Drives: /m); assert.match(ev.message, /^Vulnerabilities: /m); assert.match(ev.message, /^Updates: /m);
+  const m = await import(path.join(root, 'bmhdrives/server/src/messages.js'));
+  assert.equal(m.levelWord(ev), 'Summary');
 });

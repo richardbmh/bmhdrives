@@ -110,6 +110,64 @@ function CheckSchedule({ f, setF, next }) {
   );
 }
 
+// Quiet Times: when no host installs updates or restarts on its own (server time).
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_SETS = { every: [0, 1, 2, 3, 4, 5, 6], weekdays: [1, 2, 3, 4, 5], weekends: [0, 6] };
+const daysOf = (days) => Object.keys(DAY_SETS).find((k) => DAY_SETS[k].join() === [...days].sort().join()) || 'custom';
+export const quietLine = (w) => {
+  const set = daysOf(w.days);
+  const when = set === 'every' ? 'Every day' : set === 'weekdays' ? 'Weekdays' : set === 'weekends' ? 'Weekends' : [1, 2, 3, 4, 5, 6, 0].filter((d) => w.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ');
+  return w.from === w.to ? `${when}, all day` : `${when}, ${clockStr(w.from)} to ${clockStr(w.to)}`;
+};
+function QuietTimes({ f, setF, until }) {
+  const list = f.quietTimes || [];
+  const setList = (l) => setF({ ...f, quietTimes: l });
+  const setOne = (i, w) => setList(list.map((x, j) => (j === i ? w : x)));
+  return (
+    <div class="field quiet-times">
+      <span class="label">Quiet Times</span>
+      {list.map((w, i) => {
+        const set = daysOf(w.days);
+        return (
+          <div class="quiet-row" key={i}>
+            <Seg value={set} onChange={(v) => setOne(i, { ...w, days: v === 'custom' ? w.days : DAY_SETS[v] })} label={`Quiet time ${i + 1} days`} options={[{ value: 'every', label: 'Every Day' }, { value: 'weekdays', label: 'Weekdays' }, { value: 'weekends', label: 'Weekends' }, { value: 'custom', label: 'Choose' }]} />
+            {set === 'custom' && (
+              <div class="day-picks" role="group" aria-label="Days">
+                {[1, 2, 3, 4, 5, 6, 0].map((d) => <button type="button" key={d} class="btn small" aria-pressed={w.days.includes(d)} onClick={() => { const days = w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d]; if (days.length) setOne(i, { ...w, days }); }}>{DAY_SHORT[d]}</button>)}
+              </div>
+            )}
+            <span class="time-span">
+              <input class="input" type="time" aria-label="From" value={w.from} onInput={(e) => e.currentTarget.value && setOne(i, { ...w, from: e.currentTarget.value })} />
+              <span class="muted">to</span>
+              <input class="input" type="time" aria-label="To" value={w.to} onInput={(e) => e.currentTarget.value && setOne(i, { ...w, to: e.currentTarget.value })} />
+              <button type="button" class="btn quiet small icon-only" aria-label="Remove this quiet time" onClick={() => setList(list.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>
+            </span>
+          </div>
+        );
+      })}
+      {list.length < 6 && <button type="button" class="btn small" style={{ justifySelf: 'start' }} onClick={() => setList([...list, { days: DAY_SETS.every, from: '22:00', to: '07:00' }])}><Icon name="plus" size={14} />Add Quiet Time</button>}
+      <span class="help">{list.length ? 'Scheduled updates, and the rest of an Update All that tests one host first, wait until it ends. An install you start by hand still runs.' : 'Times when no host installs updates or restarts on its own, such as work hours or the evening.'}{until ? ` Quiet now, until ${dateTime(until)}.` : ''}</span>
+    </div>
+  );
+}
+
+// The weekly summary: one notification on drive health, vulnerabilities, updates and what to replace.
+function WeeklySummary({ f, set, next }) {
+  const send = async () => { try { const r = await api('api/summary/send', { method: 'POST' }); toast(`Sent “${r.title}”`, 'positive'); } catch (e) { toast(e.message, 'negative'); } };
+  return (
+    <Section title="Weekly Summary" desc="One notification a week: drive health, vulnerabilities, what installed and which drives to replace.">
+      <SwitchRow title="Send A Weekly Summary" desc="To the channels in Notifications that send The Weekly Summary." checked={f.weeklySummary} onChange={set('weeklySummary')} />
+      {f.weeklySummary && (
+        <div class="form-grid">
+          <Field label="Day">{(id) => <Select id={id} value={String(f.weeklyDay)} onChange={(v) => set('weeklyDay')(Number(v))} options={['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => ({ value: String(i), label: d }))} />}</Field>
+          <Field label="Time" help={next ? `Next: ${dateTime(next)}` : 'Server time'}>{(id) => <input id={id} class="input" type="time" value={f.weeklyTime} onInput={(e) => e.currentTarget.value && set('weeklyTime')(e.currentTarget.value)} />}</Field>
+        </div>
+      )}
+      <BusyButton class="btn small" style={{ justifySelf: 'start' }} onClick={send}><Icon name="bell" size={15} />Send One Now</BusyButton>
+    </Section>
+  );
+}
+
 // Hold Updates: an install stops, and you're told, when the new versions carry vulnerabilities.
 function HoldUpdates({ f, set }) {
   return (
@@ -169,11 +227,14 @@ function Prefs({ s, onSaved }) {
         <SwitchRow title="Mark Exploited Vulnerabilities" desc="From CISA’s daily list. Those hosts show as Vulnerable." checked={f.kevLookups} onChange={set('kevLookups')} />
         <CheckSchedule f={f} setF={setF} next={dirty ? null : s.next_check} />
         <HoldUpdates f={f} set={set} />
+        <SwitchRow title="Snapshot Before Updating" desc="On a host whose system disk is on ZFS, such as Proxmox, BmhDrives takes a snapshot just before installing, so a bad update can be rolled back. It keeps its 3 newest." checked={f.updatesSnapshot} onChange={set('updatesSnapshot')} />
+        <QuietTimes f={f} setF={setF} until={s.quiet_until} />
         <div class="form-grid">
           <Field label="Flag A Check Older Than">{(id) => <Num id={id} value={f.updatesStaleDays} onInput={set('updatesStaleDays')} unit="days" />}</Field>
           <Field label="Security Updates Reminder" help="After they wait this long. 0: off">{(id) => <Num id={id} value={f.securityWarnDays} onInput={set('securityWarnDays')} unit="days" />}</Field>
         </div>
       </Section>
+      <WeeklySummary f={f} set={set} next={dirty ? null : s.next_summary} />
       <Section title="Keep History" desc="0 keeps it forever.">
         <div class="form-grid">
           <Field label="Attribute History">{(id) => <Num id={id} value={f.readingsDays} onInput={set('readingsDays')} unit="days" />}</Field>

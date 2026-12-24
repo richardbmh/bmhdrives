@@ -2,10 +2,15 @@
 
 ## 1.0.12 (2026-12-24)
 
-Update checks on a schedule, installs that stop when the new versions carry vulnerabilities, Automatic Updates for many hosts at once, and fixes from a full review of 1.0.11. Agent 1.0.8: update it from Hosts, and in Home Assistant.
+Update checks on a schedule, Hold Updates, Test One Host First, snapshots before updating, Quiet Times, a weekly summary, a Replacement Plan, Automatic Updates for many hosts at once, and fixes from a full review of 1.0.11. Agent 1.0.9: update it from Hosts, and in Home Assistant.
 
 **New**
 
+- **Test One Host First.** Update All can update one host first, wait (1 hour to a day, or until it reports again), and update the rest only if that host installed and is still reporting. If it fails or goes quiet, the rest don't start and you're told.
+- **Snapshot Before Updating.** On a host whose system disk is on ZFS, such as Proxmox on ZFS, BmhDrives takes a snapshot just before installing, and the update's output gives the command to roll back. It keeps its own 3 newest and never touches yours. On by default under Settings → General → Updates; needs agent 1.0.9.
+- **Quiet Times.** Hours on the days you choose when no host installs or restarts on its own. Scheduled updates wait until the quiet time ends. An install you start by hand still runs.
+- **Weekly summary.** One notification a week on drive health, vulnerabilities, what installed and which drives to replace next. Turn it on under Settings → General → Weekly Summary, or Send One Now.
+- **Replacement Plan.** A page from Drives that lists when each drive will likely need replacing, why, and its warranty, with Claim Under Warranty where it's likely to fail first.
 - **Check every host on a schedule.** Settings → General → Updates offers Every Hour, Every 6 Hours, Twice A Day (6 AM and 6 PM), Every Day (3 AM), or Custom: every so many hours, or at up to 8 set times. At set times BmhDrives asks every host to check, and says when it next will.
 - **Hold Updates.** Before anything installs, BmhDrives looks up the new versions on osv.dev. When they bring in a vulnerability at the level you choose (known exploited, the default; exploited or critical; or exploited, critical or high), nothing installs: the run fails, says which vulnerabilities and in which packages, and the channels that want update results are told. This now covers installs by hand and Update All too, not only scheduled ones. Also Hold For Ones Already Installed also holds when the new versions still carry such a vulnerability. Install Anyway, in the install window, goes ahead.
 - **Notifications that read well.** Each one opens with how serious it is in a word (Critical, Warning, Resolved, Done or Info) and what it's about, then the title, a quoted block with the host, the drive and where it sits, the message, and what to do next. Telegram adds an Open In BmhDrives button and tags such as #truenas; Discord shows the same as an embed with fields; email and Home Assistant get the same parts as plain text. The coloured dots are gone.

@@ -39,7 +39,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.8';
+export const VERSION = '1.0.9';
 // In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
 // volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
 const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
@@ -1003,6 +1003,7 @@ async function checkUpdates({ refresh = true } = {}) {
   res.pending = res.pending.slice(0, 2000);
   res.security = res.pending.filter((p) => p.security).length;
   res.checked_at = Date.now(); res.took_ms = Date.now() - t0;
+  if (det.installs && det.manager !== 'windows' && det.manager !== 'softwareupdate') res.snapshot = await rootDataset().catch(() => null);
   return { result: res, installed };
 }
 
@@ -1182,6 +1183,46 @@ export function updateCommand(det, mode, pkgs = []) {
   return null;
 }
 
+// Snapshot Before Updating: where the system disk is on ZFS (Proxmox's default), a snapshot of it just before
+// installing, so a bad update can be rolled back. Only BmhDrives' own snapshots (…@bmhdrives-…) are removed:
+// the 3 newest stay.
+export const SNAP_PREFIX = 'bmhdrives-';
+export function snapshotName(ds, now = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${ds}@${SNAP_PREFIX}${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+}
+// From `zfs list -t snapshot -s creation` (oldest first): BmhDrives' own of this dataset beyond the newest `keep`.
+export function oldSnapshots(names, ds, keep = 3) {
+  const mine = names.filter((n) => n.startsWith(`${ds}@${SNAP_PREFIX}`) && !n.slice(ds.length + 1).includes('@'));
+  return mine.slice(0, Math.max(0, mine.length - keep));
+}
+let rootDs;
+async function rootDataset() {
+  if (rootDs !== undefined) return rootDs;
+  rootDs = null;
+  if (process.platform !== 'linux' || !(hasCmd('zfs') || process.env.BMHDRIVES_ZFS_TEST)) return rootDs;
+  const r = await sh('findmnt', ['-n', '-o', 'FSTYPE,SOURCE', '/'], { timeout: 10000 });
+  const [type, src] = r.stdout.trim().split(/\s+/);
+  if (r.code === 0 && type === 'zfs' && /^[\w.:/-]{1,200}$/.test(src || '') && !src.startsWith('-')) rootDs = src;
+  return rootDs;
+}
+async function snapshotRoot(logFile) {
+  const ds = await rootDataset();
+  if (!ds) { fs.appendFileSync(logFile, 'No snapshot: the system disk isn’t on ZFS.\n'); return null; }
+  const name = snapshotName(ds);
+  const r = await sh('zfs', ['snapshot', name], { timeout: 120000 });
+  if (r.code !== 0) throw new Error(`Couldn’t take a snapshot before updating, so nothing was installed: ${(r.stderr || r.stdout).trim().split('\n').pop().slice(0, 200)}. To install without one, turn off Snapshot Before Updating in BmhDrives.`);
+  fs.appendFileSync(logFile, `Snapshot taken: ${name}\nTo roll back: zfs rollback -r ${name}\n`);
+  const l = await sh('zfs', ['list', '-H', '-t', 'snapshot', '-o', 'name', '-s', 'creation', '-d', '1', ds], { timeout: 60000 });
+  if (l.code === 0) {
+    for (const old of oldSnapshots(l.stdout.split('\n').map((x) => x.trim()).filter(Boolean), ds)) {
+      const d = await sh('zfs', ['destroy', old], { timeout: 120000 });
+      fs.appendFileSync(logFile, d.code === 0 ? `Removed an older BmhDrives snapshot: ${old}\n` : `Couldn’t remove the older snapshot ${old}.\n`);
+    }
+  }
+  return name;
+}
+
 async function startRun(a) {
   if (!UPDATES_ALLOWED) throw new Error('Updates from BmhDrives aren’t allowed on this machine. To allow them, set BMHDRIVES_UPDATES=allow in the agent’s settings on this machine (or run the install command again with “Allow updates from BmhDrives” on), then restart the agent.');
   // Like new agent code, this runs as root: only over a connection whose identity the install command set up.
@@ -1197,6 +1238,7 @@ async function startRun(a) {
   const logFile = path.join(updatesDir(), `${id}.log`); const exitFile = path.join(updatesDir(), `${id}.exit`);
   fs.rmSync(exitFile, { force: true }); fs.writeFileSync(logFile, '', { mode: 0o600 });
   const run = { id, mode, reboot, log: logFile, exit: exitFile, started_at: Date.now(), offset: 0, sent_done: false };
+  if (a.snapshot === true && a.restart_only !== true) run.snapshot = await snapshotRoot(logFile);
   if (FAKE_PACKAGES) {
     const f = fakeData() || {};
     const lines = f.log || ['Reading package lists...', 'Setting up openssl ...', 'Done'];
@@ -1272,7 +1314,7 @@ function watchRun(run) {
       const done = exitText !== '' && run.offset + Buffer.byteLength(chunk) >= (fs.statSync(run.log, { throwIfNoEntry: false })?.size || 0);
       if (chunk || done) {
         try {
-          const body = { run: run.id, offset: run.offset, log: chunk };
+          const body = { run: run.id, offset: run.offset, log: chunk, ...(run.snapshot ? { snapshot: run.snapshot } : {}) };
           if (done) {
             const exit = Number(exitText.trim());
             const after = await sendCheck({ refresh: false }).catch(() => null);

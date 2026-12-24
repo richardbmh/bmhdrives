@@ -33,7 +33,7 @@ The server runs in Docker (recommended), with Node.js, or as a Home Assistant ap
 - [Grades](#grades) and [Trends](#trends): how BmhDrives judges a drive
 - [Self-tests and schedules](#self-tests-and-schedules)
 - [Drive care and recommended settings](#drive-care-and-recommended-settings)
-- [Bays](#bays) and [Warranty and drive details](#warranty-and-drive-details)
+- [Bays](#bays), the [Replacement plan](#replacement-plan) and [Warranty and drive details](#warranty-and-drive-details)
 - [Host updates and vulnerabilities](#host-updates-and-vulnerabilities): OS updates, CVEs, the security score and checks, Update All and Automatic Updates, and VMs, containers and VPSes
 - [Notification channels](#notification-channels)
 - [Home Assistant](#home-assistant)
@@ -630,6 +630,16 @@ Each bay's light shows its drive's health:
 
 Every host with bays appears on the Drives page, and a drive's page names its bay. Notifications about a drive end with its location, for example *Location: Bay 4 of garage-nas.* The Home Assistant Health sensor has a `bay` attribute, so a notification can say which tray to pull.
 
+## Replacement plan
+
+**Replacement Plan** on the Drives page lists every drive by when it will likely need replacing, soonest first: **Replace Now** (Unhealthy or Replace Soon), **Within A Year**, **Later**, and **No Estimate Yet**. The date comes from, in this order:
+
+1. The drive's grade now.
+2. A trend that reaches a worse grade at its current rate, such as reallocated sectors rising or an SSD's life used.
+3. For a hard drive, 5 years powered on, when failure rates start to climb (or the **Age Limit** you set in Settings).
+
+Each drive shows its warranty beside the date, and **Claim Under Warranty** when it's likely to need replacing before the warranty ends. The line at the top adds up the storage to buy.
+
 ## Warranty and drive details
 
 Each drive's **Details & Warranty** tab holds:
@@ -739,6 +749,12 @@ Only people can install updates: API keys can't, even with control access. The s
 <p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel: three steps, Find My Chat, and the update notifications" width="600"></p>
 <p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>
 
+### Test one host first, snapshots and quiet times
+
+- **Test One Host First** in Update All updates one host you choose, then waits (1, 2, 4 or 8 hours, a day, or until it reports again). The rest start only if that host installed its updates and has reported since, so a bad update stops at one host. If it fails, or doesn't report within two hours of the wait, the rest don't start and you're notified.
+- **Snapshot Before Updating** (Settings → General → Updates, on by default) takes a ZFS snapshot of the system disk just before installing, on any host whose system disk is on ZFS, such as Proxmox installed on ZFS. It needs agent 1.0.9. The snapshot's name shows in the update's output, with the command to roll back: `zfs rollback -r rpool/ROOT/pve-1@bmhdrives-20261224-221000`, from a rescue shell, then restart. BmhDrives keeps its 3 newest snapshots of each system disk and removes older ones of its own; snapshots you made aren't touched. If the snapshot can't be taken, nothing installs. Hosts not on ZFS install as before.
+- **Quiet Times** (Settings → General → Updates) are hours, on days you choose, when no host installs or restarts on its own: every day, weekdays, weekends or days you pick, from one time to another (past midnight too). Scheduled updates that come due wait until the quiet time ends, and so does the rest of an Update All that tests one host first. An install you start by hand still runs. The Updates page says when a quiet time is on.
+
 ### VMs, containers and VPSes
 
 A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Host. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
@@ -796,6 +812,10 @@ Each notification has three parts:
 - **what to do**, plus the drive's location if its bays are set up
 
 Notifications that arrive together are sent as one message, so a host coming back with ten drives doesn't send ten. **Save And Send Test** checks a channel, and each channel shows when it last sent or why it failed. A host that stops reporting is noticed after three missed readings, or after **Host Not Reporting After** minutes if you set it.
+
+### The weekly summary
+
+Turn on **Send A Weekly Summary** under **Settings → General → Weekly Summary**, and pick the day and time. Once a week, one notification says how the drives are, the critical and exploited vulnerabilities, where updates installed, failed or were held back, and which drives to replace next. It goes to the channels that send **The weekly summary** (every channel that sends the defaults). **Send One Now** sends one straight away, to see how it reads.
 
 ## Home Assistant
 
@@ -1045,6 +1065,9 @@ Most of these are under **Settings → General**; the table says where the other
 | Mark Exploited Vulnerabilities | On | CISA's list, once a day. |
 | Check Every Host For Updates | Every 6 hours | Every so many hours (1 to 168), or at set times of day. |
 | Hold Updates That Bring | A known exploited vulnerability | Or exploited or critical, or exploited, critical or high, or never. |
+| Snapshot Before Updating | On | A ZFS snapshot of the system disk before each install, where the disk is on ZFS. |
+| Quiet Times | None | When no host installs or restarts on its own. |
+| Send A Weekly Summary | Off | Monday at 9:00 AM when on. |
 | Flag A Check Older Than | 2 days | |
 | Security Updates Reminder | 7 days | 0 turns it off. |
 | Check For New Versions | On | Under **About**. Asks GitHub for the latest BmhDrives release twice a day. |

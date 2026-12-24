@@ -170,4 +170,11 @@ export const MIGRATIONS = [
   ]],
   // How many vulnerabilities the last scan left out because Debian rates them unimportant.
   ['0022-vulns-hidden', ['ALTER TABLE hosts ADD COLUMN vulns_hidden INTEGER']],
+  // Update All can update one host first and wait; runs keep the ZFS snapshot made before them.
+  ['0023-test-first-snapshots', [
+    'ALTER TABLE update_runs ADD COLUMN canary INTEGER', 'ALTER TABLE update_runs ADD COLUMN wait_minutes INTEGER',
+    'ALTER TABLE update_runs ADD COLUMN resumed_at INTEGER', 'ALTER TABLE update_runs ADD COLUMN snapshot TEXT',
+    // Channels that send the defaults get the weekly summary too (it's sent only once turned on in Settings).
+    "UPDATE channels SET events = json_insert(events, '$[#]', 'weekly_summary') WHERE json_valid(events) AND events NOT LIKE '%weekly_summary%'",
+  ]],
 ];

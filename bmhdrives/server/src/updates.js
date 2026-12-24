@@ -189,6 +189,8 @@ export function cleanCheck(b) {
     advisories: (Array.isArray(b.advisories) ? b.advisories : []).slice(0, 5000).map((a) => ({ id: clip(a.id, 80), severity: severityWord(a.severity), package: clip(a.package, 200), security: Boolean(a.security), cve: /^CVE-\d{4}-\d+$/.test(a.cve) ? a.cve : null })),
     error: clip(b.error, 500), took_ms: Number(b.took_ms) || null,
     checks: cleanChecks(b.checks),
+    // The ZFS dataset the system disk is on (rpool/ROOT/pve-1), for Snapshot Before Updating.
+    snapshot: /^[\w.:/-]{1,200}$/.test(String(b.snapshot || '')) && !String(b.snapshot).startsWith('-') ? String(b.snapshot) : null,
     installed_hash: /^[a-f0-9]{8,64}$/.test(String(b.installed_hash || '')) ? b.installed_hash : null, installed_count: Number(b.installed_count) || null,
   };
 }
@@ -413,13 +415,14 @@ export async function hostSummary(h, runs = null) {
     vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, vulns_hidden: h.vulns_hidden || 0, modes: u?.modes || [], installs: Boolean(u?.installs),
     allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
     drives_off: info.drives === false, run: run || null, security_since: u?.security_since || null,
+    snapshot: u?.snapshot && p.updatesSnapshot ? u.snapshot : null,
     posture: (({ score, grade: g, gain, after, scored }) => ({ score, grade: g, gain, after, scored }))(hostPosture({ s: { state, stale, local: Boolean(h.local) }, v, u, policy, info, p })),
   };
 }
 
 export async function overview() {
   const hosts = await db.all('SELECT * FROM hosts ORDER BY local DESC, name');
-  const runs = await db.all(`SELECT id, host_id, status, mode, created_at, started_at, source FROM update_runs WHERE status IN ('waiting','queued','running')`);
+  const runs = await db.all(`SELECT id, host_id, batch_id, status, mode, created_at, started_at, source FROM update_runs WHERE status IN ('waiting','queued','running')`);
   const list = []; const hidden = [];
   for (const h of hosts) {
     if (h.local && !showLocal(h, hosts)) continue;
@@ -437,7 +440,8 @@ export async function overview() {
   // Whether any channel sends update notifications (for the Get Alerts link): a count, nothing about the channel.
   const chans = await db.all('SELECT events FROM channels WHERE enabled = 1');
   const alerts = chans.filter((c) => (parseJson(c.events, []) || []).some((k) => ['update_run', 'updates_available'].includes(k))).length;
-  return { hosts: list, hidden, counts, osv: p.osvLookups, kev: { on: p.kevLookups, updated_at: kev.at || null }, check_hours: p.updatesCheckHours, posture: { ...fleet, ...(await history(30)) }, alerts };
+  const qu = await quietNow();
+  return { hosts: list, hidden, counts, quiet_until: qu, osv: p.osvLookups, kev: { on: p.kevLookups, updated_at: kev.at || null }, check_hours: p.updatesCheckHours, posture: { ...fleet, ...(await history(30)) }, alerts };
 }
 
 // The machine BmhDrives runs on is listed too: with its own updates in the Home Assistant app, and
@@ -566,7 +570,9 @@ async function sendRun(run, { anyway = false } = {}) {
   }
   // A restart with nothing waiting runs no package manager on agents that know restart_only (1.0.7 on).
   const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
-  const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot, ...(restartOnly ? { restart_only: true } : {}) } });
+  // Snapshot Before Updating: where the agent reported a system disk on ZFS (agent 1.0.9 on).
+  const snapshot = !restartOnly && p.updatesSnapshot && Boolean(parseJson(h?.updates, null)?.snapshot);
+  const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot, ...(restartOnly ? { restart_only: true } : {}), ...(snapshot ? { snapshot: true } : {}) } });
   await db.run("UPDATE update_runs SET status = 'queued', command_id = ?, last_activity = ? WHERE id = ?", [c.id, Date.now(), run.id]);
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });
 }
@@ -591,6 +597,43 @@ export async function requestRun(hostId, { mode, reboot, by, confirm, source = '
   return run;
 }
 
+// ---- Quiet Times: when no host installs or restarts on its own --------------------------------------------------
+// A window is days of the week (0 Sunday) with a start and an end; one that ends at or before it starts runs
+// past midnight (22:00 to 07:00), and 00:00 to 00:00 is the whole day. Scheduled updates and the rest of a
+// tested Update All wait for it to end. An install started by hand still runs.
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function cleanQuiet(v) {
+  if (!Array.isArray(v) || v.length > 6) return null;
+  const out = [];
+  for (const w of v) {
+    const days = Array.isArray(w?.days) ? [...new Set(w.days.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort() : [];
+    if (!days.length || !HHMM.test(String(w.from)) || !HHMM.test(String(w.to))) return null;
+    out.push({ days, from: String(w.from), to: String(w.to) });
+  }
+  return out;
+}
+// When the quiet time that covers `now` ends (following windows that join up), or null when it isn't quiet.
+export function quietUntil(windows, now = Date.now()) {
+  let at = now; let end = null;
+  for (let i = 0; i < 14; i++) {
+    let found = null;
+    for (const w of windows || []) {
+      const [fh, fm] = w.from.split(':').map(Number); const [th, tm] = w.to.split(':').map(Number);
+      for (const back of [0, 1]) {
+        const s = new Date(at); s.setDate(s.getDate() - back); s.setHours(fh, fm, 0, 0);
+        if (!w.days.includes(s.getDay())) continue;
+        const e = new Date(s); if (th * 60 + tm <= fh * 60 + fm) e.setDate(e.getDate() + 1); e.setHours(th, tm, 0, 0);
+        if (at >= s.getTime() && at < e.getTime() && (!found || e.getTime() > found)) found = e.getTime();
+      }
+    }
+    if (!found) break;
+    end = found; at = found;
+  }
+  return end;
+}
+export async function quietNow(now = Date.now()) { return quietUntil((await prefs()).quietTimes, now); }
+const clock = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
 // Update all: the chosen hosts one after another (or a few at a time), stopping at the first failure if asked.
 export async function plan(mode, ids = null) {
   mode = cleanMode(mode);
@@ -609,26 +652,52 @@ export async function plan(mode, ids = null) {
   return { mode, ready, skipped };
 }
 
-export async function runMany({ mode, reboot, hosts: ids, parallel = 1, stop_on_failure = true, confirm, by }) {
+export async function runMany({ mode, reboot, hosts: ids, parallel = 1, stop_on_failure = true, confirm, by, first = null, wait_hours = 2 }) {
   mode = cleanMode(mode); reboot = cleanReboot(reboot);
   const n = Math.round(Number(parallel) || 1);
   if (!(n >= 1 && n <= 10)) throw new HttpError(400, 'Update 1 to 10 hosts at a time.');
   const p = await plan(mode, Array.isArray(ids) ? ids.map(String) : null);
   if (!p.ready.length) throw new HttpError(409, mode === 'security' ? 'No host can take security updates now.' : 'No host can be updated now.');
   if (String(confirm || '').trim() !== String(p.ready.length)) throw new HttpError(400, `Type ${p.ready.length} to confirm updating ${p.ready.length} host${p.ready.length === 1 ? '' : 's'}.`);
+  // Test One Host First: that host updates alone, and the rest start once it has reported well for a while.
+  const test = first ? p.ready.find((x) => x.id === String(first)) : null;
+  if (first && !test) throw new HttpError(400, 'Choose one of the hosts being updated to test first.');
+  const wait = Math.round(Number(wait_hours) * 60);
+  if (test && !(wait >= 0 && wait <= 24 * 60)) throw new HttpError(400, 'Wait 0 to 24 hours after the test host.');
+  if (test && p.ready.length < 2) throw new HttpError(400, 'Testing one host first needs at least two hosts.');
+  const order = test ? [test, ...p.ready.filter((x) => x !== test)] : p.ready;
   const batch = newId('ub_');
   const runs = [];
-  for (const e of p.ready) {
+  for (const e of order) {
     const h = await db.get('SELECT * FROM hosts WHERE id = ?', [e.id]);
-    runs.push(await insertRun(h, { mode, reboot, by, source: 'batch', batch, status: 'waiting', parallel: n, stopOnFailure: Boolean(stop_on_failure) }));
+    const r = await insertRun(h, { mode, reboot, by, source: 'batch', batch, status: 'waiting', parallel: n, stopOnFailure: Boolean(stop_on_failure) });
+    if (test && e === test) { await db.run('UPDATE update_runs SET canary = 1, wait_minutes = ? WHERE id = ?', [wait, r.id]); Object.assign(r, { canary: 1, wait_minutes: wait }); }
+    runs.push(r);
   }
-  for (const r of runs.slice(0, n)) await sendRun(r);
-  return { batch, started: Math.min(n, runs.length), waiting: Math.max(0, runs.length - n), hosts: p.ready.map((x) => x.name), skipped: p.skipped };
+  const now = test ? runs.slice(0, 1) : runs.slice(0, n);
+  for (const r of now) await sendRun(r);
+  return { batch, started: now.length, waiting: runs.length - now.length, hosts: order.map((x) => x.name), skipped: p.skipped, first: test?.name || null, wait_hours: test ? wait / 60 : null };
 }
 
 async function continueBatch(batchId) {
   if (!batchId) return;
   const runs = await db.all('SELECT * FROM update_runs WHERE batch_id = ? ORDER BY created_at', [batchId]);
+  const test = runs.find((r) => r.canary);
+  if (test && runs.some((r) => r.status === 'waiting' && !r.canary)) {
+    const gate = await testGate(test);
+    if (gate.stop) {
+      const stopped = await db.run("UPDATE update_runs SET status = 'cancelled', finished_at = ?, message = ? WHERE batch_id = ? AND status = 'waiting'", [Date.now(), `Not started: ${gate.stop}`, batchId]);
+      const h = await db.get('SELECT * FROM hosts WHERE id = ?', [test.host_id]);
+      if (stopped.changes) await emit('update_run', { level: 'warning', host: h, title: `Update All stopped after testing ${h?.name || 'the first host'}`, message: `${gate.stop} The other ${stopped.changes} host${stopped.changes === 1 ? '' : 's'} weren’t updated.` });
+      bus.emit('changed', { kinds: ['updates'] });
+      return;
+    }
+    if (!gate.go) return;
+    if (!test.resumed_at) {
+      await db.run('UPDATE update_runs SET resumed_at = ? WHERE id = ?', [Date.now(), test.id]);
+      log.info(`batch ${batchId}: the test host came through, updating the rest`);
+    }
+  }
   const failed = runs.some((r) => r.status === 'failed');
   if (failed && runs[0]?.stop_on_failure) {
     const stopped = await db.run("UPDATE update_runs SET status = 'cancelled', finished_at = ?, message = 'Not started: an earlier host in this batch failed.' WHERE batch_id = ? AND status = 'waiting'", [Date.now(), batchId]);
@@ -645,6 +714,25 @@ async function continueBatch(batchId) {
   }
 }
 
+// The test host of Update All: the rest go once it has installed, waited the time asked, and reported since.
+// Until then they wait; after a failure, or silence, they don't start.
+async function testGate(test, now = Date.now()) {
+  if (['waiting', 'queued', 'running'].includes(test.status)) return {};
+  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [test.host_id]);
+  if (test.status !== 'done') return { stop: `The test host, ${h?.name || 'deleted'}, didn’t finish its update.` };
+  if (test.resumed_at) return { go: true };
+  const at = test.finished_at + (test.wait_minutes ?? 120) * 60000;
+  if (now < at) return {};
+  if (await quietNow(now)) return {};
+  if (!h || h.disabled) return { stop: 'The test host was removed.' };
+  // Reported since the update (and, if it restarted, after the restart): it came back.
+  const restarted = h.away_until && h.away_until > test.finished_at;
+  if (!h.last_seen || h.last_seen <= test.finished_at + (restarted ? 3 * 60000 : 0)) {
+    return now - at > 2 * 3600000 ? { stop: `${h.name} hasn’t reported since its update.` } : {};
+  }
+  return { go: true };
+}
+
 async function finishRun(run, { status, message = null, exit = null, after = {}, rebootRequired = null, notice = null }) {
   await db.run('UPDATE update_runs SET status = ?, finished_at = ?, message = COALESCE(?, message), exit_code = COALESCE(?, exit_code), after_pending = COALESCE(?, after_pending), after_security = COALESCE(?, after_security), reboot_required = COALESCE(?, reboot_required) WHERE id = ?',
     [status, Date.now(), message, exit, after.pending ?? null, after.security ?? null, rebootRequired == null ? null : rebootRequired ? 1 : 0, run.id]);
@@ -654,11 +742,21 @@ async function finishRun(run, { status, message = null, exit = null, after = {},
     await emit('update_run', {
       level: notice?.level || (status === 'done' ? 'positive' : 'warning'), host: h,
       title: notice?.title || (status === 'done' ? `${what} installed on ${h.name}` : `${what} failed on ${h.name}`),
-      message: [message, status === 'done' && after.pending ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'Restart it to finish.' : null].filter(Boolean).join('\n'),
+      message: [message, status === 'done' && after.pending ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'Restart it to finish.' : null,
+        run.canary && status === 'done' ? await restLine(run) : null].filter(Boolean).join('\n'),
     });
   }
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });
   await continueBatch(run.batch_id);
+}
+
+// "The other 4 hosts start at 3:40 PM if pve-01 is still reporting then."
+async function restLine(run) {
+  const rest = (await db.get("SELECT COUNT(*) AS n FROM update_runs WHERE batch_id = ? AND status = 'waiting' AND id <> ?", [run.batch_id, run.id])).n;
+  if (!rest) return null;
+  const h = await db.get('SELECT name FROM hosts WHERE id = ?', [run.host_id]);
+  const at = Date.now() + (run.wait_minutes ?? 120) * 60000;
+  return `The other ${rest} host${rest === 1 ? '' : 's'} start${rest === 1 ? 's' : ''} ${run.wait_minutes ? `at ${clock(at)}` : 'now'} if ${h?.name} is still reporting then.`;
 }
 
 // The agent's answer to the os_update command: it started (the run goes on and reports itself), or it refused.
@@ -689,6 +787,7 @@ export async function runProgress(host, b) {
       await db.run('UPDATE update_runs SET log = ?, log_offset = ?, last_activity = ?, status = CASE WHEN status = \'queued\' THEN \'running\' ELSE status END, started_at = COALESCE(started_at, ?) WHERE id = ?', [log2, offset + Buffer.byteLength(chunk), Date.now(), Date.now(), run.id]);
     }
   }
+  if (typeof b.snapshot === 'string' && /^[\w.:/-]+@bmhdrives-[\w-]+$/.test(b.snapshot) && b.snapshot.length <= 200) await db.run('UPDATE update_runs SET snapshot = ? WHERE id = ?', [b.snapshot, run.id]);
   let reboot = false;
   if (b.done && ['queued', 'running'].includes(run.status)) {
     const exit = Number.isFinite(Number(b.exit)) ? Number(b.exit) : null;
@@ -766,9 +865,11 @@ export async function updatesTick() {
     await db.run("UPDATE commands SET status = 'error', result = 'Not picked up in time' WHERE id = ? AND status = 'pending'", [r.command_id]);
     await finishRun(r, { status: 'failed', message: 'The host didn’t pick up the update within an hour.' });
   }
+  // Quiet Times: scheduled updates that come due wait for the end (they run then, once).
+  const quiet = await quietNow(now);
   for (const h of await db.all("SELECT * FROM hosts WHERE local = 0 AND update_policy IS NOT NULL AND json_extract(update_policy, '$.auto.enabled') = 1")) {
     const pol = updatePolicy(h);
-    if (!pol.next_auto || pol.next_auto > now) continue;
+    if (!pol.next_auto || pol.next_auto > now || quiet) continue;
     const u = parseJson(h.updates, null);
     let result;
     const fresh = h.updates_at && now - h.updates_at < 6 * 3600000;
@@ -786,6 +887,10 @@ export async function updatesTick() {
     await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify({ ...raw, next_auto: nextRun(sched, now + 60000), last_auto: now, last_auto_result: result }), h.id]);
     if (result.startsWith('Skipped')) await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates skipped on ${h.name}`, message: result.replace(/^Skipped: /, '') });
     bus.emit('changed', { kinds: ['updates'], host: h.id });
+  }
+  // Update All batches whose rest waits (on a test host, or on the end of a quiet time).
+  for (const b of await db.all("SELECT DISTINCT batch_id FROM update_runs WHERE status = 'waiting' AND batch_id IS NOT NULL")) {
+    await continueBatch(b.batch_id).catch((e) => log.warn(`batch ${b.batch_id}: ${e.message}`));
   }
   // Checks at set times: every host, once at each time (a minute's tick may land a little after it).
   const p = await prefs();

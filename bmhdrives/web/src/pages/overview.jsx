@@ -265,7 +265,7 @@ export function Overview() {
           <h1>Drives</h1>
           <p class="lede">{lede}{online < o.hosts.length && <span class="neg-text"> {countOf(o.hosts.length - online, 'host')} {o.hosts.length - online === 1 ? 'isn’t' : 'aren’t'} reporting.</span>}</p>
         </div>
-        {can('operator') && o.drives.length > 0 && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
+        {o.drives.length > 0 && <div class="actions"><a class="btn" href="#/plan"><Icon name="calendar" size={16} />Replacement Plan</a>{can('operator') && <BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton>}</div>}
       </div>
       {pools.map(({ host, pool }) => (
         <div class="reason unhealthy reasons" key={host.id + pool.name}><Icon name="alert" /><span>{poolTitle(pool)} on {host.name} is {String(pool.health).toLowerCase()}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>

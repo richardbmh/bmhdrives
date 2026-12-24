@@ -397,3 +397,15 @@ details.skipped[open] summary .icon { transform: rotate(90deg); }
 .pick-row { align-items: flex-start; padding: 4px 0; }
 .pick-row input { margin-top: 3px; }
 .pick-row > span { display: grid; min-width: 0; }
+
+/* Quiet Times, Weekly Summary, Snapshot, Replacement Plan (1.0.12) */
+.quiet-times { display: grid; gap: 10px; }
+.quiet-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 10px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border); }
+.quiet-row .time-span { display: inline-flex; gap: 8px; align-items: center; }
+.quiet-row .time-span .input { width: auto; }
+.day-picks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.day-picks .btn[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
+.quiet-note { color: var(--muted); white-space: nowrap; }
+.snapshot-note { display: grid; gap: 6px; margin: 4px 0 10px; }
+.snapshot-note p { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+table.plan .pill + .sub { display: block; margin-top: 4px; }
