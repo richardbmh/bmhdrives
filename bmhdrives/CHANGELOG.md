@@ -37,6 +37,10 @@ Restarts from BmhDrives say what they do and only restart, and fixes from testin
 - On Updates, hosts with the same risk are listed by name, so their order stays the same with any filter on.
 - Add Channel has a Cancel button, like every other dialog.
 - A host's reading settings say what an empty field means, such as "Leave empty to use 60 min from Settings".
+- Home Assistant's Updates tab says it updates itself, instead of Not Checked above an Up To Date box.
+- A pool whose name already ends in "pool" reads "The BigPool", not "The BigPool pool".
+- A drive's Month and Year charts start at its first reading, instead of squeezing its readings against the right edge.
+- "Too early to tell" under Trends has a neutral clock instead of a green check.
 
 ## 1.0.10 (2026-12-23)
 

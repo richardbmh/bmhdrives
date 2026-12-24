@@ -22,7 +22,9 @@ export const UPDATE_STATE = {
   unsupported: ['', 'eye', 'Not Checked'],
   failed: ['warning', 'alert', 'Check Failed'],
 };
-export const UpdateState = ({ s }) => { const [tone, icon, label] = UPDATE_STATE[s.state] || UPDATE_STATE.unsupported; return <Pill tone={tone} icon={icon}>{label}</Pill>; };
+// A host that installs its own updates (Home Assistant, TrueNAS with no way in) isn't unchecked: it updates itself.
+const selfUpdating = (s) => s.state === 'unsupported' && (s.manager === 'homeassistant' || ['homeassistant', 'truenas_api'].includes(s.reason));
+export const UpdateState = ({ s }) => { const [tone, icon, label] = selfUpdating(s) ? ['', 'lock', 'Updates Itself'] : UPDATE_STATE[s.state] || UPDATE_STATE.unsupported; return <Pill tone={tone} icon={icon}>{label}</Pill>; };
 const MANAGER = { apt: 'APT', dnf: 'DNF', yum: 'YUM', apk: 'APK', pacman: 'pacman', zypper: 'zypper', windows: 'Windows Update', softwareupdate: 'Software Update', truenas: 'TrueNAS', unraid: 'Unraid', homeassistant: 'Home Assistant' };
 const SEV = { critical: ['negative', 'Critical'], high: ['negative', 'High'], medium: ['warning', 'Medium'], low: ['', 'Low'] };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -171,7 +173,7 @@ export function HostUpdates({ id, host }) {
       <div class="section-row tab-head">
         <div class="tab-meta">
           {active ? <Pill tone="warning" icon="refresh">{active.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : <UpdateState s={s} />}
-          <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
+          <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, selfUpdating(s) ? notChecked(s) : s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="actions">
           {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton min={2000} class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
@@ -230,7 +232,7 @@ function Pending({ d }) {
     <>
       <div class="section-row"><h2>Updates Waiting</h2>{d.summary.security > 0 && <Seg value={only ? 'sec' : 'all'} onChange={(v) => setOnly(v === 'sec')} label="Show" options={[{ value: 'all', label: `All ${d.pending.length}` }, { value: 'sec', label: `Security ${d.summary.security}` }]} />}</div>
       <div class="panel">
-        {!d.pending.length ? (d.summary.state === 'failed' ? <Empty icon="alert" title="Not Known">The last check failed, so what’s waiting isn’t known. Check Now tries again.</Empty> : <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty>) : (
+        {!d.pending.length ? (selfUpdating(d.summary) ? <Empty icon="lock" title="Updates Itself">{d.summary.manager === 'homeassistant' || d.summary.reason === 'homeassistant' ? 'Home Assistant installs its own updates, so BmhDrives doesn’t see what’s waiting. They’re in Home Assistant’s Settings.' : 'TrueNAS installs its own updates, and this agent can’t ask it what’s waiting.'}</Empty> : d.summary.state === 'failed' ? <Empty icon="alert" title="Not Known">The last check failed, so what’s waiting isn’t known. Check Now tries again.</Empty> : <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Package</th><th>Installed</th><th>New</th><th class="hide-sm">From</th><th /></tr></thead>

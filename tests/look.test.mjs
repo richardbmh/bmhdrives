@@ -131,6 +131,9 @@ test('pools: a name starting with The, and members named by their drive', async 
   assert.equal(P.poolTitle({ name: 'TheWarehouse', kind: 'zfs' }), 'TheWarehouse pool');
   assert.equal(P.poolTitle({ name: 'tank', kind: 'zfs' }), 'The tank pool');
   assert.equal(P.poolTitle({ name: 'theater', kind: 'zfs' }), 'The theater pool');
+  assert.equal(P.poolTitle({ name: 'BigPool', kind: 'zfs' }), 'The BigPool', 'a name that says pool already');
+  assert.equal(P.poolTitle({ name: 'boot-pool', kind: 'zfs' }), 'The boot-pool');
+  assert.equal(P.poolTitle({ name: 'md0', kind: 'md' }), 'The md0 array');
   assert.equal(P.poolTitle({ name: 'md0', kind: 'raid1' }), 'The md0 array');
   const drives = [{ device: '/dev/sda', serial: '9LG5K2RA' }, { device: '/dev/nvme0n1', serial: 'S5GXNF0R412873' }];
   assert.equal(P.memberDrive({ path: '/dev/sda3' }, drives), drives[0]);
