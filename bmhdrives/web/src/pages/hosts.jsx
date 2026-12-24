@@ -294,14 +294,14 @@ function HostSettings({ h, twin, noDrives, latest, last, twinLast, onChange }) {
       <Section title="Host">
         <div class="form-grid">
           <Field label="Name">{(id) => <Text id={id} value={f.name} onInput={set('name')} />}</Field>
-          {reads && <Field label="Read Every" help={`Empty: ${h.interval} min, from Settings`}>{(id) => <Num id={id} value={f.interval_min} onInput={set('interval_min')} unit="min" placeholder={String(h.interval)} />}</Field>}
+          {reads && <Field label="Read Every" help={`Leave empty to use ${h.interval} min from Settings`}>{(id) => <Num id={id} value={f.interval_min} onInput={set('interval_min')} unit="min" placeholder={String(h.interval)} />}</Field>}
         </div>
         {reads && <>
           <SwitchRow title="Leave Sleeping Drives Asleep" desc="Read them when they next wake. Saves wear." checked={standby} onChange={set('standby')} />
           {standby && (
             <div class="form-grid">
-              <Field label="Look For New Drives Every" help={`Empty: ${def.scan_hours ?? 6} hours`}>{(id) => <Num id={id} value={f.scan_hours} onInput={set('scan_hours')} unit="hours" placeholder={String(def.scan_hours ?? 6)} />}</Field>
-              <Field label="Wake Sleeping Drives Every" help={def.wake_hours ? `0: never. Empty: ${def.wake_hours} hours, from Settings` : '0 or empty: never'}>{(id) => <Num id={id} value={f.wake_hours} onInput={set('wake_hours')} unit="hours" placeholder={String(def.wake_hours ?? 0)} />}</Field>
+              <Field label="Look For New Drives Every" help={`Leave empty to use ${def.scan_hours ?? 6} hours`}>{(id) => <Num id={id} value={f.scan_hours} onInput={set('scan_hours')} unit="hours" placeholder={String(def.scan_hours ?? 6)} />}</Field>
+              <Field label="Wake Sleeping Drives Every" help={def.wake_hours ? `0 for never. Leave empty to use ${def.wake_hours} hours from Settings` : 'Leave empty or 0 for never'}>{(id) => <Num id={id} value={f.wake_hours} onInput={set('wake_hours')} unit="hours" placeholder={String(def.wake_hours ?? 0)} />}</Field>
             </div>
           )}
           <SwitchRow title="Pools, RAID And Volumes" desc="Report ZFS pools, Linux RAID and how full each volume is." checked={f.storage} onChange={set('storage')} />

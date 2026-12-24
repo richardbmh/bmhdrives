@@ -182,3 +182,11 @@ test('update output: progress redrawn on one line keeps only its last state', as
   assert.equal(U.cleanLogLine('Progress: [ 10%]\rProgress: [ 50%]\rDone'), 'Done');
   assert.equal(U.cleanLogLine('Setting up sudo (1.9.16p2-3+deb13u9) ...'), 'Setting up sudo (1.9.16p2-3+deb13u9) ...');
 });
+
+test('hosts with the same risk keep one order, by name', () => {
+  const v = { kev: 1, critical: 2 };
+  const h = (name) => ({ name, vulns: v, posture: { score: 55 } });
+  const sorted = [h('stanley'), h('Dwight'), h('creed')].sort(U.byRisk).map((x) => x.name);
+  assert.deepEqual(sorted, [h('creed'), h('Dwight'), h('stanley')].sort(U.byRisk).map((x) => x.name));
+  assert.deepEqual(sorted, ['creed', 'Dwight', 'stanley']);
+});

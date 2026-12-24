@@ -31,6 +31,13 @@ Restarts from BmhDrives say what they do and only restart, and fixes from testin
 - A vulnerability's description that's too long ends at a word, with "…".
 - Activity logs a restart with nothing to install as "Restarted (the host), with nothing to install".
 
+**From the deeper checks**
+
+- The SSD filter on Drives lists SATA and SAS SSDs only: NVMe drives have their own filter, and a virtual machine's disks show only under All.
+- On Updates, hosts with the same risk are listed by name, so their order stays the same with any filter on.
+- Add Channel has a Cancel button, like every other dialog.
+- A host's reading settings say what an empty field means, such as "Leave empty to use 60 min from Settings".
+
 ## 1.0.10 (2026-12-23)
 
 Agent updates show their progress, a machine that boots an older kernel no longer asks for another restart, and twelve fixes from testing 1.0.9. Agent 1.0.6: update it from Hosts.

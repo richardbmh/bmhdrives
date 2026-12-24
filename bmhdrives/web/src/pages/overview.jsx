@@ -225,9 +225,10 @@ export function Overview() {
   const attention = o.drives.filter((d) => !d.virtual && (d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon' || trending(d)))
     .sort((a, b) => (b.grade === 'unhealthy') - (a.grade === 'unhealthy') || b.missing - a.missing || (b.grade === 'replace_soon') - (a.grade === 'replace_soon'));
   const s = search.trim().toLowerCase();
-  const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : filter === 'ssd' ? d.type === 'ssd' || d.type === 'nvme' : d.type === filter))
+  const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : !d.virtual && d.type === filter))
     && (!s || [d.label, d.model, d.serial, d.device, d.host_name, d.location].some((x) => String(x || '').toLowerCase().includes(s))));
-  // Always offered, so the filter doesn't change shape with the drives you have. SSD includes NVMe drives (they are SSDs).
+  // Always offered, so the filter doesn't change shape with the drives you have. SSD is SATA and SAS SSDs: NVMe drives have their own,
+  // and a virtual machine's disks show only under All.
   const types = ['hdd', 'ssd', 'nvme'];
   const KIND = { hdd: 'hard drives', ssd: 'SSDs', nvme: 'NVMe drives', attention: 'drives that need attention' };
   const reason = (d) => (d.missing ? 'Not in its host’s last report' : d.grade === 'healthy' ? trending(d)?.title && `Trending worse: ${trending(d).title.toLowerCase()}` : (d.reasons?.find((r) => r.level === d.grade) || d.reasons?.[0])?.text);

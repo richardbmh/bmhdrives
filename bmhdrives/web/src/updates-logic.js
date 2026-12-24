@@ -9,7 +9,8 @@ export function intoGroups(rows, groups) {
   return groups.map(([id, label, test]) => { const mine = rows.filter((r) => left.has(r) && test(r)); mine.forEach((r) => left.delete(r)); return { id, label, rows: mine }; }).filter((g) => g.rows.length);
 }
 
-export const byRisk = (a, b) => (b.vulns.kev - a.vulns.kev) || (b.vulns.critical - a.vulns.critical) || ((a.posture?.score ?? 101) - (b.posture?.score ?? 101));
+// Ties go by name, so hosts keep their order whichever filter is on.
+export const byRisk = (a, b) => (b.vulns.kev - a.vulns.kev) || (b.vulns.critical - a.vulns.critical) || ((a.posture?.score ?? 101) - (b.posture?.score ?? 101)) || a.name.localeCompare(b.name);
 export const GROUPS = [
   ['vulnerable', 'Vulnerable', (h) => h.state === 'vulnerable'],
   ['waiting', 'Updates Waiting', (h) => h.pending > 0],

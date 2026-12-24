@@ -91,6 +91,7 @@ function EditChannel({ c, preset, onClose, onSaved }) {
     <Modal title={c ? c.name : 'Add Channel'} onClose={onClose} foot={<>
       {c && <button class="btn danger" onClick={del}><Icon name="trash" size={16} />Delete Channel</button>}
       <span class="grow">{err && <span class="error-text">{err}</span>}</span>
+      <button class="btn" onClick={onClose}>Cancel</button>
       <button class="btn" disabled={busy} onClick={() => save(true)}>Save And Send Test</button>
       <button class="btn primary" disabled={busy} onClick={() => save(false)}>{c ? 'Save Changes' : 'Add Channel'}</button>
     </>}>
