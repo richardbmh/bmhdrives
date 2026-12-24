@@ -467,7 +467,7 @@ test('a real agent: checks with a stand-in package manager, installs over HTTPS 
     const run = await until(async () => { const x = (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run; return x.status === 'done' && x; }, 30000).catch((e) => { throw new Error(`${e.message}\n${agentLog}`); });
     assert.match(run.log, /Setting up libssl3 \(2\)/);
     assert.deepEqual([run.after_pending, run.reboot_required], [0, 1]);
-    assert.match(run.message, /restart is needed/);
+    assert.match(run.message, /^Installed\. Restart it to finish\.$/);
     const after2 = (await call(`/api/hosts/${made.data.host.id}/updates`, { token: admin })).data.summary;
     assert.deepEqual([after2.pending, after2.state], [0, 'reboot']);
   } finally { a.kill(); }
@@ -687,6 +687,10 @@ test('notifications read as a label, a title, quoted facts and the next step, wi
   const txt = m.plain([p]);
   assert.match(txt, /^Critical · Drive health\n\nPatriot <P210> on truenas is Unhealthy\n\nHost: truenas/);
   assert.match(txt, /Next: Back up/); assert.match(txt, /Open: https:\/\/10\.0\.0\.28:8443\/#\/d\/d_1/);
+  // A message that ends in its own advice gives that as the next step, said once.
+  const own = await m.parts({ kind: 'test_failed', level: 'warning', title: 'Short self-test failed', message: 'Completed: read failure.\nBack up its data and replace the drive.\nLocation: Bay 4 of nas.' });
+  assert.deepEqual(own.body, ['Completed: read failure.']);
+  assert.equal(own.hint, 'Back up its data and replace the drive.');
 });
 
 // A stand-in for TrueNAS's middleware on a unix socket: the WebSocket upgrade, then JSON-RPC 2.0 at

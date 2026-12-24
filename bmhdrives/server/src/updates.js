@@ -654,7 +654,7 @@ async function finishRun(run, { status, message = null, exit = null, after = {},
     await emit('update_run', {
       level: notice?.level || (status === 'done' ? 'positive' : 'warning'), host: h,
       title: notice?.title || (status === 'done' ? `${what} installed on ${h.name}` : `${what} failed on ${h.name}`),
-      message: [message, status === 'done' && after.pending ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'A restart is needed to finish.' : null].filter(Boolean).join('\n'),
+      message: [message, status === 'done' && after.pending ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'Restart it to finish.' : null].filter(Boolean).join('\n'),
     });
   }
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });
@@ -698,7 +698,7 @@ export async function runProgress(host, b) {
     if (reboot) await db.run('UPDATE hosts SET away_until = ? WHERE id = ?', [Date.now() + 20 * 60000, host.id]);
     const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
     const msg = ok && restartOnly ? (reboot ? 'Restarting in a minute.' : b.reboot_required ? 'It still needs a restart, but restarts aren’t allowed on this machine.' : 'It no longer needs a restart, so it wasn’t restarted.')
-      : ok ? [`Finished.`, b.reboot_required ? (reboot ? 'Restarting to finish.' : rebootNote ? `Restart ${rebootNote}.` : 'A restart is needed to finish.') : null].filter(Boolean).join(' ')
+      : ok ? (b.reboot_required ? (reboot ? 'Installed. Restarting to finish.' : rebootNote ? `Installed. Restart ${rebootNote}.` : 'Installed. Restart it to finish.') : 'Installed.')
       : `Failed (exit code ${exit ?? 'unknown'}). The end of the output shows why.`;
     await finishRun(run, { status: ok ? 'done' : 'failed', message: msg, exit, after: { pending: b.pending, security: b.security }, rebootRequired: Boolean(b.reboot_required) });
   } else bus.emit('changed', { kinds: ['updates'], host: host.id });

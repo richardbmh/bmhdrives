@@ -45,8 +45,10 @@ main.page > :not(.overlay):not(.drawer-over):not(.toasts):not(.test-notices) { m
 .section .form-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 20px 24px; }
 .section .facts, .section .strip { margin-bottom: 8px; }
 .section .plain-list { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 8px 32px; }
-.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; align-items: start; }
-.duo .enclosures { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+/* Bays beside Recent Notifications: each machine's card is as big as the machine, and the notifications take the rest. */
+.duo { display: grid; grid-template-columns: fit-content(62%) minmax(0, 1fr); gap: 0 56px; align-items: start; }
+.duo .enclosures { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: flex-start; }
+.duo .chassis.small.card .bay.stick { width: 18px; height: 72px; }
 .duo .chassis.small.card { padding: 20px; } .duo .chassis.small.card .bay-grid { gap: 8px; }
 .duo .chassis.small.card.desk { --bay-w: 46px; --bay-h: 116px; } .duo .chassis.small.card.rack { --bay-w: 104px; --bay-h: 26px; }
 .section > .box > .field ~ .btn { align-self: flex-end; }
@@ -242,7 +244,8 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
 .bay.unhealthy .led, .bay-legend .led.unhealthy { background: var(--grade-f); box-shadow: none; } .bay.testing .led, .bay-legend .led.testing { background: var(--accent); box-shadow: none; }
 .bay.unhealthy { border-color: var(--grade-f); } .bay.replace_soon { border-color: var(--grade-c); }
 .enclosure-card { background: none; box-shadow: none; padding: 0; } .enclosure-card:hover { box-shadow: none; transform: none; }
-.enclosure-card .chassis { width: 100%; }
+.enclosure-card .chassis { width: auto; }
+.enclosures { display: flex; flex-wrap: wrap; align-items: flex-start; } .enclosure-card { align-content: start; width: fit-content; min-width: 200px; max-width: 100%; box-sizing: border-box; }
 .event-row { padding: 14px 0; } .event-row .dot.positive, .event-row .dot.info { background: var(--control); }
 .log-row { padding: 14px 0; grid-template-columns: 150px 130px minmax(0, 1fr) auto; }
 .join { background: var(--surface); }

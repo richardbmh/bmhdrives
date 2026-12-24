@@ -38,7 +38,7 @@ const MATCH = { exploited: (v) => v.kev, critical: (v) => v.fixed && v.severity 
 function fixFor(items, fallback) {
   if (!items.length) return fallback;
   if (items.every((v) => v.fix_pending)) return 'Install the updates waiting: they fix this.';
-  if (items.some((v) => v.fixed && !v.fix_pending)) return 'A fix is out, but this host’s repositories don’t offer it yet. Check that the host gets its system’s security updates (on Debian and Proxmox, the debian-security repository under /etc/apt/sources.list.d), then Check Now.';
+  if (items.some((v) => v.fixed && !v.fix_pending)) return 'A fix is out, but this host’s package sources don’t offer it yet. Make sure it gets security updates (on Debian and Proxmox, the debian-security source), then Check Now.';
   return 'No fix is out yet. Limit who can reach this host until one is, and Check Now later.';
 }
 function VulnItems({ items, link }) {

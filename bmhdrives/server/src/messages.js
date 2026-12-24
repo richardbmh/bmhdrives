@@ -38,6 +38,7 @@ function hint(ev) {
   }[ev.kind] || null;
 }
 
+const ADVICE = /^(Back up|Keep backups|Plan |Free some|Check |Run it|Run a|File any|Install |Reinstall|Replace |Approve|Update |Restart |Look at|Open )/;
 const tag = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30);
 
 // The address people open BmhDrives at, as its agents reach it (HTTPS first): for the Open button.
@@ -58,7 +59,11 @@ export async function parts(ev) {
   const drive = ev.drive_id ? await db.get('SELECT id, model, label, device, type, serial FROM drives WHERE id = ?', [ev.drive_id]) : null;
   const lines = String(ev.message || '').split('\n').map((l) => l.trim()).filter(Boolean);
   const where = lines.find((l) => /^Location: /.test(l));
-  const body = lines.filter((l) => l !== where);
+  let body = lines.filter((l) => l !== where);
+  // A message that ends in advice ("Back up its data and replace the drive.") gives its own next step.
+  const advice = body.length > 1 || (body.length === 1 && !ev.title) ? body[body.length - 1] : null;
+  const own = advice && ADVICE.test(advice) ? advice : null;
+  if (own) body = body.slice(0, -1);
   const TYPE = { hdd: 'Hard drive', ssd: 'SSD', nvme: 'NVMe' };
   const facts = [
     host && ['Host', [host.name, host.os].filter(Boolean).join(' · ')],
@@ -69,7 +74,7 @@ export async function parts(ev) {
   const url = await baseUrl().catch(() => null);
   const link = url ? `${url}/#/${drive ? `d/${drive.id}` : host ? (AREA[ev.kind] === 'Updates' || ev.kind === 'vuln_found' ? `updates/${host.id}` : `h/${host.id}`) : ev.kind === 'app_update' ? 'about' : ''}` : null;
   return {
-    label: levelWord(ev), area: AREA[ev.kind] || 'BmhDrives', title: ev.title, facts, body, hint: hint(ev), link,
+    label: levelWord(ev), area: AREA[ev.kind] || 'BmhDrives', title: ev.title, facts, body, hint: own || hint(ev), link,
     tags: [...new Set(['bmhdrives', tag(AREA[ev.kind] || ''), host && tag(host.name)].filter(Boolean))],
   };
 }

@@ -194,7 +194,7 @@ async function poolChanges(host, after, drives = []) {
     const share = p.used / p.size;
     if (share >= 0.9) {
       nextFull[p.name] = true;
-      if (!full[p.name]) await emit('pool_full', { level: share >= 0.95 ? 'critical' : 'warning', host, title: `${poolTitle(p)} on ${host.name} is ${Math.round(share * 100)}% full`, message: 'A pool slows down as it fills and stops writing when it’s full. Free some space or add drives.' });
+      if (!full[p.name]) await emit('pool_full', { level: share >= 0.95 ? 'critical' : 'warning', host, title: `${poolTitle(p)} on ${host.name} is ${Math.round(share * 100)}% full`, message: 'A pool slows down as it fills and stops writing when it’s full. Free some space or add drives before it fills.' });
     } else if (full[p.name] && share >= 0.85) nextFull[p.name] = true;
   }
   if (JSON.stringify(nextFull) !== JSON.stringify(full)) await settings.set(fkey, nextFull);
@@ -300,7 +300,12 @@ export async function commandResult(host, id, { ok, message }) {
     }
   }
   if (c.action === 'update') {
-    await emit('agent_update', { level: ok ? 'positive' : 'warning', host, title: ok ? `Agent on ${host.name}: ${message}` : `Agent update failed on ${host.name}`, message: ok ? '' : [String(message || ''), 'Reinstall it with the command on Add Host.'].filter(Boolean).join('\n') });
+    // The agent says "Updated to 1.0.8, now connected over HTTPS; restarting": the title takes the version, the rest is the body.
+    const said = String(message || '').replace(/; restarting$/, '');
+    const version = ok && said.match(/^Updated to ([^,]+)/i)?.[1];
+    const rest = version ? said.replace(/^Updated to [^,]+,?\s*/i, '') : '';
+    await emit('agent_update', { level: ok ? 'positive' : 'warning', host, title: !ok ? `Agent update failed on ${host.name}` : version ? `${host.name} agent updated to ${version}` : `${host.name} agent: ${said}`,
+      message: !ok ? [String(message || ''), 'Reinstall it with the command on Add Host.'].filter(Boolean).join('\n') : rest ? `${rest[0].toUpperCase()}${rest.slice(1)}.` : '' });
     bus.emit('changed', { kinds: ['drives'], host: host.id });
   }
   bus.emit('changed', { kinds: ['tests'], host: host.id });

@@ -57,8 +57,8 @@ test('trends: growing reallocated sectors project when the drive becomes Unhealt
   const list = analyze({ drive: { protocol: 'ATA', type: 'hdd', grade: 'replace_soon' }, readings, rules, now });
   const t = list.find((x) => x.key === 'attr:5');
   assert.equal(t.level, 'warning');
-  assert.match(t.text, /^8 more in the last 30 days \(now 10\)\./);
-  assert.match(t.text, /reaches 17, where \d+% of drives fail within a year \(Unhealthy\) in about \d+ weeks/);
+  assert.match(t.text, /^8 more in 30 days \(now 10\)\./);
+  assert.match(t.text, /At this rate it’s Unhealthy in about \d+ weeks\.$/);
   assert.equal(t.eta_grade, 'unhealthy');
 });
 

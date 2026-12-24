@@ -115,7 +115,7 @@ function HoldUpdates({ f, set }) {
   return (
     <>
       <div class="form-grid">
-        <Field label="Hold An Install When The New Versions Bring" help="Nothing installs: the run fails, says why, and notifies you. Install Anyway goes ahead.">{(id) => (
+        <Field label="Hold Updates That Bring" help="A held update doesn’t install, and you get a notification saying why. You can still choose Install Anyway.">{(id) => (
           <Select id={id} value={f.updatesHold} onChange={(v) => set('updatesHold')(v || 'off')} options={[
             { value: 'exploited', label: 'A known exploited vulnerability' },
             { value: 'critical', label: 'An exploited or critical one' },
@@ -124,7 +124,7 @@ function HoldUpdates({ f, set }) {
           ]} />
         )}</Field>
       </div>
-      {f.updatesHold !== 'off' && <SwitchRow title="Hold For Ones The Host Already Has" desc={f.updatesHoldAll ? 'Holds when the new versions still carry one, even if the update doesn’t bring it in. On Debian this can hold most updates, because many holes have no fix yet.' : 'Off: holds only for vulnerabilities the update brings in.'} checked={f.updatesHoldAll} onChange={set('updatesHoldAll')} />}
+      {f.updatesHold !== 'off' && <SwitchRow title="Also Hold For Ones Already Installed" desc={f.updatesHoldAll ? 'Holds even when the update doesn’t add the vulnerability. On Debian this can hold most updates, since many have no fix yet.' : 'Holds only for vulnerabilities that the update adds.'} checked={f.updatesHoldAll} onChange={set('updatesHoldAll')} />}
     </>
   );
 }
@@ -157,7 +157,7 @@ function Prefs({ s, onSaved }) {
         </div>
         <SwitchRow title="Leave Sleeping Drives Asleep" desc="Read them when they next wake. Saves wear." checked={f.standby} onChange={set('standby')} />
         {f.standby && <>
-          <SwitchRow title="Wake Sleeping Drives" desc="Off: a sleeping drive is read only when it next spins. On: woken every few hours so it’s still read." checked={f.wakeHours !== 0} onChange={(v) => setF({ ...f, wakeHours: v ? 24 : 0 })} />
+          <SwitchRow title="Wake Sleeping Drives" desc="When off, a sleeping drive is read the next time it spins. When on, it’s woken every few hours to be read." checked={f.wakeHours !== 0} onChange={(v) => setF({ ...f, wakeHours: v ? 24 : 0 })} />
           <div class="form-grid">
             <Field label="Look For New Drives Every" help="Looking can wake drives">{(id) => <Num id={id} value={f.scanHours} onInput={set('scanHours')} unit="hours" />}</Field>
             {f.wakeHours !== 0 && <Field label="Wake Sleeping Drives Every">{(id) => <Num id={id} value={f.wakeHours} onInput={set('wakeHours')} unit="hours" />}</Field>}
@@ -330,7 +330,7 @@ function Backups() {
           <p style={{ margin: 0 }}>BmhDrives now has the data from {dateTime(done.created_at)}{done.counts ? `: ${done.counts.hosts} hosts, ${done.counts.drives} drives` : ''}.</p>
           <p class="muted" style={{ margin: 0 }}>Sign in with an account from the backup if you’re asked to. The data from before the restore is saved as a Before Restore backup.</p>
           {done.key_restored && <div class="notice warning">The HTTPS key from the backup is back in use. Reinstall any agent set up after this backup.</div>}
-          {!done.secrets && <div class="notice warning">This backup had no password, so it held no saved tokens, passwords or channel secrets. Accounts that also exist on this server keep their current password, and so does yours. Others need a new password from an administrator. Enter the mail password, Telegram bot token, Discord webhook, and webhook addresses and secrets of your channels again under Settings → Notifications, and the Home Assistant token under Settings → Connections, and copy the install command again from Add Host (the setup token is new). Agents already set up keep working.</div>}
+          {!done.secrets && <div class="notice warning"><strong>This backup had no password, so its secrets weren’t in it.</strong><ul style={{ margin: '6px 0 0', paddingLeft: 18 }}><li>Accounts that already existed here keep their password. Others need a new one from an administrator.</li><li>Enter your channels’ tokens, passwords and webhooks again in Settings → Notifications, and the Home Assistant token in Settings → Connections.</li><li>Copy the install command again from Add Host: the setup token is new. Agents already set up keep working.</li></ul></div>}
         </Modal>
       )}
     </Section>

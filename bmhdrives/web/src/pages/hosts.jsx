@@ -182,7 +182,7 @@ export function Host({ id, tab, from }) {
         <div class="reason unhealthy reasons" key={p.name}><Icon name="alert" /><span>{poolTitle(p)} is {String(p.health).toLowerCase()}. {poolProblem(p, drives)} <a href={`#/h/${id}#pools`} onClick={(e) => { e.preventDefault(); if (t !== 'drives') location.hash = `#/h/${id}`; setTimeout(() => document.getElementById('pools')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>See Pools</a></span></div>
       ))}
       {poolsOf(h.storage).filter((p) => poolFull(p) && !poolBad(p)).map((p) => (
-        <div class="reason replace_soon reasons" key={`full-${p.name}`}><Icon name="alert" /><span>{poolTitle(p)} is {Math.round((p.used / p.size) * 100)}% full ({bytes(p.used, 1)} of {bytes(p.size, 0)}). A pool slows down as it fills and stops writing when it’s full: free some space or add drives.</span></div>
+        <div class="reason replace_soon reasons" key={`full-${p.name}`}><Icon name="alert" /><span>{poolTitle(p)} is {Math.round((p.used / p.size) * 100)}% full ({bytes(p.used, 1)} of {bytes(p.size, 0)}). Free some space or add drives before it fills.</span></div>
       ))}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. The install command is on <a href="#/hosts/add">Add Host</a>.</div>}
       {s.outdated && can('admin') && t !== 'settings' && <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}><span class="grow">Agent v{s.version} is out of date: v{latest} is out.{s.viaImage ? <span class="muted"> {imageNote(s)}</span> : null}</span><UpdateCell h={h} s={s} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} admin /></div>}
@@ -249,7 +249,7 @@ function Storage({ st, drives = [], agentOld = false }) {
               </div>
             );
           })}
-          {unnamed && <p class="faint" style={{ margin: '10px 0 0' }}>{agentOld ? 'Update this host’s agent to see which drive each partition is on.' : 'Which drive each partition is on isn’t visible to the agent here.'}</p>}
+          {unnamed && <p class="faint" style={{ margin: '10px 0 0' }}>{agentOld ? 'Update this host’s agent to see which drive each partition is on.' : 'The agent here can’t see which drive each partition is on.'}</p>}
         </div>
       </>}
       {vols.length > 0 && <>

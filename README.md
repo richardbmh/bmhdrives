@@ -700,7 +700,7 @@ The host page above shows them: pve-01 scores 45 (F), and installing its waiting
 
 ### Checking the new versions before installing
 
-Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A run **holds back** (by hand, Update All or scheduled) when the new versions would bring in a vulnerability at the level set under **Hold An Install When The New Versions Bring** in **Settings → General → Updates**: a known exploited one (the default), an exploited or critical one, or an exploited, critical or high one. Nothing installs: the run fails, names the vulnerabilities and packages, and sends a notification. **Hold For Ones The Host Already Has** also holds when the new versions still carry such a vulnerability (on Debian this can hold most updates, since many holes have no fix yet). **Install Anyway** in the install window goes ahead.
+Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A run **holds back** (by hand, Update All or scheduled) when the new versions would bring in a vulnerability at the level set under **Hold Updates That Bring** in **Settings → General → Updates**: a known exploited one (the default), an exploited or critical one, or an exploited, critical or high one. Nothing installs: the run fails, names the vulnerabilities and packages, and sends a notification. **Also Hold For Ones Already Installed** also holds when the new versions still carry such a vulnerability (on Debian this can hold most updates, since many holes have no fix yet). **Install Anyway** in the install window goes ahead.
 
 ### When hosts check, and Automatic Updates on many hosts
 
@@ -1044,7 +1044,7 @@ Most of these are under **Settings → General**; the table says where the other
 | Look Up Vulnerabilities On osv.dev | On | Sends installed package names and versions, never host names. |
 | Mark Exploited Vulnerabilities | On | CISA's list, once a day. |
 | Check Every Host For Updates | Every 6 hours | Every so many hours (1 to 168), or at set times of day. |
-| Hold An Install When The New Versions Bring | A known exploited vulnerability | Or exploited or critical, or exploited, critical or high, or never. |
+| Hold Updates That Bring | A known exploited vulnerability | Or exploited or critical, or exploited, critical or high, or never. |
 | Flag A Check Older Than | 2 days | |
 | Security Updates Reminder | 7 days | 0 turns it off. |
 | Check For New Versions | On | Under **About**. Asks GitHub for the latest BmhDrives release twice a day. |

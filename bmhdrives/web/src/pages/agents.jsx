@@ -432,7 +432,7 @@ export function AddAgent() {
       </div>
 
       {t && (
-        <Section title="Enrollment Token" desc="In the commands above. A new host still needs your approval. Replacing it doesn’t affect hosts already added.">
+        <Section title="Enrollment Token" desc="Used by the install commands above. New hosts still need your approval, and replacing it leaves added hosts as they are.">
           <div class="toolbar">
             <Pill tone={t.enabled ? 'positive' : ''}>{t.enabled ? 'On' : 'Off'}</Pill>
             <span class="muted">Made {dateStr(new Date(t.created_at).toISOString().slice(0, 10))}</span>

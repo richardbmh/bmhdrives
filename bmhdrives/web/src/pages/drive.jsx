@@ -220,7 +220,7 @@ function Attributes({ d, detail, onChange }) {
         </div>
         {show}
       </div>
-      <p class="faint" style={{ fontSize: 12, marginTop: 12 }}>● Critical attribute. Failure rates are the share of drives with the same value that failed within a year (Backblaze drive data, via Scrutiny).</p>
+      <p class="faint" style={{ fontSize: 12, marginTop: 12 }}>● Critical attribute. Failure rate is the share of drives with the same value that failed within a year, from Backblaze data.</p>
     </>
   );
 }
@@ -249,26 +249,26 @@ function Tests({ d }) {
     <>
       {(d.test_running || d.test_pending) && <RunningTest d={d} />}
       <div class="panel">
-        <div class="panel-head"><div><h2>Self-Tests</h2><p>Short takes about 2 minutes, Long several hours. The drive stays usable.</p></div></div>
+        <div class="panel-head"><div><h2>Self-Tests</h2><p>Short takes about 2 minutes, Long several hours, and the drive stays usable. Dates marked About come from the drive’s own log.</p></div></div>
         {waiting && (
           <div class="notice toolbar" style={{ justifyContent: 'space-between' }}>
-            <span>A scheduled {kind(waiting).toLowerCase()} self-test waits for this drive to spin up. It starts at the first reading that finds the drive spinning.</span>
+            <span>A scheduled {kind(waiting).toLowerCase()} self-test waits for this drive to spin up. It starts the next time the drive is found spinning.</span>
             {can('operator') && <button class="btn small" onClick={cancelWait}>Cancel Self-Test</button>}
           </div>
         )}
-        {d.tests_supported === false && <div class="notice">{d.virtual ? 'A virtual disk has no self-tests of its own. Test the drive behind it on its host.' : 'This drive doesn’t support self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.'}</div>}
+        {d.tests_supported === false && <div class="notice">{d.virtual ? 'A virtual disk has no self-tests of its own. Test the drive behind it on its host.' : 'This drive has no self-tests (Apple’s built-in SSDs, for example). Its health is still read with every report.'}</div>}
         {!q.data ? <Skeleton rows={4} title={false} cols={3} /> : !tests.length || d.virtual ? (d.tests_supported === false ? null : <Empty icon="pulse" title="No Self-Tests Yet">Run Short Self-Test to check the drive in about 2 minutes.</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
-              <thead><tr><th>Self-Test</th><th>Result</th><th>When</th><th class="right hide-sm">Drive Age (Hours)</th><th class="hide-sm">Notes</th></tr></thead>
+              <thead><tr><th>Self-Test</th><th>Result</th><th>When</th><th class="right hide-sm">Power-On Hours</th><th class="hide-sm">Notes</th></tr></thead>
               <tbody>
                 {tests.map((t) => (
                   <tr key={t.id}>
-                    <td><span class="main">{kind(t)}</span><span class="sub">{src(t)}{t.requested_by && t.requested_by !== 'schedule' && t.source !== 'drive' ? ` · ${t.requested_by}` : ''}</span></td>
+                    <td><span class="main">{kind(t)}</span>{t.source !== 'drive' && <span class="sub">{src(t)}{t.requested_by && t.requested_by !== 'schedule' ? ` · ${t.requested_by}` : ''}</span>}</td>
                     <td><Pill tone={tone[t.status]}>{t.status === 'until_awake' ? (t.wake_at ? `Waits Until ${dateStr(t.wake_at)}` : 'Waits For Spin-Up') : titleCase(t.status === 'queued' ? 'waiting' : t.status)}</Pill></td>
                     <td class="muted">{t.finished_at ? (t.source === 'drive' ? <span title="Worked out from the drive’s power-on hours">About {dateStr(t.finished_at)}</span> : dateTime(t.finished_at)) : t.started_at ? `Started ${dateTime(t.started_at)}` : t.requested_at ? dateTime(t.requested_at) : '—'}</td>
                     <td class="right num hide-sm">{(t.age_hours ?? t.hours) != null ? fmt(t.age_hours ?? t.hours) : '—'}</td>
-                    <td class="hide-sm wrap muted">{t.message}{t.lba != null ? `${t.message && !/[.!?]$/.test(t.message) ? '.' : ''} First error at LBA ${t.lba}.` : ''}</td>
+                    <td class="hide-sm wrap muted">{t.status === 'passed' && /^Completed without error\.?$/i.test(t.message || '') ? '' : t.message}{t.lba != null ? `${t.message && !/[.!?]$/.test(t.message) ? '.' : ''} First error at LBA ${t.lba}.` : ''}</td>
                   </tr>
                 ))}
               </tbody>

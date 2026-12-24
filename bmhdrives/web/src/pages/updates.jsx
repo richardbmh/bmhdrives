@@ -684,7 +684,7 @@ function Policy({ s, host, policy, onChange }) {
     try { await api(`api/hosts/${s.id}/update-policy`, { method: 'PUT', body: { allow, auto: { ...a, enabled: on }, password: wider ? pw.password : undefined } }); pw.clear(); toast('Saved', 'positive'); onChange(); } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const monthly = a.frequency === 'monthly';
-  if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or as a service here, so its updates come through the updates agent on this machine. BmhDrives installs it for you: its updates then show here in place of this row.</p><button class="btn" style={{ justifySelf: 'start' }} onClick={() => setSetup(true)}><Icon name="download" size={16} />Set Up Updates</button>{setup && <SetUpDialog host={s} onClose={() => setSetup(false)} onDone={onChange} />}</Block>;
+  if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or service here, so this machine needs the updates agent. BmhDrives can install it for you.</p><button class="btn" style={{ justifySelf: 'start' }} onClick={() => setSetup(true)}><Icon name="download" size={16} />Set Up Updates</button>{setup && <SetUpDialog host={s} onClose={() => setSetup(false)} onDone={onChange} />}</Block>;
   // A host that updates itself already says so in the box above: once is enough.
   if (selfUpdating(s)) return null;
   if (s.manager && !s.installs) return <Block title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Block>;

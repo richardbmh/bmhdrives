@@ -135,13 +135,13 @@ function EditSchedule({ s, hosts, drives, onClose, onSaved }) {
       <div class="field"><span class="label">When A Hard Drive Is Asleep</span>
         <Seg value={sleepMode} onChange={setSleepMode} label="When A Hard Drive Is Asleep" options={[{ value: 'wait', label: 'Wait For It' }, { value: 'later', label: 'Wait, Then Wake' }, { value: 'now', label: 'Wake It Now' }]} />
         <span class="help">{{
-          wait: 'Recommended. The self-test waits until the drive spins up on its own. If it stays asleep for 7 days, the test is skipped.',
-          later: 'The self-test waits for the drive to spin up on its own. If it’s still asleep after the days you choose, BmhDrives wakes it and runs the test.',
-          now: 'The self-test wakes the drive and runs on time.',
+          wait: 'Recommended. The test waits for the drive to spin up on its own, and is skipped after 7 days.',
+          later: 'The test waits for the drive to spin up, and wakes it after the days you choose.',
+          now: 'The test wakes the drive and runs on time.',
         }[sleepMode]}</span>
       </div>
       {sleepMode === 'later' && <Field label="Wake After">{(id) => <Select id={id} value={String(f.wake_after_days || 3)} onChange={set('wake_after_days')} options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n} day${n === 1 ? '' : 's'}` }))} />}</Field>}
-      {sleepMode !== 'wait' && <div class="notice warning">Every wake-up is a spin-up, and spin-ups wear a hard drive over time. Use this as rarely as you can, or pick a time when your drives are usually spinning anyway.</div>}
+      {sleepMode !== 'wait' && <div class="notice warning">Each wake-up wears a hard drive a little. Use it rarely, or pick a time when the drives are usually spinning.</div>}
       <div class="field"><span class="label">Drives</span>
         <Seg value={t.all ? 'all' : 'some'} onChange={(v) => setF({ ...f, targets: v === 'all' ? { all: true } : { all: false, hosts: [], drives: [], types: [] } })} label="Drives" options={[{ value: 'all', label: 'All Drives' }, { value: 'some', label: 'Choose' }]} />
       </div>

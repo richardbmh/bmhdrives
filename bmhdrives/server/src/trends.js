@@ -86,8 +86,8 @@ export function analyze({ drive, readings = [], temps = null, rules = {}, now = 
     const target = w.to < wearLimit ? wearLimit : 100;
     const days = w.to < 100 ? eta((target - w.to) / w.perDay) : null;
     const g = target === 100 ? 'unhealthy' : 'replace_soon';
-    const tail = days == null ? '' : days > 3650 ? ` At this pace it won’t reach ${target}% for more than 10 years.`
-      : ` At this pace it reaches ${target}%${target === 100 ? ', the end of its rated life,' : ' (Replace Soon)'} in ${duration(days)} (${monthYear(now + days * DAY)}).`;
+    const tail = days == null ? '' : days > 3650 ? ` At this rate it won’t reach ${target}% for more than 10 years.`
+      : ` At this rate it reaches ${target}%${target === 100 ? ', the end of its rated life,' : ' (Replace Soon)'} in ${duration(days)} (${monthYear(now + days * DAY)}).`;
     out.push({ key: 'wear', level: days != null && days <= WARN_DAYS && worseThan(g) ? 'warning' : 'info', title: 'Life used rising',
       text: `${per(perMonth)}% a month (now ${w.to}%).${tail}`, eta_days: days != null && days <= 3650 ? Math.round(days) : null, eta_grade: days != null ? g : null });
   }
@@ -102,12 +102,12 @@ export function analyze({ drive, readings = [], temps = null, rules = {}, now = 
     const s = slope(base);
     if (!s || s.to <= s.from) continue;
     const grew = s.to - s.from;
-    const span = s.days < 25 ? `in ${duration(s.days).replace('about ', '')}` : s.days <= 35 ? 'in the last 30 days' : `in the last ${Math.round(s.days / MONTH)} months`;
+    const span = s.days < 25 ? `in ${duration(s.days).replace('about ', '')}` : s.days <= 35 ? 'in 30 days' : `in ${Math.round(s.days / MONTH)} months`;
     // Hard-drive failure odds don't apply to SSDs: they get the trend without a projected grade.
     const line = grade !== 'unhealthy' && !(drive.type && drive.type !== 'hdd' && drive.protocol === 'ATA') ? unhealthyAt(drive.protocol, key, latest) : null;
     const days = line && s.perDay > 0 ? eta((line.value - latest) / s.perDay) : null;
-    const where = line ? `${line.value}${line.rate != null ? `, where ${Math.round(line.rate * 100)}% of drives fail within a year` : ''}` : '';
-    const tail = days != null && days <= 3650 ? ` At this pace it reaches ${where} (Unhealthy) in ${duration(days)}.` : '';
+    // "Unhealthy in about 5 weeks at this rate": the odds behind it are on the drive's Attributes tab.
+    const tail = days != null && days <= 3650 ? ` At this rate it’s Unhealthy in ${duration(days)}.` : '';
     out.push({ key: `attr:${key}`, level: 'warning', title: `${name} rising`, text: `${grew} more ${span} (now ${latest}).${tail}`,
       eta_days: days != null && days <= 3650 ? Math.round(days) : null, eta_grade: days != null && days <= 3650 ? 'unhealthy' : null });
   }

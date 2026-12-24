@@ -286,7 +286,7 @@ const ev = [
   [2 * DAY, 'warranty', 'warning', worn, 'Warranty for Backup Disk (garage-nas) ends soon', `Ends on ${date(now + 21 * DAY)}. Bought from Newegg.\nFile any claim before then.`],
   [26 * HOUR, 'host_offline', 'warning', null, 'office-pc stopped reporting', 'No report since yesterday, 6:12 PM.\nCheck that the host and its agent are running.', made[4].id],
   [25 * HOUR, 'host_back', 'positive', null, 'office-pc is reporting again', '', made[4].id],
-  [8 * DAY, 'agent_update', 'positive', null, `Agent on pve-01: updated to ${AGENT_VERSION}`, '', made[1].id],
+  [8 * DAY, 'agent_update', 'positive', null, `pve-01 agent updated to ${AGENT_VERSION}`, '', made[1].id],
   // Self-tests that finished in the last hour: shown at the bottom left (docs/screenshot-test-results.png).
   [12 * 60000, 'test_passed', 'positive', vm, 'Short self-test passed on VM Storage (pve-01)', ''],
   [30 * 60000, 'test_failed', 'critical', sick, 'Short self-test failed on Old Archive (garage-nas)', 'Completed: read failure. First error at LBA 1953525160.\nBack up its data and replace the drive.\nLocation: Bay 4 of garage-nas.'],
