@@ -8,6 +8,7 @@ Update checks on a schedule, installs that stop when the new versions carry vuln
 
 - **Check every host on a schedule.** Settings → General → Updates offers Every Hour, Every 6 Hours, Twice A Day (6 AM and 6 PM), Every Day (3 AM), or Custom: every so many hours, or at up to 8 set times. At set times BmhDrives asks every host to check, and says when it next will.
 - **Hold Updates.** Before anything installs, BmhDrives looks up the new versions on osv.dev. When they bring in a vulnerability at the level you choose (known exploited, the default; exploited or critical; or exploited, critical or high), nothing installs: the run fails, says which vulnerabilities and in which packages, and the channels that want update results are told. This now covers installs by hand and Update All too, not only scheduled ones. Hold For Ones The Host Already Has also holds when the new versions still carry such a vulnerability. Install Anyway, in the install window, goes ahead.
+- **Notifications that read well.** Each one opens with how serious it is in a word (Critical, Warning, Resolved, Done or Info) and what it's about, then the title, a quoted block with the host, the drive and where it sits, the message, and what to do next. Telegram adds an Open In BmhDrives button and tags such as #truenas; Discord shows the same as an embed with fields; email and Home Assistant get the same parts as plain text. The coloured dots are gone.
 - **Automatic Updates on many hosts at once.** Automatic Updates on the Updates page sets one schedule on the hosts you choose: security updates every night, the same with restarts if needed, all updates every Sunday, your own, or off. Hosts that can't take updates from here are listed with why.
 
 - **A newer Home Assistant app shows on Hosts.** When Home Assistant has a newer version of the BmhDrives Agent app ready, its row on Hosts reads "1.0.13 Ready In Home Assistant", and the host's Settings tab says the same under Version. Installing it stays in Home Assistant, which needs no new permission for the app. This needs agent 1.0.8, which asks Home Assistant at most once an hour.
@@ -24,7 +25,7 @@ Update checks on a schedule, installs that stop when the new versions carry vuln
 - **On a phone, Hosts says why a host needs a hand** when the Agent column is hidden: an out-of-date or unencrypted agent.
 - **An address that doesn't exist says so** instead of showing Appearance.
 - On a phone, a schedule's On label sits beside its switch, a drive's icon beside its name, and Check Again looks like the button it is.
-- Notifications' Telegram shortcut reads Set Up Telegram, and Activity shows IP addresses in the app's own font.
+- A channel's row says what it sends as "18 Notifications". Notifications' Telegram shortcut reads Set Up Telegram, and Activity shows IP addresses in the app's own font.
 - **Home Assistant's Updates tab says it once.** The line at the top no longer repeats "Updated by Home Assistant", the box says the waiting updates are in Home Assistant, and the Remote Updates section, which had only the same sentence, is gone. TrueNAS without its middleware gets the same.
 
 ## 1.0.11 (2026-12-23)

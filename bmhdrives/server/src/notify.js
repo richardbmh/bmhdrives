@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { HttpError, markdownEscape } from './http.js';
 import { bus, EVENT_KINDS } from './events.js';
 import { logger } from './log.js';
+import { parts, telegram, plain } from './messages.js';
 
 const log = logger('notify');
 export const KINDS = ['homeassistant', 'email', 'discord', 'telegram', 'webhook'];
@@ -62,7 +63,6 @@ const defaultName = (k) => ({ homeassistant: 'Home Assistant', email: 'Email', d
 
 // ---- senders ---------------------------------------------------------------------------------------
 const LEVEL_COLOR = { critical: 0xe5484d, warning: 0xe5a93b, positive: 0x8fe3b8, info: 0x7db4ff };
-const LEVEL_MARK = { critical: '🔴', warning: '🟠', positive: '🟢', info: '🔵' };
 
 async function post(url, body, headers = {}, { echo = true } = {}) {
   // Redirects aren't followed: a webhook can't bounce the request to an address it wasn't saved with.
@@ -87,24 +87,40 @@ async function haTarget() {
 
 function compose(list) {
   if (list.length === 1) return { title: list[0].title, text: list[0].message || '', level: list[0].level };
-  const order = ['critical', 'warning', 'info', 'positive'];
+  const order = ['critical', 'negative', 'warning', 'info', 'positive'];
   const level = order.find((l) => list.some((e) => e.level === l)) || 'info';
-  return { title: `BmhDrives: ${list.length} updates`, text: list.map((e) => `${LEVEL_MARK[e.level] || ''} ${e.title}${e.message ? `\n   ${e.message.split('\n').join('\n   ')}` : ''}`).join('\n'), level };
+  return { title: `BmhDrives: ${list.length} notifications`, text: list.map((e) => `${e.title}${e.message ? `\n   ${e.message.split('\n').join('\n   ')}` : ''}`).join('\n'), level };
 }
 
 export async function send(channel, list) {
   const cfg = parseJson(channel.config, {});
-  const { title, text, level } = compose(list);
+  const { title } = compose(list);
+  const ps = await Promise.all(list.map((e) => parts(e)));
   if (channel.kind === 'homeassistant') {
     const ha = await haTarget();
     const [domain, service] = cfg.service === 'persistent_notification' ? ['persistent_notification', 'create'] : cfg.service.split('.');
     // Home Assistant's notifications panel renders Markdown; phone notifications show plain text.
     const md = domain === 'persistent_notification' ? markdownEscape : (s) => s;
-    await post(`${ha.url}/api/services/${domain}/${service}`, JSON.stringify({ title: md(title), message: md(text || title), ...(domain === 'persistent_notification' ? { notification_id: `bmhdrives_${list[0].id}` } : {}) }), { Authorization: `Bearer ${ha.token}` });
+    // The title says how serious it is; the message carries the facts, the next step and the link.
+    const one = ps.length === 1 ? ps[0] : null;
+    const haTitle = one ? `${one.label}: ${one.title}` : title;
+    const haText = plain(ps).split('\n').slice(one ? 3 : 0).join('\n').trim();
+    await post(`${ha.url}/api/services/${domain}/${service}`, JSON.stringify({ title: md(haTitle), message: md(haText || title), ...(domain === 'persistent_notification' ? { notification_id: `bmhdrives_${list[0].id}` } : {}) }), { Authorization: `Bearer ${ha.token}` });
   } else if (channel.kind === 'discord') {
-    await post(cfg.webhook_url, JSON.stringify({ username: 'BmhDrives', embeds: [{ title: markdownEscape(title).slice(0, 256), description: markdownEscape(text || '').slice(0, 4000), color: LEVEL_COLOR[level] }] }));
+    const embeds = ps.slice(0, 10).map((p, i) => ({
+      author: { name: `${p.label} · ${p.area}` }, title: markdownEscape(p.title).slice(0, 256), url: p.link || undefined,
+      description: [markdownEscape(p.body.join('\n')), p.hint ? `*${markdownEscape(p.hint)}*` : ''].filter(Boolean).join('\n\n').slice(0, 4000) || undefined,
+      fields: p.facts.slice(0, 6).map(([k, v]) => ({ name: k, value: markdownEscape(v).slice(0, 1000), inline: k !== 'Drive' })),
+      color: LEVEL_COLOR[list[i].level === 'negative' ? 'critical' : list[i].level],
+    }));
+    await post(cfg.webhook_url, JSON.stringify({ username: 'BmhDrives', embeds }));
   } else if (channel.kind === 'telegram') {
-    await post(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, JSON.stringify({ chat_id: cfg.chat_id, text: `${LEVEL_MARK[level] || ''} ${title}${text ? `\n\n${text}` : ''}`.slice(0, 4000), disable_web_page_preview: true }));
+    const link = ps.length === 1 && ps[0].link;
+    const msg = { chat_id: cfg.chat_id, text: telegram(ps), parse_mode: 'HTML', disable_web_page_preview: true };
+    const button = link ? { reply_markup: { inline_keyboard: [[{ text: 'Open In BmhDrives', url: link }]] } } : {};
+    const url = `https://api.telegram.org/bot${cfg.bot_token}/sendMessage`;
+    // Telegram refuses some addresses in a button (a plain IP over HTTP, a name without a dot): send it without one.
+    try { await post(url, JSON.stringify({ ...msg, ...button })); } catch (e) { if (!link || !/button|url|URL/.test(e.message)) throw e; await post(url, JSON.stringify(msg)); }
   } else if (channel.kind === 'webhook') {
     const body = JSON.stringify({ source: 'bmhdrives', version: config.version, events: list.map(({ sent, ...e }) => e) });
     const sig = cfg.secret ? { 'X-BmhDrives-Signature': `sha256=${crypto.createHmac('sha256', cfg.secret).update(body).digest('hex')}` } : {};
@@ -116,7 +132,7 @@ export async function send(channel, list) {
       host: cfg.host, port: cfg.port, secure: cfg.security === 'tls', requireTLS: cfg.security === 'starttls', ignoreTLS: cfg.security === 'none',
       auth: cfg.username ? { user: cfg.username, pass: cfg.password } : undefined, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000,
     });
-    await t.sendMail({ from: cfg.from, to: cfg.to, subject: title, text: `${text || title}\n\n— BmhDrives` });
+    await t.sendMail({ from: cfg.from, to: cfg.to, subject: ps.length === 1 ? `${ps[0].label}: ${ps[0].title}` : title, text: `${plain(ps)}\n\n— BmhDrives` });
   }
 }
 
@@ -168,7 +184,7 @@ export function startDispatch() {
 }
 
 export async function sendTest(c) {
-  const ev = { id: newId('e_'), ts: Date.now(), kind: 'test', level: 'info', title: 'BmhDrives test message', message: `This channel (${c.name}) works. You’ll get drive alerts here.` };
+  const ev = { id: newId('e_'), ts: Date.now(), kind: 'test', level: 'info', title: 'BmhDrives can reach you here', message: `This channel (${c.name}) works. Drive alerts and update notices will arrive here.` };
   await send(c, [ev]);
   await db.run('UPDATE channels SET last_sent = ?, last_error = NULL WHERE id = ?', [Date.now(), c.id]);
 }

@@ -42,7 +42,7 @@ export function Alerts({ preset }) {
                     {channels.map((c) => (
                       <tr key={c.id} class="link" tabIndex={0} onClick={() => setEdit(c)} onKeyDown={(e) => e.key === 'Enter' && setEdit(c)}>
                         <td><span class="drive-cell"><span class="drive-ico"><Icon name={KIND[c.kind].icon} size={18} /></span><span><span class="main">{c.name}</span><span class="sub">{KIND[c.kind].label}</span></span></span></td>
-                        <td class="muted">{c.events.length} kind{c.events.length === 1 ? '' : 's'} of notification</td>
+                        <td class="muted">{c.events.length} Notification{c.events.length === 1 ? '' : 's'}</td>
                         <td>{!c.enabled ? <Pill>Paused</Pill> : c.last_error ? <Pill tone="negative" icon="alert">Failing</Pill> : c.last_sent ? <Pill tone="positive" icon="check">Sent {ago(c.last_sent)}</Pill> : <Pill>Nothing Sent Yet</Pill>}</td>
                       </tr>
                     ))}

@@ -672,6 +672,23 @@ test('a Home Assistant app reports a newer version waiting, kept on the host', a
   assert.deepEqual(info.addon, { version: '1.0.11', latest: '1.0.12', update_available: true, auto_update: false });
 });
 
+test('notifications read as a label, a title, quoted facts and the next step, with no coloured dots', async () => {
+  const m = await import(path.join(root, 'bmhdrives/server/src/messages.js'));
+  assert.equal(m.levelWord({ kind: 'grade_worse', level: 'critical' }), 'Critical');
+  assert.equal(m.levelWord({ kind: 'pool_ok', level: 'positive' }), 'Resolved');
+  assert.equal(m.levelWord({ kind: 'update_run', level: 'positive' }), 'Done');
+  const p = { label: 'Critical', area: 'Drive health', title: 'Patriot <P210> on truenas is Unhealthy', facts: [['Host', 'truenas · TrueNAS 25.10'], ['Drive', 'Patriot P210 · /dev/sda · SSD']], body: ['Reallocated sectors: 8'], hint: 'Back up what’s on it, then plan a replacement.', link: 'https://10.0.0.28:8443/#/d/d_1', tags: ['bmhdrives', 'drive_health', 'truenas'] };
+  const t = m.telegram([p]);
+  assert.match(t, /^<b>Critical<\/b> · Drive health\n\n<b>Patriot &lt;P210&gt; on truenas is Unhealthy<\/b>\n<blockquote>Host: truenas · TrueNAS 25.10\nDrive: Patriot P210 · \/dev\/sda · SSD<\/blockquote>\nReallocated sectors: 8\n\n<i>Back up/);
+  assert.match(t, /#bmhdrives #drive_health #truenas$/);
+  assert.doesNotMatch(t, /[\u{1F534}\u{1F7E0}\u{1F7E2}\u{1F535}]/u, 'no coloured dots');
+  const two = m.telegram([p, { ...p, label: 'Warning', title: 'Second' }]);
+  assert.match(two, /^<b>2 notifications<\/b>/); assert.match(two, /<blockquote expandable>/);
+  const txt = m.plain([p]);
+  assert.match(txt, /^Critical · Drive health\n\nPatriot <P210> on truenas is Unhealthy\n\nHost: truenas/);
+  assert.match(txt, /Next: Back up/); assert.match(txt, /Open: https:\/\/10\.0\.0\.28:8443\/#\/d\/d_1/);
+});
+
 // A stand-in for TrueNAS's middleware on a unix socket: the WebSocket upgrade, then JSON-RPC 2.0 at
 // /api/current (25.04 and later) or DDP at /websocket (older), answering the read-only calls the agent makes.
 function fakeMiddleware(sockPath, { protocol = 'jsonrpc', status } = {}) {
