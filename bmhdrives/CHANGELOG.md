@@ -2,9 +2,13 @@
 
 ## 1.0.12 (2026-12-24)
 
-Hosts says when Home Assistant has a newer agent app waiting, and fixes from testing 1.0.11 on a real setup. Agent 1.0.8: update it from Hosts, and in Home Assistant.
+Update checks on a schedule, installs that stop when the new versions carry vulnerabilities, Automatic Updates for many hosts at once, and fixes from a full review of 1.0.11. Agent 1.0.8: update it from Hosts, and in Home Assistant.
 
 **New**
+
+- **Check every host on a schedule.** Settings → General → Updates offers Every Hour, Every 6 Hours, Twice A Day (6 AM and 6 PM), Every Day (3 AM), or Custom: every so many hours, or at up to 8 set times. At set times BmhDrives asks every host to check, and says when it next will.
+- **Hold Updates.** Before anything installs, BmhDrives looks up the new versions on osv.dev. When they bring in a vulnerability at the level you choose (known exploited, the default; exploited or critical; or exploited, critical or high), nothing installs: the run fails, says which vulnerabilities and in which packages, and the channels that want update results are told. This now covers installs by hand and Update All too, not only scheduled ones. Hold For Ones The Host Already Has also holds when the new versions still carry such a vulnerability. Install Anyway, in the install window, goes ahead.
+- **Automatic Updates on many hosts at once.** Automatic Updates on the Updates page sets one schedule on the hosts you choose: security updates every night, the same with restarts if needed, all updates every Sunday, your own, or off. Hosts that can't take updates from here are listed with why.
 
 - **A newer Home Assistant app shows on Hosts.** When Home Assistant has a newer version of the BmhDrives Agent app ready, its row on Hosts reads "1.0.13 Ready In Home Assistant", and the host's Settings tab says the same under Version. Installing it stays in Home Assistant, which needs no new permission for the app. This needs agent 1.0.8, which asks Home Assistant at most once an hour.
 - **One line in Activity for Update Agents.** Updating several agents at once writes one line that names them, and any that couldn't update, in place of one line for each host.
@@ -14,6 +18,13 @@ Hosts says when Home Assistant has a newer agent app waiting, and fixes from tes
 - **Updates lists the riskiest host first.** Among vulnerable hosts, the one with the most critical vulnerabilities comes first, whatever else is on the list. Before, up-to-date hosts in the list could change the order, so a host with 42 critical vulnerabilities could show fourth.
 - **Chart labels name the day.** When a chart's hours cross midnight, as on a drive with two days of readings, the midnight label shows the date, such as Dec 24, so each 8 PM says which day it is.
 - **A drive's numbers stay even.** When they don't all fit on one row, they split into two even rows, so a drive with eight numbers never leaves the last one alone on a row.
+- **Updates lists Home Assistant under Updates Itself**, not Not Checked, and each vulnerable host's line gives its critical count, the second thing the order goes by.
+- **The browser tab names the page**, such as "stanley · Updates · BmhDrives".
+- **The Drives search and filter stay in the address**, so Back and bookmarks keep them.
+- **On a phone, Hosts says why a host needs a hand** when the Agent column is hidden: an out-of-date or unencrypted agent.
+- **An address that doesn't exist says so** instead of showing Appearance.
+- On a phone, a schedule's On label sits beside its switch, a drive's icon beside its name, and Check Again looks like the button it is.
+- Notifications' Telegram shortcut reads Set Up Telegram, and Activity shows IP addresses in the app's own font.
 - **Home Assistant's Updates tab says it once.** The line at the top no longer repeats "Updated by Home Assistant", the box says the waiting updates are in Home Assistant, and the Remote Updates section, which had only the same sentence, is gone. TrueNAS without its middleware gets the same.
 
 ## 1.0.11 (2026-12-23)

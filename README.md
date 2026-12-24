@@ -700,7 +700,11 @@ The host page above shows them: pve-01 scores 45 (F), and installing its waiting
 
 ### Checking the new versions before installing
 
-Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A scheduled run **holds back** when the new versions would bring in a known exploited vulnerability the host doesn't have yet, and sends a notification; installing by hand still works.
+Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A run **holds back** (by hand, Update All or scheduled) when the new versions would bring in a vulnerability at the level set under **Hold An Install When The New Versions Bring** in **Settings → General → Updates**: a known exploited one (the default), an exploited or critical one, or an exploited, critical or high one. Nothing installs: the run fails, names the vulnerabilities and packages, and sends a notification. **Hold For Ones The Host Already Has** also holds when the new versions still carry such a vulnerability (on Debian this can hold most updates, since many holes have no fix yet). **Install Anyway** in the install window goes ahead.
+
+### When hosts check, and Automatic Updates on many hosts
+
+Under **Settings → General → Updates**, **Check Every Host For Updates** sets when hosts check: Every Hour, Every 6 Hours, Twice A Day, Every Day, or Custom (every so many hours, or at up to 8 set times, server time). At set times BmhDrives asks every host to check, and each agent also checks once a day on its own. **Automatic Updates** on the Updates page sets one schedule on the hosts you choose, from a preset (security updates every night, with or without restarts; all updates every Sunday) or your own; each host keeps it on its own Updates tab afterwards.
 
 <p align="center"><img src="docs/screenshot-update-now.png" alt="Installing updates on a VPS: the new versions checked first, fixing three known vulnerabilities, with no known holes in the new versions" width="600"></p>
 
@@ -730,7 +734,7 @@ Only people can install updates: API keys can't, even with control access. The s
 
 <p align="center"><img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, by type, one at a time, stop at the first failure" width="700"></p>
 
-**Notifications for updates.** Send them anywhere a channel goes; under **Settings → Notifications**, **Telegram For Updates** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
+**Notifications for updates.** Send them anywhere a channel goes; under **Settings → Notifications**, **Set Up Telegram** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
 
 <p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel: three steps, Find My Chat, and the update notifications" width="600"></p>
 <p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>
@@ -1039,7 +1043,8 @@ Most of these are under **Settings → General**; the table says where the other
 | Keep Daily Backups | 7 | 0 turns daily backups off. |
 | Look Up Vulnerabilities On osv.dev | On | Sends installed package names and versions, never host names. |
 | Mark Exploited Vulnerabilities | On | CISA's list, once a day. |
-| Check For Updates Every | 6 hours | How often agents check for OS updates. |
+| Check Every Host For Updates | Every 6 hours | Every so many hours (1 to 168), or at set times of day. |
+| Hold An Install When The New Versions Bring | A known exploited vulnerability | Or exploited or critical, or exploited, critical or high, or never. |
 | Flag A Check Older Than | 2 days | |
 | Security Updates Reminder | 7 days | 0 turns it off. |
 | Check For New Versions | On | Under **About**. Asks GitHub for the latest BmhDrives release twice a day. |

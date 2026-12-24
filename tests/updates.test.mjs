@@ -388,12 +388,58 @@ test('scheduled updates: they need updates allowed, start on time, and say when 
   assert.equal(d.runs[0].source, 'auto');
   assert.equal(d.policy.last_auto_result, 'Started');
   assert.ok(d.policy.next_auto > Date.now() + 23 * 3600000, 'then the same time tomorrow');
-  const hd = await until(async () => { const x = (await call(`/api/hosts/${held.id}/updates`, { token: admin })).data; return x.runs[0]?.status === 'cancelled' && x; }, 30000);
-  assert.equal(hd.runs[0].status, 'cancelled');
-  assert.match(hd.runs[0].message, /Held back.*CVE-2024-9999/);
+  const hd = await until(async () => { const x = (await call(`/api/hosts/${held.id}/updates`, { token: admin })).data; return x.runs[0]?.status === 'failed' && x; }, 30000);
+  assert.equal(hd.runs[0].status, 'failed');
+  assert.match(hd.runs[0].message, /Held back.*CVE-2024-9999 in badpkg/);
   assert.ok(!(await call('/api/agent/poll?wait=0', { token: held.key })).data.commands.some((c) => c.action === 'os_update'), 'nothing sent to the host');
   const ev = (await call('/api/events?limit=50', { token: admin })).data.events.map((e) => e.title);
-  assert.ok(ev.includes('Scheduled updates held back on held-vps'));
+  assert.ok(ev.includes('Updates held back on held-vps: the new versions carry vulnerabilities'), ev.join('\n'));
+  assert.ok(!ev.includes('Scheduled updates skipped on held-vps'), 'one notice, not two');
+  // By hand: held the same way, with what holds it, unless Install Anyway.
+  await call(`/api/hosts/${held.id}/update-policy`, { method: 'PUT', token: admin, body: { auto: { enabled: false } } });
+  const go = (extra = {}) => call(`/api/hosts/${held.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', confirm: 'held-vps', password: PW, ...extra } });
+  const r1 = await go();
+  assert.equal(r1.status, 409); assert.match(r1.data.error, /Held back/); assert.equal(r1.data.held[0].id, 'CVE-2024-9999');
+  const r2 = await go({ anyway: true });
+  assert.equal(r2.status, 200, JSON.stringify(r2.data));
+  assert.ok((await call('/api/agent/poll?wait=0', { token: held.key })).data.commands.some((c) => c.action === 'os_update'), 'Install Anyway sends it');
+});
+
+test('update checks at set times, and Hold Updates settings, are checked when saved', async () => {
+  const put = (body) => call('/api/settings/prefs', { method: 'PUT', token: admin, body });
+  assert.equal((await put({ updatesCheckTimes: ['25:00'] })).status, 400);
+  assert.equal((await put({ updatesHold: 'sometimes' })).status, 400);
+  const ok = await put({ updatesCheckTimes: ['18:00', '06:00', '06:00'], updatesHold: 'high', updatesHoldAll: false });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  const s = (await call('/api/settings', { token: admin })).data;
+  assert.deepEqual(s.prefs.updatesCheckTimes, ['06:00', '18:00']);
+  assert.ok(s.next_check > Date.now() && s.next_check < Date.now() + 24 * 3600000);
+  // Agents then check once a day themselves, and BmhDrives asks at the set times.
+  const h = await newHost('times-vps');
+  const r = await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
+  assert.equal(r.data.check_hours, 24);
+  assert.equal((await put({ updatesCheckTimes: [], updatesHold: 'exploited' })).status, 200);
+  assert.equal((await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, installed_hash: 'times0000000002' } })).data.check_hours, 6);
+});
+
+test('Automatic Updates on many hosts at once: set where they can be, with why the rest can’t', async () => {
+  const a = await newHost('many-a'); const b = await newHost('many-b');
+  for (const x of [a, b]) await call('/api/agent/updates', { method: 'POST', token: x.key, body: CHECK });
+  await call(`/api/hosts/${b.id}/update-policy`, { method: 'PUT', token: admin, body: { allow: false } });
+  const auto = { enabled: true, mode: 'security', reboot: 'never', frequency: 'daily', time: '03:00' };
+  const noPw = await call('/api/updates/automatic', { method: 'PUT', token: admin, body: { ids: [a.id, b.id], auto } });
+  assert.equal(noPw.status, 400, 'the password is needed to turn schedules on'); assert.match(noPw.data.error, /password/i);
+  const r = await call('/api/updates/automatic', { method: 'PUT', token: admin, body: { ids: [a.id, b.id], auto, password: PW } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.set, ['many-a']);
+  assert.equal(r.data.skipped[0].name, 'many-b');
+  const pa = (await call(`/api/hosts/${a.id}/updates`, { token: admin })).data.policy;
+  assert.deepEqual([pa.auto.enabled, pa.auto.frequency, pa.auto.time], [true, 'daily', '03:00']);
+  const off = await call('/api/updates/automatic', { method: 'PUT', token: admin, body: { ids: [a.id], auto: { enabled: false } } });
+  assert.equal(off.status, 200, 'turning off needs no password');
+  assert.equal((await call(`/api/hosts/${a.id}/updates`, { token: admin })).data.policy.auto.enabled, false);
+  const log = (await call('/api/audit?limit=20', { token: admin })).data.items.map((e) => e.summary);
+  assert.ok(log.some((x) => /^Scheduled security updates every day at 03:00 on 1 host: many-a$/.test(x)), log.join('\n'));
 });
 
 test('a real agent: checks with a stand-in package manager, installs over HTTPS when allowed, sends its output', async () => {

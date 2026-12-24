@@ -209,3 +209,10 @@ test('the Updates list puts the riskiest vulnerable host first, whatever else is
     assert.deepEqual(g.rows.map((h) => h.name), want);
   }
 });
+
+test('a host that updates itself has its own group on Updates, not Not Checked', () => {
+  const ha = { name: 'Home Assistant', state: 'unsupported', manager: 'homeassistant', reason: 'homeassistant', pending: null, vulns: { kev: 0, critical: 0 } };
+  const odd = { name: 'odd', state: 'unsupported', reason: 'container', pending: null, vulns: { kev: 0, critical: 0 } };
+  const g = U.groupHosts([odd, ha]);
+  assert.deepEqual(g.map((x) => [x.id, x.rows.map((h) => h.name)]), [['self', ['Home Assistant']], ['unchecked', ['odd']]]);
+});

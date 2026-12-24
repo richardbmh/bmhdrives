@@ -6,7 +6,7 @@ import { Icon } from '../icons.jsx';
 import { HttpsSection } from './agents.jsx';
 import { THEMES, DEFAULT_THEME } from '../themes.js';
 import { chooseTheme, storedTheme, themeFor } from '../theme.js';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator } from '../ui.jsx';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator, clockStr } from '../ui.jsx';
 
 export function SettingsFrame({ at, children }) {
   const { can } = useApp();
@@ -63,6 +63,72 @@ export function Appearance() {
   );
 }
 
+// When every host checks for updates: a few presets, or every so many hours, or at set times (server time).
+const listOf = (x) => (x.length <= 1 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}`);
+const CHECK_PRESETS = [
+  { value: 'hourly', label: 'Every Hour', hours: 1, times: [] },
+  { value: 'six', label: 'Every 6 Hours', hours: 6, times: [] },
+  { value: 'twice', label: 'Twice A Day', hours: 12, times: ['06:00', '18:00'] },
+  { value: 'daily', label: 'Every Day', hours: 24, times: ['03:00'] },
+];
+const presetOf = (f) => CHECK_PRESETS.find((p) => (f.updatesCheckTimes?.length ? JSON.stringify(p.times) === JSON.stringify(f.updatesCheckTimes) : !p.times.length && p.hours === f.updatesCheckHours))?.value || 'custom';
+function CheckSchedule({ f, setF, next }) {
+  const [custom, setCustom] = useState(presetOf(f) === 'custom');
+  const preset = custom ? 'custom' : presetOf(f);
+  const times = f.updatesCheckTimes || [];
+  const pick = (v) => {
+    if (v === 'custom') { setCustom(true); return; }
+    setCustom(false);
+    const p = CHECK_PRESETS.find((x) => x.value === v);
+    setF({ ...f, updatesCheckHours: p.times.length ? f.updatesCheckHours : p.hours, updatesCheckTimes: p.times });
+  };
+  const setTimes = (list) => setF({ ...f, updatesCheckTimes: list });
+  return (
+    <div class="field check-schedule">
+      <span class="label">Check Every Host For Updates</span>
+      <Seg value={preset} onChange={pick} label="Check every host for updates" options={[...CHECK_PRESETS.map(({ value, label }) => ({ value, label })), { value: 'custom', label: 'Custom' }]} />
+      {preset === 'custom' && (
+        <>
+          <Seg value={times.length ? 'times' : 'every'} onChange={(v) => setTimes(v === 'times' ? ['03:00'] : [])} label="How" options={[{ value: 'every', label: 'Every Few Hours' }, { value: 'times', label: 'At Set Times' }]} />
+          {!times.length ? (
+            <div class="form-grid"><Field label="Every" help="1 to 168 hours">{(id) => <Num id={id} value={f.updatesCheckHours} onInput={(v) => setF({ ...f, updatesCheckHours: v })} unit="hours" />}</Field></div>
+          ) : (
+            <div class="time-list">
+              {times.map((t, i) => (
+                <span class="time-item" key={i}>
+                  <input class="input" type="time" aria-label={`Check time ${i + 1}`} value={t} onInput={(e) => { const v = e.currentTarget.value; if (v) setTimes(times.map((x, j) => (j === i ? v : x))); }} />
+                  {times.length > 1 && <button type="button" class="btn quiet small icon-only" aria-label={`Remove ${t}`} onClick={() => setTimes(times.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>}
+                </span>
+              ))}
+              {times.length < 8 && <button type="button" class="btn small" onClick={() => setTimes([...times, '12:00'])}><Icon name="plus" size={14} />Add Time</button>}
+            </div>
+          )}
+        </>
+      )}
+      <span class="help">{times.length ? `At ${listOf(times.map(clockStr))} server time, BmhDrives asks every host to check.${next ? ` Next: ${dateTime(next)}.` : ''}` : `Each host checks on its own every ${f.updatesCheckHours === 1 ? 'hour' : `${f.updatesCheckHours} hours`}.`} Check Again on Updates asks them all now.</span>
+    </div>
+  );
+}
+
+// Hold Updates: an install stops, and you're told, when the new versions carry vulnerabilities.
+function HoldUpdates({ f, set }) {
+  return (
+    <>
+      <div class="form-grid">
+        <Field label="Hold An Install When The New Versions Bring" help="Nothing installs: the run fails, says why, and notifies you. Install Anyway goes ahead.">{(id) => (
+          <Select id={id} value={f.updatesHold} onChange={(v) => set('updatesHold')(v || 'off')} options={[
+            { value: 'exploited', label: 'A known exploited vulnerability' },
+            { value: 'critical', label: 'An exploited or critical one' },
+            { value: 'high', label: 'An exploited, critical or high one' },
+            { value: 'off', label: 'Never hold' },
+          ]} />
+        )}</Field>
+      </div>
+      {f.updatesHold !== 'off' && <SwitchRow title="Hold For Ones The Host Already Has" desc={f.updatesHoldAll ? 'Holds when the new versions still carry one, even if the update doesn’t bring it in. On Debian this can hold most updates, because many holes have no fix yet.' : 'Off: holds only for vulnerabilities the update brings in.'} checked={f.updatesHoldAll} onChange={set('updatesHoldAll')} />}
+    </>
+  );
+}
+
 function Prefs({ s, onSaved }) {
   const [f, setF] = useState({ ...s.prefs });
   const set = (k) => (v) => setF({ ...f, [k]: v });
@@ -101,8 +167,9 @@ function Prefs({ s, onSaved }) {
       <Section title="Updates">
         <SwitchRow title="Look Up Vulnerabilities On osv.dev" desc="Sends package names and versions, never host names, to Google’s open database." checked={f.osvLookups} onChange={set('osvLookups')} />
         <SwitchRow title="Mark Exploited Vulnerabilities" desc="From CISA’s daily list. Those hosts show as Vulnerable." checked={f.kevLookups} onChange={set('kevLookups')} />
+        <CheckSchedule f={f} setF={setF} next={dirty ? null : s.next_check} />
+        <HoldUpdates f={f} set={set} />
         <div class="form-grid">
-          <Field label="Check For Updates Every">{(id) => <Num id={id} value={f.updatesCheckHours} onInput={set('updatesCheckHours')} unit="hours" />}</Field>
           <Field label="Flag A Check Older Than">{(id) => <Num id={id} value={f.updatesStaleDays} onInput={set('updatesStaleDays')} unit="days" />}</Field>
           <Field label="Security Updates Reminder" help="After they wait this long. 0: off">{(id) => <Num id={id} value={f.securityWarnDays} onInput={set('securityWarnDays')} unit="days" />}</Field>
         </div>

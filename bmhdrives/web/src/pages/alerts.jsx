@@ -29,7 +29,7 @@ export function Alerts({ preset }) {
     <>
       <div class="title-row">
         {can('admin') ? <h2>Channels</h2> : null}
-        {can('admin') && <div class="actions">{ch.data && !channels.some((c) => c.kind === 'telegram') && <button class="btn quiet" onClick={() => setEdit({ preset: 'telegram' })}><Icon name="bell" size={16} />Telegram For Updates</button>}<button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Channel</button></div>}
+        {can('admin') && <div class="actions">{ch.data && !channels.some((c) => c.kind === 'telegram') && <button class="btn quiet" onClick={() => setEdit({ preset: 'telegram' })}><Icon name="bell" size={16} />Set Up Telegram</button>}<button class="btn primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Channel</button></div>}
       </div>
       {can('admin') && (
         <>

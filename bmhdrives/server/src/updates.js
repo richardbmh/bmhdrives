@@ -220,7 +220,7 @@ export async function receiveCheck(host, b) {
   if (c.reboot.required && !old?.reboot?.required) await emit('reboot_needed', { level: 'info', host: fresh, title: `${host.name} needs a restart to finish updates`, message: c.reboot.reason || '' });
   bus.emit('changed', { kinds: ['updates'], host: host.id });
   if (!want) scanHost(host.id).catch((e) => log.warn(`vulnerability scan of ${host.name}: ${e.message}`));
-  return { check_hours: (await prefs()).updatesCheckHours, want_installed: want };
+  return { check_hours: await agentCheckHours(), want_installed: want };
 }
 const securityNames = (c) => c.pending.filter((p) => p.security).slice(0, 8).map((p) => `${p.name}${p.to ? ` ${p.to}` : ''}`).join('\n') + (c.security > 8 ? `\n…and ${c.security - 8} more` : '');
 
@@ -529,18 +529,40 @@ export async function precheck(h, mode) {
 }
 const withTimeout = (p, ms) => Promise.race([p, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
 
-async function sendRun(run) {
-  // Before anything installs, the new versions are checked; a scheduled run holds back when they'd bring
-  // in a known exploited vulnerability that the host doesn't have now.
+// Hold Updates (Settings): which vulnerabilities in the new versions stop an install. By default only one
+// on CISA's exploited list that the host doesn't have now; it can be critical or high too, and any such one
+// the new versions still carry.
+const HOLD = {
+  exploited: (v) => v.kev,
+  critical: (v) => v.kev || v.severity === 'critical',
+  high: (v) => v.kev || v.severity === 'critical' || v.severity === 'high',
+};
+export function heldBy(pre, p) {
+  if (!pre?.scanned || !HOLD[p.updatesHold]) return [];
+  return (p.updatesHoldAll ? pre.remaining : pre.introduced).filter(HOLD[p.updatesHold]);
+}
+const cveOf = (v) => v.aliases?.find((a) => /^CVE-/.test(a)) || v.id;
+export function heldMessage(held, p, name) {
+  const kind = p.updatesHold === 'exploited' ? 'known exploited' : p.updatesHold === 'critical' ? 'exploited or critical' : 'exploited, critical or high';
+  const list = held.slice(0, 3).map((v) => `${cveOf(v)} in ${v.package}`).join(', ') + (held.length > 3 ? ` and ${held.length - 3} more` : '');
+  return `Held back: the new versions ${p.updatesHoldAll ? 'still carry' : 'bring in'} ${held.length === 1 ? `a ${kind} vulnerability` : `${held.length} ${kind} vulnerabilities`}${p.updatesHoldAll ? '' : ` that ${name} doesn’t have now`} (${list}). Nothing was installed. Install Anyway from the host’s Updates tab, or change Hold Updates in Settings.`;
+}
+
+async function sendRun(run, { anyway = false } = {}) {
+  // Before anything installs, the new versions are checked; a run holds back when they'd bring in a
+  // vulnerability that Hold Updates names (by default, a known exploited one the host doesn't have now).
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [run.host_id]);
   const pre = h ? await withTimeout(precheck(h, run.mode).catch(() => null), 25000) : null;
   // A run with nothing to install (a restart) has nothing to check.
   if (pre && pre.packages > 0) await db.run('UPDATE update_runs SET precheck = ? WHERE id = ?', [JSON.stringify(pre), run.id]);
-  if (pre && run.source === 'auto' && pre.introduced.some((v) => v.kev)) {
-    const which = pre.introduced.filter((v) => v.kev).map((v) => v.aliases.find((a) => /^CVE-/.test(a)) || v.id).slice(0, 3).join(', ');
-    await finishRun(run, { status: 'cancelled', message: `Held back: the new versions carry a known exploited vulnerability (${which}) that this host doesn’t have now. Install by hand if you still want them.` });
-    await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates held back on ${h.name}`, message: `The new versions carry a known exploited vulnerability (${which}) that ${h.name} doesn’t have now. Install them by hand if you still want them.` });
-    throw new HttpError(409, `Held back: the new versions carry a known exploited vulnerability (${which}).`);
+  const p = await prefs();
+  const held = h && !anyway ? heldBy(pre, p) : [];
+  if (held.length) {
+    const message = heldMessage(held, p, h.name);
+    await finishRun(run, { status: 'failed', message, notice: { level: 'negative', title: `Updates held back on ${h.name}: the new versions carry vulnerabilities` } });
+    // In Update All the batch goes on (or stops, as asked) like after any failure.
+    if (run.source === 'batch') return false;
+    throw new HttpError(409, message, { held: held.slice(0, 10).map((v) => ({ id: cveOf(v), package: v.package, severity: v.severity, kev: v.kev })) });
   }
   // A restart with nothing waiting runs no package manager on agents that know restart_only (1.0.7 on).
   const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
@@ -552,7 +574,7 @@ async function sendRun(run) {
 const cleanMode = (m) => { if (!['security', 'all'].includes(m)) throw new HttpError(400, 'Choose security updates or all updates.'); return m; };
 const cleanReboot = (r) => { if (r != null && !['never', 'if-needed'].includes(r)) throw new HttpError(400, 'Choose whether to restart.'); return r || 'never'; };
 
-export async function requestRun(hostId, { mode, reboot, by, confirm, source = 'manual' }) {
+export async function requestRun(hostId, { mode, reboot, by, confirm, source = 'manual', anyway = false }) {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
   mode = cleanMode(mode); reboot = cleanReboot(reboot);
@@ -565,7 +587,7 @@ export async function requestRun(hostId, { mode, reboot, by, confirm, source = '
   if (source === 'manual' && u && !(mode === 'security' ? u.security : u.pending.length) && !restartOwed) throw new HttpError(409, u.reboot?.required ? `Nothing is waiting on ${h.name}. Turn on Restart If Needed to restart it.` : `Nothing is waiting on ${h.name}.`);
   if (await db.get(`SELECT id FROM update_runs WHERE host_id = ? AND status IN ('waiting','queued','running')`, [h.id])) throw new HttpError(409, `An update is already waiting or running on ${h.name}.`);
   const run = await insertRun(h, { mode, reboot, by, source });
-  await sendRun(run);
+  await sendRun(run, { anyway: source === 'manual' && anyway });
   return run;
 }
 
@@ -623,15 +645,15 @@ async function continueBatch(batchId) {
   }
 }
 
-async function finishRun(run, { status, message = null, exit = null, after = {}, rebootRequired = null }) {
+async function finishRun(run, { status, message = null, exit = null, after = {}, rebootRequired = null, notice = null }) {
   await db.run('UPDATE update_runs SET status = ?, finished_at = ?, message = COALESCE(?, message), exit_code = COALESCE(?, exit_code), after_pending = COALESCE(?, after_pending), after_security = COALESCE(?, after_security), reboot_required = COALESCE(?, reboot_required) WHERE id = ?',
     [status, Date.now(), message, exit, after.pending ?? null, after.security ?? null, rebootRequired == null ? null : rebootRequired ? 1 : 0, run.id]);
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [run.host_id]);
   if (h && status !== 'cancelled') {
     const what = run.mode === 'security' ? 'Security updates' : 'Updates';
     await emit('update_run', {
-      level: status === 'done' ? 'positive' : 'warning', host: h,
-      title: status === 'done' ? `${what} installed on ${h.name}` : `${what} failed on ${h.name}`,
+      level: notice?.level || (status === 'done' ? 'positive' : 'warning'), host: h,
+      title: notice?.title || (status === 'done' ? `${what} installed on ${h.name}` : `${what} failed on ${h.name}`),
       message: [message, status === 'done' && after.pending ? `${after.pending} update${after.pending === 1 ? '' : 's'} still waiting.` : null, rebootRequired && !/restart/i.test(message || '') ? 'A restart is needed to finish.' : null].filter(Boolean).join('\n'),
     });
   }
@@ -696,6 +718,29 @@ export async function cancelRun(id) {
   return run;
 }
 
+// How often agents check on their own: as set, or once a day when checks run at set times (BmhDrives asks then).
+export async function agentCheckHours() { const p = await prefs(); return p.updatesCheckTimes?.length ? 24 : p.updatesCheckHours; }
+
+// Check Again, and checks at set times: every host that can check, the machine BmhDrives runs on too.
+export async function checkAll() {
+  const ids = (await db.all("SELECT id FROM hosts WHERE local = 0 AND disabled = 0 AND offline = 0 AND json_extract(agent_info, '$.caps') LIKE '%packages%'")).map((r) => r.id);
+  for (const id of ids) await requestCheck(id).catch(() => {});
+  return ids.length;
+}
+
+// The next time checks run at set times (server time), for the Settings page.
+export function nextCheckAt(times, from = Date.now()) {
+  if (!times?.length) return null;
+  for (let day = 0; day < 2; day++) {
+    for (const t of times) {
+      const [hh, mm] = t.split(':').map(Number);
+      const d = new Date(from); d.setDate(d.getDate() + day); d.setHours(hh, mm, 0, 0);
+      if (d.getTime() > from) return d.getTime();
+    }
+  }
+  return null;
+}
+
 export async function requestCheck(hostId) {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
@@ -708,6 +753,7 @@ export async function requestCheck(hostId) {
 
 // ---- once a minute: scheduled updates, runs that went quiet, stale vulnerability data ----------------------------
 let lastDay = 0;
+const checksDone = new Set();
 export async function updatesTick() {
   const now = Date.now();
   // The day's posture, for the trend and the streak: at most once an hour.
@@ -733,7 +779,7 @@ export async function updatesTick() {
         await requestRun(h.id, { mode: pol.auto.mode, reboot: pol.auto.reboot, by: 'schedule', source: 'auto' });
         result = 'Started';
         await audit({ req: null, user: null, username: 'schedule', action: 'host.os_update', entity_type: 'host', entity_id: h.id, summary: `Started scheduled ${pol.auto.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${pol.auto.reboot === 'if-needed' ? ', restarting if needed' : ''}` }).catch(() => {});
-      } catch (e) { result = `Skipped: ${e.message}`; }
+      } catch (e) { result = e.extra?.held ? 'Held back: the new versions carry vulnerabilities' : `Skipped: ${e.message}`; }
     }
     const sched = { frequency: pol.auto.frequency, weekday: pol.auto.frequency === 'daily' ? null : pol.auto.weekday, monthday: pol.auto.frequency === 'monthly' ? pol.auto.monthday : null, time: pol.auto.time };
     const raw = parseJson(h.update_policy, {});
@@ -741,8 +787,23 @@ export async function updatesTick() {
     if (result.startsWith('Skipped')) await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates skipped on ${h.name}`, message: result.replace(/^Skipped: /, '') });
     bus.emit('changed', { kinds: ['updates'], host: h.id });
   }
-  // Security updates left waiting for days: one reminder per stretch.
+  // Checks at set times: every host, once at each time (a minute's tick may land a little after it).
   const p = await prefs();
+  if (p.updatesCheckTimes?.length) {
+    const d = new Date(now);
+    const today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    for (const t of p.updatesCheckTimes) {
+      const [hh, mm] = t.split(':').map(Number);
+      const at = new Date(now); at.setHours(hh, mm, 0, 0);
+      const key = `${today} ${t}`;
+      if (now < at.getTime() || now - at.getTime() > 10 * 60000 || checksDone.has(key)) continue;
+      checksDone.add(key);
+      if (checksDone.size > 50) checksDone.delete(checksDone.values().next().value);
+      const asked = await checkAll();
+      await audit({ req: null, user: null, username: 'schedule', action: 'updates.check', summary: `Asked ${asked} host${asked === 1 ? '' : 's'} to check for updates, as set for ${t}` });
+    }
+  }
+  // Security updates left waiting for days: one reminder per stretch.
   if (p.securityWarnDays > 0) {
     for (const h of await db.all("SELECT * FROM hosts WHERE local = 0 AND json_extract(updates, '$.security') > 0")) {
       const u = parseJson(h.updates, null);

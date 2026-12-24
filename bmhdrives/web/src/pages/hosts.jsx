@@ -117,7 +117,7 @@ export function Hosts() {
                       const s = agentState(tw || h, latest);
                       return (
                         <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
-                          <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                          <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span>{/* On a phone the Agent column is hidden: say here what needs a hand. */}{!h.local && !h.disabled && (s.outdated || s.secure === false) && <span class="sub warn-ink show-sm">{[s.outdated && `Agent ${s.version} is out of date`, s.secure === false && 'Not encrypted'].filter(Boolean).join(' · ')}</span>}</span></span></td>
                           <td><HostStatus h={h} />{(h.offline || !h.last_seen) && !h.disabled && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
                           <td><DrivesCell h={h} /></td>
                           <td class="hide-md muted">{kindLabel(h.kind, virtType(h)) || <span class="faint">—</span>}</td>

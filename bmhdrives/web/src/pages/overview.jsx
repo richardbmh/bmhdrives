@@ -194,11 +194,18 @@ function HealthLine({ c, stuck = 0 }) {
   );
 }
 
+const DRIVE_FILTERS = ['all', 'attention', 'hdd', 'ssd', 'nvme'];
+const driveParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
+
 export function Overview() {
   const { can } = useApp();
   const q = useLoad(() => api('api/overview'), [], { every: 60000, live: ['drives', 'tests', 'events', 'schedules'] });
-  const [filter, setFilter] = useState('all');
-  const [search, setSearch] = useState('');
+  // In the address, so Back and a bookmark keep them: #/?show=ssd&q=patriot
+  const [filter, setFilterState] = useState(() => DRIVE_FILTERS.includes(driveParams().get('show')) ? driveParams().get('show') : 'all');
+  const [search, setSearchState] = useState(() => driveParams().get('q') || '');
+  const keep = (f, q) => { const p = new URLSearchParams(); if (f !== 'all') p.set('show', f); if (q.trim()) p.set('q', q.trim()); const x = p.toString(); try { history.replaceState(null, '', x ? `#/?${x}` : '#/'); } catch { /* sandboxed */ } };
+  const setFilter = (f) => { setFilterState(f); keep(f, search); };
+  const setSearch = (v) => { setSearchState(v); keep(filter, v); };
   const searchRef = useRef();
   // Press / anywhere on the page to jump to the drive search (as on many sites), unless you're typing.
   useEffect(() => {

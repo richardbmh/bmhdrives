@@ -360,3 +360,37 @@ details.skipped[open] summary .icon { transform: rotate(90deg); }
 .os-pick button[aria-pressed='true'] small { color: var(--text); opacity: .82; }
 /* On a phone, a heading with just one small button beside it keeps them on one line. */
 @media (max-width: 640px) { .section-row:has(> h2 + .btn.small:last-child) h2 { flex: 1 1 auto; } }
+
+/* Settings → Updates: when hosts check. */
+.check-schedule { display: grid; gap: 10px; justify-items: start; }
+.check-schedule .form-grid { width: 100%; }
+.time-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.time-item { display: inline-flex; align-items: center; gap: 4px; }
+.time-item .input { width: 128px; }
+.held-notice { display: grid; gap: 6px; }
+.held-notice ul { margin: 0; padding-left: 18px; }
+.notice.negative { background: var(--pill-negative-bg); color: var(--text); }
+.preset-list { display: grid; gap: 6px; }
+.preset { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-inner); background: var(--surface); cursor: pointer; }
+.preset.on { background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+.preset input { accent-color: var(--accent); margin: 0; }
+.host-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 16px; }
+.pick-row { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.pick-row input { accent-color: var(--accent); margin: 0; }
+.pick-row .faint { font-size: 12px; }
+/* Shown only where the column that says it is hidden (≤760px). */
+.show-sm { display: none !important; }
+@media (max-width: 760px) { .show-sm { display: block !important; } }
+/* Schedules on a phone: Run Now, then "On" right beside its switch. */
+@media (max-width: 640px) {
+  table.rows:not(.cal) td.row-actions { display: flex; align-items: center; gap: 10px; grid-column: 1 / -1; }
+  table.rows:not(.cal) td.row-actions[data-label]::before { display: inline; order: 1; margin: 0 0 0 auto; font-size: 13px; color: var(--muted); }
+  table.rows:not(.cal) td.row-actions > .btn { order: 0; }
+  table.rows:not(.cal) td.row-actions > :not(.btn) { order: 2; }
+}
+/* A long name wraps on a phone: the icon stays beside the name, not the middle of the block. */
+@media (max-width: 640px) { .hero { align-items: start; } }
+.log-row .ip { font-family: inherit; font-variant-numeric: tabular-nums; }
+.pick-row { align-items: flex-start; padding: 4px 0; }
+.pick-row input { margin-top: 3px; }
+.pick-row > span { display: grid; min-width: 0; }

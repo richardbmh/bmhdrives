@@ -159,9 +159,25 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
           <ProfileMenu user={user} onSignOut={onSignOut} />
         </div>
       </aside>
-      <main class="page">{children}</main>
+      <main class="page" ref={titled}>{children}</main>
     </div>
   );
+}
+
+// The browser tab names the page, as its heading does: "stanley · Updates · BmhDrives".
+function titled(main) {
+  if (!main || main.titled) return;
+  main.titled = true;
+  const name = () => {
+    const h1 = main.querySelector('h1');
+    // The heading's own words, without the status pill beside them.
+    const head = h1 ? [...h1.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() || h1.textContent.trim() : '';
+    const tab = main.querySelector('nav.tabs [aria-current="page"], .tabs [aria-selected="true"]')?.textContent.replace(/\d+$/, '').trim();
+    const next = [head, tab && tab !== head && tab !== 'Overview' ? tab : null, 'BmhDrives'].filter(Boolean).join(' · ');
+    if (document.title !== next) document.title = next;
+  };
+  new MutationObserver(name).observe(main, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-current', 'aria-selected'] });
+  name();
 }
 
 function App() {
@@ -238,7 +254,7 @@ function App() {
   else if (a === 'settings' && b === 'about') page = <SettingsFrame at="about"><About /></SettingsFrame>;
   else if (a === 'settings' && b === 'users' && can('admin')) page = <SettingsFrame at="users"><Users /></SettingsFrame>;
   else if (a === 'settings' && ['general', 'connections', 'backups'].includes(b) && can('admin')) page = <SettingsFrame at={b}><Settings tab={b} key={b} /></SettingsFrame>;
-  else if (a === 'settings') page = <SettingsFrame at="appearance"><Appearance /></SettingsFrame>;
+  else if (a === 'settings' && (!b || b === 'appearance' || b === 'theme')) page = <SettingsFrame at="appearance"><Appearance /></SettingsFrame>;
   else if (a === 'activity' && can('admin')) page = <Activity />;
   else if (a === 'account') page = <Account />;
   else page = <div class="empty"><strong>Page Not Found</strong><span>Check the link, or go back to your drives.</span><a class="btn" href="#/">Go To Drives</a></div>;
