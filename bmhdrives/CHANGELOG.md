@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.0.11 (2026-12-23)
+
+Restarts from BmhDrives say what they do and only restart, and fixes from testing every page in all 11 themes. Agent 1.0.7: update it from Hosts.
+
+**New**
+
+- **A restart only restarts.** When nothing is waiting and a host needs a restart, Restart Now no longer runs the package manager first, so nothing new installs without being shown. This needs agent 1.0.7; on an older agent the dialog says it installs anything that came out since the last check.
+- **A restart's window follows the restart.** It shows Sent, Restarting and Back Up, and marks Back Up once the host reports again after starting up.
+
+**Restarts**
+
+- The restart dialog names the reason, such as a newer kernel, instead of saying the last updates need it.
+- Starting a restart says Restarting (the host's name), not Updating.
+- The Install Updates button no longer shows, greyed out, when nothing is waiting and no restart is needed.
+- A host's line reads "up under an hour".
+
+**Every theme**
+
+- The Drives table and a host's drive list keep every column in view in a 1280-pixel window: the last self-test reads "Short, 40 min ago" there.
+- Schedules keeps its Run Now buttons in view in a 1280-pixel window.
+- A full or degraded pool's banner keeps the gap after its icon, and its second line starts under the text.
+- Add Host's chosen system keeps its note readable in the light themes (Daylight, Blossom, Linen).
+- Update Agents no longer spins behind its own question: it shows as busy only once you confirm.
+- On a phone, Security Checks and its Show All button share one line.
+
+**Vulnerabilities and Activity**
+
+- Vulnerabilities that Debian rates unimportant for the host's release are left out of the list, the counts and the score, unless they're on the list of exploited vulnerabilities. A line under Known Vulnerabilities says how many were left out. The ratings come in as each vulnerability is looked up again, up to 2,000 per check.
+- A vulnerability's description that's too long ends at a word, with "…".
+- Activity logs a restart with nothing to install as "Restarted (the host), with nothing to install".
+
+**From the deeper checks**
+
+- The SSD filter on Drives lists SATA and SAS SSDs only: NVMe drives have their own filter, and a virtual machine's disks show only under All.
+- On Updates, hosts with the same risk are listed by name, so their order stays the same with any filter on.
+- Add Channel has a Cancel button, like every other dialog.
+- A host's reading settings say what an empty field means, such as "Leave empty to use 60 min from Settings".
+- Home Assistant's Updates tab says it updates itself, instead of Not Checked above an Up To Date box.
+- A pool whose name already ends in "pool" reads "The BigPool", not "The BigPool pool".
+- A drive's Month and Year charts start at its first reading, instead of squeezing its readings against the right edge.
+- "Too early to tell" under Trends has a neutral clock instead of a green check.
+
 ## 1.0.10 (2026-12-23)
 
 Agent updates show their progress, a machine that boots an older kernel no longer asks for another restart, and twelve fixes from testing 1.0.9. Agent 1.0.6: update it from Hosts.

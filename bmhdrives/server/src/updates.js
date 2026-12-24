@@ -63,10 +63,15 @@ export function summarizeVuln(v) {
   }
   const affected = (v.affected || []).map((a) => {
     const fixed = (a.ranges || []).flatMap((r) => (r.events || []).filter((e) => e.fixed).map((e) => e.fixed));
-    return { name: a.package?.name || null, ecosystem: a.package?.ecosystem || null, fixed: fixed.length ? fixed[fixed.length - 1] : null };
+    // Debian's own rating for that release: "unimportant" means its packages aren't affected in practice.
+    const urgency = String(a.ecosystem_specific?.urgency || '').toLowerCase().slice(0, 30) || null;
+    return { name: a.package?.name || null, ecosystem: a.package?.ecosystem || null, fixed: fixed.length ? fixed[fixed.length - 1] : null, urgency };
   });
   const aliases = [...new Set([v.id, ...(v.aliases || []), ...(v.upstream || [])])].filter((x) => /^CVE-\d{4}-\d+$/.test(x));
-  return { id: v.id, modified: v.modified || null, summary: clip(v.summary || v.details?.split('\n')[0] || '', 300), severity, score, aliases, affected, published: v.published || null };
+  const text = String(v.summary || v.details?.split('\n')[0] || '');
+  // Cut at a word, with … so it doesn't read as the whole description.
+  const summary = text.length > 300 ? `${text.slice(0, 299).replace(/\s+\S*$/, '')}…` : text;
+  return { v: 2, id: v.id, modified: v.modified || null, summary, severity, score, aliases, affected, published: v.published || null };
 }
 
 // The entry of a vulnerability for this host's own release: Debian:13, not Debian:12. OSV lists one entry
@@ -139,8 +144,10 @@ async function osvDetails(list) {
   const need = [];
   for (const { id, modified } of list) {
     const row = await db.get('SELECT data, modified FROM vulns WHERE id = ?', [id]);
-    if (row && (!modified || row.modified === modified)) out.set(id, parseJson(row.data, null));
-    else need.push(id);
+    const data = row ? parseJson(row.data, null) : null;
+    // A summary from before 1.0.11 lacks Debian's rating: it's used until it's fetched again (2,000 a scan).
+    if (data) out.set(id, data);
+    if (!(data?.v >= 2 && (!modified || row.modified === modified))) need.push(id);
   }
   // At most 2,000 a scan (the rest come next time), eight at a time.
   const todo = need.slice(0, 2000);
@@ -239,7 +246,7 @@ async function doScan(hostId) {
   const srcOf = new Map(installed.map((x) => [x.name, x.source]));
   const pendingNames = new Set(u.pending.map((x) => x.name));
   const pendingSrc = new Set(u.pending.map((x) => srcOf.get(x.name) || x.name));
-  let osvError = null;
+  let osvError = null; let hidden = 0;
   if (p.osvLookups && pkgsRow && u.ecosystem && installed.length) {
     const unique = new Map();
     for (const x of installed) unique.set(`${x.source}|${x.source_version}`, { name: x.source, version: x.source_version });
@@ -252,6 +259,8 @@ async function doScan(hostId) {
         for (const { id } of ids.get(`${u.ecosystem}|${x.name}|${x.version}`) || []) {
           const d = details.get(id);
           const aff = affectedFor(d, x.name, u.ecosystem);
+          // Debian rates it unimportant for this release: left out, unless it's on CISA's exploited list.
+          if (aff?.urgency === 'unimportant' && !(d?.aliases || []).some((x) => k.set.has(x)) && !k.set.has(id)) { hidden++; continue; }
           rows.push({ vuln_id: id, package: x.name, version: x.version, fixed: aff?.fixed || null, severity: d?.severity || null, score: d?.score ?? null, summary: d?.summary || null, aliases: d?.aliases || [], source: 'osv', fix_pending: pendingSrc.has(x.name) && Boolean(aff?.fixed) });
         }
       }
@@ -285,7 +294,7 @@ async function doScan(hostId) {
         [hostId, r.vuln_id, r.package, r.version, r.fixed, r.severity, r.score, r.summary, JSON.stringify(r.aliases), r.kev ? 1 : 0, r.source, r.fix_pending ? 1 : 0, r.first_seen]);
     }
   });
-  await db.run('UPDATE hosts SET vulns_at = ?, vulns_error = ? WHERE id = ?', [now, osvError, hostId]);
+  await db.run('UPDATE hosts SET vulns_at = ?, vulns_error = ?, vulns_hidden = ? WHERE id = ?', [now, osvError, hidden, hostId]);
   // The first scan of a host isn't news: only what turns up afterwards.
   if (fresh.length && seen.size) {
     const kevs = fresh.filter((r) => r.kev);
@@ -401,7 +410,7 @@ export async function hostSummary(h, runs = null) {
     agent_version: h.agent_version, state, stale, checked_at: h.updates_at || null, manager: u?.manager || null, reason: u?.reason || null,
     pending: u?.pending.length ?? null, security: u?.security ?? null, reboot: u?.reboot ? { ...u.reboot, reason: shortRestart(u.reboot.reason), full: u.reboot.reason || null } : null, error: plainError(u, info), guests: u?.guests ?? null,
     virt: hostKind(h).kind ? { kind: hostKind(h).kind, type: hostKind(h).type } : null, kind: hostKind(h).kind,
-    vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, modes: u?.modes || [], installs: Boolean(u?.installs),
+    vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, vulns_hidden: h.vulns_hidden || 0, modes: u?.modes || [], installs: Boolean(u?.installs),
     allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
     drives_off: info.drives === false, run: run || null, security_since: u?.security_since || null,
     posture: (({ score, grade: g, gain, after, scored }) => ({ score, grade: g, gain, after, scored }))(hostPosture({ s: { state, stale, local: Boolean(h.local) }, v, u, policy, info, p })),
@@ -533,7 +542,9 @@ async function sendRun(run) {
     await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates held back on ${h.name}`, message: `The new versions carry a known exploited vulnerability (${which}) that ${h.name} doesn’t have now. Install them by hand if you still want them.` });
     throw new HttpError(409, `Held back: the new versions carry a known exploited vulnerability (${which}).`);
   }
-  const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot } });
+  // A restart with nothing waiting runs no package manager on agents that know restart_only (1.0.7 on).
+  const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
+  const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot, ...(restartOnly ? { restart_only: true } : {}) } });
   await db.run("UPDATE update_runs SET status = 'queued', command_id = ?, last_activity = ? WHERE id = ?", [c.id, Date.now(), run.id]);
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });
 }
@@ -663,7 +674,9 @@ export async function runProgress(host, b) {
     const rebootNote = typeof b.reboot === 'string' ? b.reboot.slice(0, 120) : null;
     reboot = rebootNote === 'in a minute' && run.reboot === 'if-needed';
     if (reboot) await db.run('UPDATE hosts SET away_until = ? WHERE id = ?', [Date.now() + 20 * 60000, host.id]);
-    const msg = ok ? [`Finished.`, b.reboot_required ? (reboot ? 'Restarting to finish.' : rebootNote ? `Restart ${rebootNote}.` : 'A restart is needed to finish.') : null].filter(Boolean).join(' ')
+    const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
+    const msg = ok && restartOnly ? (reboot ? 'Restarting in a minute.' : b.reboot_required ? 'It still needs a restart, but restarts aren’t allowed on this machine.' : 'It no longer needs a restart, so it wasn’t restarted.')
+      : ok ? [`Finished.`, b.reboot_required ? (reboot ? 'Restarting to finish.' : rebootNote ? `Restart ${rebootNote}.` : 'A restart is needed to finish.') : null].filter(Boolean).join(' ')
       : `Failed (exit code ${exit ?? 'unknown'}). The end of the output shows why.`;
     await finishRun(run, { status: ok ? 'done' : 'failed', message: msg, exit, after: { pending: b.pending, security: b.security }, rebootRequired: Boolean(b.reboot_required) });
   } else bus.emit('changed', { kinds: ['updates'], host: host.id });

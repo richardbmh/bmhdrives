@@ -742,7 +742,7 @@ A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM,
 
 ### Restarts and kernels
 
-A host needs a restart when its package manager says so (`/var/run/reboot-required` on Debian and Ubuntu, `needs-restarting` on Fedora and RHEL), or when a newer kernel is installed than the one running. A machine that has restarted since that kernel came but still runs the older one boots that older kernel: it's pinned (`proxmox-boot-tool kernel pin` on Proxmox) or isn't the boot loader's default. Another restart wouldn't change that, so BmhDrives doesn't count it as a restart waiting. Its Updates tab says which kernel it boots and which is installed, and on Proxmox gives the command to see or change it.
+A host needs a restart when its package manager says so (`/var/run/reboot-required` on Debian and Ubuntu, `needs-restarting` on Fedora and RHEL), or when a newer kernel is installed than the one running. A machine that has restarted since that kernel came but still runs the older one boots that older kernel: it's pinned (`proxmox-boot-tool kernel pin` on Proxmox) or isn't the boot loader's default. Another restart wouldn't change that, so BmhDrives doesn't count it as a restart waiting. When a host needs only a restart, Restart Now restarts it without running the package manager (agent 1.0.7 and later), and the run's window shows Sent, Restarting and Back Up. Its Updates tab says which kernel it boots and which is installed, and on Proxmox gives the command to see or change it.
 
 ### TrueNAS updates
 

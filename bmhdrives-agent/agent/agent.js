@@ -39,7 +39,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.6';
+export const VERSION = '1.0.7';
 // In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
 // volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
 const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
@@ -1191,6 +1191,13 @@ async function startRun(a) {
     fs.writeFileSync(runFile(), JSON.stringify({ ...run, manager: 'fake' }), { mode: 0o600 });
     watchRun(run);
     return `Started ${mode === 'security' ? 'security updates' : 'all updates'}`;
+  }
+  if (a.restart_only === true && reboot === 'if-needed') {
+    // A restart with nothing to install: no package manager runs, so nothing new installs unannounced.
+    fs.appendFileSync(logFile, 'Nothing to install. Restarting if this machine still needs it.\n'); fs.writeFileSync(exitFile, '0');
+    fs.writeFileSync(runFile(), JSON.stringify({ ...run, manager: 'restart' }), { mode: 0o600 });
+    watchRun(run);
+    return 'Restarting';
   }
   const { result } = await checkUpdates({ refresh: false });
   if (!result.supported || !result.installs) throw new Error(result.manager === 'truenas' ? 'TrueNAS updates itself: update it in TrueNAS (System → Update).' : result.manager === 'unraid' ? 'Unraid updates itself: update it in Unraid (Tools → Update OS).' : 'BmhDrives can’t install updates on this system; it only reports them.');

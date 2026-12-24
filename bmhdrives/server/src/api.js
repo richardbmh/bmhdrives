@@ -703,7 +703,8 @@ router.post('/api/hosts/:id/os-update', role('admin'), async (req) => {
   const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username });
   await markConfirmed([target.id], req.user);
   const h = await db.get('SELECT name FROM hosts WHERE id = ?', [req.params.id]);
-  await audit({ req, action: 'host.os_update', entity_type: 'host', entity_id: req.params.id, summary: `Started ${run.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${run.reboot === 'if-needed' ? ', restarting if needed' : ''}` });
+  const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
+  await audit({ req, action: 'host.os_update', entity_type: 'host', entity_id: req.params.id, summary: restartOnly ? `Restarted ${h.name}, with nothing to install` : `Started ${run.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${run.reboot === 'if-needed' ? ', restarting if needed' : ''}` });
   return { run };
 });
 // Updates for the machine BmhDrives runs on (not Home Assistant): install the updates-only agent there.
@@ -749,9 +750,13 @@ router.put('/api/hosts/:id/updates-hidden', role('admin'), async (req) => {
   return { hidden };
 });
 router.get('/api/update-runs/:id', role('operator'), async (req) => {
-  const r = await db.get('SELECT ur.*, h.name AS host_name FROM update_runs ur JOIN hosts h ON h.id = ur.host_id WHERE ur.id = ?', [req.params.id]);
+  const r = await db.get('SELECT ur.*, h.name AS host_name, h.system AS host_system, h.last_report AS host_report FROM update_runs ur JOIN hosts h ON h.id = ur.host_id WHERE ur.id = ?', [req.params.id]);
   if (!r) throw new HttpError(404, 'That update run wasn’t found.');
-  return { run: { ...r, precheck: parseJson(r.precheck, null) } };
+  // Back up after the run's restart: the host's agent has reported since the machine started again.
+  const up = Number(parseJson(r.host_system, null)?.uptime_s);
+  const host_back = Boolean(r.finished_at && r.host_report && Number.isFinite(up) && r.host_report - up * 1000 > r.finished_at);
+  const { host_system, host_report, ...run } = r;
+  return { run: { ...run, host_back, precheck: parseJson(r.precheck, null) } };
 });
 router.post('/api/update-runs/:id/cancel', role('admin'), async (req) => {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t change update runs. Sign in as an administrator.');

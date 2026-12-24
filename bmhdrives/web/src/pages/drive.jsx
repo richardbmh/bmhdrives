@@ -107,6 +107,9 @@ function Overview({ d, host, detail }) {
       : [['scsi_grown_defect_list', 'Grown Defects'], ['read_total_uncorrected_errors', 'Uncorrected Read Errors']];
   const readings = h.data?.readings || [];
   const series = trend.map(([k, name], i) => ({ name, color: SERIES[i], points: readings.filter((r) => r.attrs[k] != null).map((r) => [r.ts, r.attrs[k]]) })).filter((s) => s.points.length);
+  // Readings that start inside the period: the charts start with the first one, not with empty weeks.
+  const firstReading = Math.min(...(h.data?.temps || []).map((t) => t.ts).filter(Number.isFinite), Date.now());
+  const since = Math.max(Date.now() - days * 86400000, firstReading - 3600000);
   return (
     <>
       {(d.test_running || d.test_pending) && <RunningTest d={d} />}
@@ -129,12 +132,12 @@ function Overview({ d, host, detail }) {
           <Seg value={days} onChange={setDays} label="Period" options={[{ value: 1, label: 'Day' }, { value: 7, label: 'Week' }, { value: 30, label: 'Month' }, { value: 365, label: 'Year' }]} />
         </div>
         <div class={h.loading && h.data ? 'chart-stale' : ''}>
-          <LineChart series={[{ name: 'Temperature', color: 'var(--s1)', points: (h.data?.temps || []).map((t) => [t.ts, unit === 'F' ? t.temp * 9 / 5 + 32 : t.temp]) }]} fmtVal={(v) => `${fmt(v)}°`} from={Date.now() - days * 86400000} to={Date.now()} />
+          <LineChart series={[{ name: 'Temperature', color: 'var(--s1)', points: (h.data?.temps || []).map((t) => [t.ts, unit === 'F' ? t.temp * 9 / 5 + 32 : t.temp]) }]} fmtVal={(v) => `${fmt(v)}°`} from={since} to={Date.now()} />
         </div>
       </div>
       <div class="panel">
         <div class="panel-head"><div><h2>Wear And Errors</h2><p>Flat lines are good.</p></div></div>
-        <LineChart series={series.length ? series : [{ name: 'None', color: SERIES[0], points: [] }]} step area={false} yMin={0} yMax={Math.max(1, ...series.flatMap((x) => x.points.map((p) => p[1])))} from={Date.now() - days * 86400000} to={Date.now()} empty="No history yet for this period" />
+        <LineChart series={series.length ? series : [{ name: 'None', color: SERIES[0], points: [] }]} step area={false} yMin={0} yMax={Math.max(1, ...series.flatMap((x) => x.points.map((p) => p[1])))} from={since} to={Date.now()} empty="No history yet for this period" />
       </div>
     </>
   );
@@ -151,7 +154,7 @@ function Trends({ d }) {
         <div class={`reason ${t.level === 'warning' ? 'replace_soon' : 'info'}`} key={t.key}>
           <Icon name="activity" /><span><strong>{t.title}.</strong> {t.text}</span>
         </div>
-      )) : <div class="reason healthy"><Icon name="check" /><span>{early ? 'Too early to tell: trends need a few weeks of readings.' : 'Steady: nothing is heading toward a problem.'}</span></div>}
+      )) : early ? <div class="reason info"><Icon name="clock" /><span>Too early to tell: trends need a few weeks of readings.</span></div> : <div class="reason healthy"><Icon name="check" /><span>Steady: nothing is heading toward a problem.</span></div>}
     </div>
   );
 }

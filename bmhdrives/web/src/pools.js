@@ -14,7 +14,8 @@ export const fullPools = (hosts) => hosts.filter((h) => !h.disabled).flatMap((h)
 export const badPools = (hosts) => hosts.filter((h) => !h.disabled).flatMap((h) => poolsOf(h.storage).filter(poolBad).map((pool) => ({ host: h, pool })));
 
 // "The tank pool", but "TheWarehouse pool" when the name already starts with The.
-export const poolTitle = (p) => `${/^[Tt]he(?:[\s_-]|[A-Z])/.test(p.name) ? '' : 'The '}${p.name} ${p.kind === 'zfs' ? 'pool' : 'array'}`;
+// "The tank pool", but "The BigPool" and "The boot-pool" when the name already says it.
+export const poolTitle = (p) => { const word = p.kind === 'zfs' ? 'pool' : 'array'; return `${/^[Tt]he(?:[\s_-]|[A-Z])/.test(p.name) ? '' : 'The '}${p.name}${new RegExp(`${word}$`, 'i').test(p.name) ? '' : ` ${word}`}`; };
 
 // The disk a member path is on, read from the path: /dev/sda3 is on /dev/sda, /dev/nvme0n1p2 on /dev/nvme0n1.
 export const diskOfPath = (p) => /^(\/dev\/(?:sd|vd|hd|xvd)[a-z]+)\d*$/.exec(p || '')?.[1] || /^(\/dev\/nvme\d+n\d+)(?:p\d+)?$/.exec(p || '')?.[1] || null;

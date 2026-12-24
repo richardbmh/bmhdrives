@@ -63,8 +63,8 @@ export function Schedules() {
               <tbody>
                 {schedules.map((s) => (
                   <tr key={s.id} class={can('operator') ? 'link' : ''} onClick={(e) => { if (can('operator') && !e.target.closest('button')) setEdit(s); }}>
-                    <td><span class="main">{s.name}{s.wake_drives ? <> <Pill tone="warning">Wakes Drives</Pill></> : s.wake_after_days ? <> <Pill>Wakes After {s.wake_after_days} Day{s.wake_after_days === 1 ? '' : 's'}</Pill></> : null}</span><span class="sub">{s.kind === 'long' ? 'Long' : 'Short'} self-test, {describe(s).replace(/^./, (x) => x.toLowerCase())}</span></td>
-                    <td class="muted wrap">{targetText(s.targets, hosts)}</td>
+                    <td class="wrap schedule-cell"><span class="main">{s.name}{s.wake_drives ? <> <Pill tone="warning">Wakes Drives</Pill></> : s.wake_after_days ? <> <Pill>Wakes After {s.wake_after_days} Day{s.wake_after_days === 1 ? '' : 's'}</Pill></> : null}</span><span class="sub">{s.kind === 'long' ? 'Long' : 'Short'} self-test, {describe(s).replace(/^./, (x) => x.toLowerCase())}</span></td>
+                    <td class="muted wrap narrow">{targetText(s.targets, hosts)}</td>
                     <td class="muted">{s.enabled && s.next_run ? dateTime(s.next_run) : 'Off'}</td>
                     <td class="muted hide-sm">{s.last_run ? ago(s.last_run) : 'Never'}{s.last_run && s.last_skipped?.length > 0 && (
                       <details class="skipped" onClick={(e) => e.stopPropagation()}><summary>{s.last_skipped.length} skipped</summary><ul>{s.last_skipped.map((x) => <li key={x}>{x}</li>)}</ul></details>

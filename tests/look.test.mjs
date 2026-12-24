@@ -131,6 +131,9 @@ test('pools: a name starting with The, and members named by their drive', async 
   assert.equal(P.poolTitle({ name: 'TheWarehouse', kind: 'zfs' }), 'TheWarehouse pool');
   assert.equal(P.poolTitle({ name: 'tank', kind: 'zfs' }), 'The tank pool');
   assert.equal(P.poolTitle({ name: 'theater', kind: 'zfs' }), 'The theater pool');
+  assert.equal(P.poolTitle({ name: 'BigPool', kind: 'zfs' }), 'The BigPool', 'a name that says pool already');
+  assert.equal(P.poolTitle({ name: 'boot-pool', kind: 'zfs' }), 'The boot-pool');
+  assert.equal(P.poolTitle({ name: 'md0', kind: 'md' }), 'The md0 array');
   assert.equal(P.poolTitle({ name: 'md0', kind: 'raid1' }), 'The md0 array');
   const drives = [{ device: '/dev/sda', serial: '9LG5K2RA' }, { device: '/dev/nvme0n1', serial: 'S5GXNF0R412873' }];
   assert.equal(P.memberDrive({ path: '/dev/sda3' }, drives), drives[0]);
@@ -181,4 +184,12 @@ test('update output: progress redrawn on one line keeps only its last state', as
   assert.equal(U.cleanLogLine('(Reading database ... 5%(Reading database ... 10%(Reading database ... 45678 files and directories currently installed.)'), '(Reading database ... 45678 files and directories currently installed.)');
   assert.equal(U.cleanLogLine('Progress: [ 10%]\rProgress: [ 50%]\rDone'), 'Done');
   assert.equal(U.cleanLogLine('Setting up sudo (1.9.16p2-3+deb13u9) ...'), 'Setting up sudo (1.9.16p2-3+deb13u9) ...');
+});
+
+test('hosts with the same risk keep one order, by name', () => {
+  const v = { kev: 1, critical: 2 };
+  const h = (name) => ({ name, vulns: v, posture: { score: 55 } });
+  const sorted = [h('stanley'), h('Dwight'), h('creed')].sort(U.byRisk).map((x) => x.name);
+  assert.deepEqual(sorted, [h('creed'), h('Dwight'), h('stanley')].sort(U.byRisk).map((x) => x.name));
+  assert.deepEqual(sorted, ['creed', 'Dwight', 'stanley']);
 });

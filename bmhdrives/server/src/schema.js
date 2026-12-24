@@ -168,4 +168,6 @@ export const MIGRATIONS = [
   ['0021-archive-missing-virtual', [
     "UPDATE drives SET archived = 1 WHERE missing = 1 AND archived = 0 AND (model LIKE 'QEMU%' OR model LIKE 'VBOX%' OR model LIKE 'VMware%' OR model LIKE 'Virtual%' OR model LIKE 'Msft Virtual%' OR model LIKE 'Red Hat VirtIO%')",
   ]],
+  // How many vulnerabilities the last scan left out because Debian rates them unimportant.
+  ['0022-vulns-hidden', ['ALTER TABLE hosts ADD COLUMN vulns_hidden INTEGER']],
 ];

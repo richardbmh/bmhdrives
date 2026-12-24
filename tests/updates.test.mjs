@@ -114,6 +114,9 @@ test('a fix is matched to the host’s own release: a Debian 12 fix never counts
   assert.equal(upd.affectedFor(d, 'expat', 'Debian:12').fixed, '2.5.0-1+deb12u6');
   assert.equal(upd.affectedFor(d, 'expat', 'Debian:13').fixed ?? null, null, 'no fix for trixie yet');
   assert.equal(upd.affectedFor(d, 'expat', 'Debian:14'), null, 'another release’s entry is never borrowed');
+  assert.equal(upd.summarizeVuln({ id: 'DEBIAN-CVE-1', affected: [{ package: { name: 'glibc', ecosystem: 'Debian:13' }, ecosystem_specific: { urgency: 'unimportant' } }] }).affected[0].urgency, 'unimportant');
+  const long = upd.summarizeVuln({ id: 'X', summary: 'word '.repeat(80) }).summary;
+  assert.ok(long.length <= 300 && long.endsWith('word…'), long.slice(-20));
   const whole = upd.summarizeVuln({ id: 'GHSA-1', affected: [{ package: { name: 'left-pad', ecosystem: 'npm' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '1.3.0' }] }] }] });
   assert.equal(upd.affectedFor(whole, 'left-pad', 'npm').fixed, '1.3.0');
 });
@@ -136,6 +139,8 @@ test('a virtual machine’s own disks are known as virtual', async () => {
 const VULNS = {
   'DEBIAN-CVE-2024-1111': { id: 'DEBIAN-CVE-2024-1111', modified: '2024-06-01T00:00:00Z', upstream: ['CVE-2024-1111'], summary: 'openssl: a remote crash', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' }], affected: [{ package: { name: 'openssl', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '3.0.11-1~deb12u2' }] }] }] },
   'DEBIAN-CVE-2024-9999': { id: 'DEBIAN-CVE-2024-9999', modified: '2024-06-01T00:00:00Z', upstream: ['CVE-2024-9999'], summary: 'badpkg: a hole in the new version', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }], affected: [{ package: { name: 'badpkg', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '1.1' }] }] }] },
+  // Debian rates this one unimportant for bookworm: left out of the list and the counts.
+  'DEBIAN-CVE-2019-0001': { id: 'DEBIAN-CVE-2019-0001', modified: '2024-01-01T00:00:00Z', upstream: ['CVE-2019-0001'], summary: 'bash: only on another libc', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }], affected: [{ package: { name: 'bash', ecosystem: 'Debian:12' }, ecosystem_specific: { urgency: 'unimportant' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }] }] },
   'DEBIAN-CVE-2023-2222': { id: 'DEBIAN-CVE-2023-2222', modified: '2024-01-01T00:00:00Z', upstream: ['CVE-2023-2222'], summary: 'zlib: a minor issue', affected: [{ package: { name: 'zlib', ecosystem: 'Debian:12' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }] }] },
 };
 before(async () => {
@@ -148,7 +153,7 @@ before(async () => {
         const q = JSON.parse(body).queries;
         osvAsked.push(...q);
         // Like osv.dev: openssl's hole is fixed in 3.0.11-1~deb12u2; badpkg's new version 1.1 brings in an exploited one.
-        res.end(JSON.stringify({ results: q.map((x) => ({ vulns: x.package.name === 'openssl' && x.version !== '3.0.11-1~deb12u2' ? [{ id: 'DEBIAN-CVE-2024-1111', modified: VULNS['DEBIAN-CVE-2024-1111'].modified }] : x.package.name === 'zlib' ? [{ id: 'DEBIAN-CVE-2023-2222', modified: VULNS['DEBIAN-CVE-2023-2222'].modified }] : x.package.name === 'badpkg' && x.version === '1.1' ? [{ id: 'DEBIAN-CVE-2024-9999', modified: VULNS['DEBIAN-CVE-2024-9999'].modified }] : [] })) }));
+        res.end(JSON.stringify({ results: q.map((x) => ({ vulns: x.package.name === 'openssl' && x.version !== '3.0.11-1~deb12u2' ? [{ id: 'DEBIAN-CVE-2024-1111', modified: VULNS['DEBIAN-CVE-2024-1111'].modified }] : x.package.name === 'zlib' ? [{ id: 'DEBIAN-CVE-2023-2222', modified: VULNS['DEBIAN-CVE-2023-2222'].modified }] : x.package.name === 'bash' ? [{ id: 'DEBIAN-CVE-2019-0001', modified: VULNS['DEBIAN-CVE-2019-0001'].modified }] : x.package.name === 'badpkg' && x.version === '1.1' ? [{ id: 'DEBIAN-CVE-2024-9999', modified: VULNS['DEBIAN-CVE-2024-9999'].modified }] : [] })) }));
         return;
       }
       const m = /^\/v1\/vulns\/(.+)$/.exec(req.url);
@@ -205,6 +210,8 @@ test('an update check: pending and security updates, the installed list when it 
   const [ssl, zlib] = d.vulns;
   assert.deepEqual([ssl.vuln_id, ssl.package, ssl.severity, ssl.kev, ssl.fixed, ssl.fix_pending], ['DEBIAN-CVE-2024-1111', 'openssl', 'high', true, '3.0.11-1~deb12u2', true]);
   assert.deepEqual([zlib.package, zlib.fixed, zlib.fix_pending], ['zlib', null, false], 'no fix yet');
+  assert.equal(d.summary.vulns_hidden, 1, 'the one Debian rates unimportant is counted as left out');
+  assert.ok(!d.vulns.some((v) => v.package === 'bash'));
   assert.ok(osvAsked.every((q) => q.package.ecosystem === 'Debian:12' && !JSON.stringify(q).includes('web-ct')), 'only package names and versions leave the server');
   assert.ok(osvAsked.some((q) => q.package.name === 'openssl' && q.version === '3.0.11-1~deb12u1'), 'source packages and their versions');
   const n = osvAsked.length;
@@ -697,4 +704,29 @@ test('a host that boots an older kernel reads restart not needed, with why; the 
   await call('/api/agent/updates', { method: 'POST', token: nas.key, body: { manager: 'truenas', supported: true, installs: false, modes: [], reason: 'appliance', pending: [], error: 'TrueNAS update check failed: spawn midclt ENOENT', reboot: { required: false } } });
   const n = (await call('/api/updates', { token: admin })).data.hosts.find((x) => x.name === 'old-nas');
   assert.equal(n.state, 'failed'); assert.match(n.error, /Pull the new agent image once/); assert.doesNotMatch(n.error, /ENOENT/);
+});
+
+test('a restart with nothing waiting: the agent is told to only restart, the run says so, and shows when the host is back', async () => {
+  const h = await newHost('restart-box');
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, pending: [], reboot: { required: true, reason: 'Kernel 6.8.12-5-pve is installed; 6.8.12-4-pve is running' } } });
+  await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'all', reboot: 'if-needed', confirm: 'restart-box' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const cmd = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((c) => c.action === 'os_update');
+  assert.deepEqual(cmd.args, { run: r.data.run.id, mode: 'all', reboot: 'if-needed', restart_only: true });
+  await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: cmd.id, ok: true, message: 'Restarting' } });
+  await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run: r.data.run.id, offset: 0, log: 'Nothing to install. Restarting if this machine still needs it.\n', done: true, exit: 0, ok: true, pending: 0, security: 0, reboot_required: true, reboot: 'in a minute' } });
+  const run = async () => (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run;
+  const done = await run();
+  assert.equal(done.message, 'Restarting in a minute.');
+  assert.equal(done.host_back, false);
+  assert.equal(done.host_system, undefined, 'only whether it is back, not the host’s details');
+  await new Promise((ok) => setTimeout(ok, 20));
+  await call('/api/agent/report', { method: 'POST', token: h.key, body: { drives: [], system: { hostname: 'restart-box', platform: 'linux', os: 'Debian GNU/Linux 12 (bookworm)', uptime_s: 0 }, agent_version: '0.6.0', agent: agentInfo() } });
+  assert.equal((await run()).host_back, true);
+});
+
+test('a restart with nothing to install is logged as a restart', async () => {
+  const audit = (await call('/api/audit', { token: admin })).data.items.map((e) => e.summary).join('\n');
+  assert.match(audit, /Restarted restart-box, with nothing to install/);
 });

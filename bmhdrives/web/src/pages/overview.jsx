@@ -30,7 +30,7 @@ export function LastTest({ t, supported }) {
   const name = { short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Test';
   const tone = t.status === 'passed' ? 'positive' : t.status === 'failed' ? 'negative' : 'warning';
   // "Passed", and under it "Short, 20 hours ago".
-  return <span class="last-test"><Pill tone={tone} icon={t.status === 'passed' ? 'check' : t.status === 'failed' ? 'alert' : 'close'}>{t.status === 'passed' ? 'Passed' : t.status === 'failed' ? 'Failed' : 'Stopped'}</Pill><span class="sub">{name}{t.finished_at ? <>, <Ago ts={t.finished_at} /></> : null}</span></span>;
+  return <span class="last-test"><Pill tone={tone} icon={t.status === 'passed' ? 'check' : t.status === 'failed' ? 'alert' : 'close'}>{t.status === 'passed' ? 'Passed' : t.status === 'failed' ? 'Failed' : 'Stopped'}</Pill><span class="sub">{name}{t.finished_at ? <>, <Ago ts={t.finished_at} short /></> : null}</span></span>;
 }
 
 export function Warranty({ d }) {
@@ -225,9 +225,10 @@ export function Overview() {
   const attention = o.drives.filter((d) => !d.virtual && (d.missing || d.grade === 'unhealthy' || d.grade === 'replace_soon' || trending(d)))
     .sort((a, b) => (b.grade === 'unhealthy') - (a.grade === 'unhealthy') || b.missing - a.missing || (b.grade === 'replace_soon') - (a.grade === 'replace_soon'));
   const s = search.trim().toLowerCase();
-  const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : filter === 'ssd' ? d.type === 'ssd' || d.type === 'nvme' : d.type === filter))
+  const list = o.drives.filter((d) => (filter === 'all' || (filter === 'attention' ? attention.includes(d) : !d.virtual && d.type === filter))
     && (!s || [d.label, d.model, d.serial, d.device, d.host_name, d.location].some((x) => String(x || '').toLowerCase().includes(s))));
-  // Always offered, so the filter doesn't change shape with the drives you have. SSD includes NVMe drives (they are SSDs).
+  // Always offered, so the filter doesn't change shape with the drives you have. SSD is SATA and SAS SSDs: NVMe drives have their own,
+  // and a virtual machine's disks show only under All.
   const types = ['hdd', 'ssd', 'nvme'];
   const KIND = { hdd: 'hard drives', ssd: 'SSDs', nvme: 'NVMe drives', attention: 'drives that need attention' };
   const reason = (d) => (d.missing ? 'Not in its host’s last report' : d.grade === 'healthy' ? trending(d)?.title && `Trending worse: ${trending(d).title.toLowerCase()}` : (d.reasons?.find((r) => r.level === d.grade) || d.reasons?.[0])?.text);

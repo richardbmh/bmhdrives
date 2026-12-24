@@ -72,10 +72,12 @@ export const clockStr = (hm) => { const [h, m] = String(hm || '').split(':').map
 export const timeStr = (ts) => (ts ? new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
 export const monthLabel = (k, long) => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, long ? { month: 'long', year: 'numeric' } : { month: 'short' }); };
 // Relative times, in sentence case: "just now", "5 min ago", "3 hr ago", "2 days ago".
-export function ago(ts) {
+// short: "40 min ago", "3 hr ago", for narrow table cells.
+export function ago(ts, { short = false } = {}) {
   if (!ts) return 'never';
   const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  const n = (v, unit) => `${v} ${unit}${v === 1 ? '' : 's'} ago`;
+  const SHORT = { minute: 'min', hour: 'hr' };
+  const n = (v, unit) => (short && SHORT[unit] ? `${v} ${SHORT[unit]} ago` : `${v} ${unit}${v === 1 ? '' : 's'} ago`);
   if (s < 45) return 'just now';
   if (s < 3600) return n(Math.max(1, Math.round(s / 60)), 'minute');
   if (s < 86400) return n(Math.round(s / 3600), 'hour');
@@ -86,7 +88,7 @@ export function ago(ts) {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 ? 'numeric' : undefined });
 }
 // A time that says "5 minutes ago" and shows the exact date and time on hover.
-export const Ago = ({ ts }) => (ts ? <time dateTime={new Date(ts).toISOString()} title={new Date(ts).toLocaleString()}>{ago(ts)}</time> : <span>never</span>);
+export const Ago = ({ ts, short }) => (ts ? <time dateTime={new Date(ts).toISOString()} title={new Date(ts).toLocaleString()}>{ago(ts, { short })}</time> : <span>never</span>);
 // Durations: "32 min", "1 hr 15 min", "3 hr".
 export function duration(ms) {
   if (ms == null || ms < 0) return '—';

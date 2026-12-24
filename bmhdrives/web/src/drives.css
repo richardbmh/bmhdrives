@@ -433,3 +433,6 @@ table.rows tr.link:focus-visible td:last-child { box-shadow: inset -2px 2px 0 va
 td.status-cell { min-width: 112px; }
 /* Progress comes once a minute: the bar moves steadily towards each new reading instead of jumping. */
 .running-test .progress > i { transition: width 55s linear; }
+/* A banner that is one reason on its own (a pool that's full or degraded, a failed reading): its icon keeps
+   its gap from the text, and a second line starts under the text, not under the icon. */
+.reason.reasons { gap: 10px; padding: 12px 14px; border-radius: var(--radius-card); }
