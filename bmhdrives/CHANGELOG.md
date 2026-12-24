@@ -25,6 +25,12 @@ Restarts from BmhDrives say what they do and only restart, and fixes from testin
 - Update Agents no longer spins behind its own question: it shows as busy only once you confirm.
 - On a phone, Security Checks and its Show All button share one line.
 
+**Vulnerabilities and Activity**
+
+- Vulnerabilities that Debian rates unimportant for the host's release are left out of the list, the counts and the score, unless they're on the list of exploited vulnerabilities. A line under Known Vulnerabilities says how many were left out. The ratings come in as each vulnerability is looked up again, up to 2,000 per check.
+- A vulnerability's description that's too long ends at a word, with "…".
+- Activity logs a restart with nothing to install as "Restarted (the host), with nothing to install".
+
 ## 1.0.10 (2026-12-23)
 
 Agent updates show their progress, a machine that boots an older kernel no longer asks for another restart, and twelve fixes from testing 1.0.9. Agent 1.0.6: update it from Hosts.

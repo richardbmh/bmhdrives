@@ -270,6 +270,7 @@ function Vulns({ d }) {
       <div class="section-row"><h2>Known Vulnerabilities</h2>{d.vulns_total > 0 && <Seg value={show} onChange={(v) => { setShow(v); setMore(false); }} label="Show" options={[{ value: 'fix', label: `Fix Available ${s.vulns.fixable}` }, ...(s.vulns.total - s.vulns.fixable ? [{ value: 'nofix', label: `No Fix Yet ${s.vulns.total - s.vulns.fixable}` }] : []), ...(s.vulns.kev ? [{ value: 'kev', label: `Exploited ${s.vulns.kev}` }] : []), ...(s.vulns.fixable && s.vulns.fixable < s.vulns.total ? [{ value: 'all', label: `All ${s.vulns.total}` }] : [])]} />}</div>
       <div class="panel">
         {s.vulns_error && <div class="notice warning" style={{ marginBottom: 12 }}>The last lookup on osv.dev failed: {s.vulns_error}</div>}
+        {s.vulns_hidden > 0 && <p class="muted" style={{ margin: '0 0 12px' }}>{s.vulns_hidden.toLocaleString()} more that Debian rates unimportant for this release aren’t listed or counted. Any of them on the list of exploited vulnerabilities still is.</p>}
         {!d.vulns_total ? <Empty icon="shield" title="None Known">{d.ecosystem || ['windows', 'dnf'].includes(s.manager) ? (s.vulns_at ? `Looked up ${ago(s.vulns_at)}.` : null) : 'No vulnerability data for this system, only its security updates.'}</Empty>
           : !list.length ? <Empty icon="check" title={show === 'fix' ? 'No Fixes Out Yet' : 'None'} /> : (
             <div class="table-wrap">
