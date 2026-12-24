@@ -497,14 +497,15 @@ router.post('/api/agents/update', role('admin'), async (req) => {
   const b = await readJson(req).catch(() => ({}));
   const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].slice(0, 500) : [];
   if (!ids.length) throw new HttpError(400, 'Choose the hosts to update.');
-  const sent = []; const failed = []; let version = null;
+  const sent = []; const failed = []; let version = null; let https = 0;
   for (const id of ids) {
     const h = await db.get('SELECT id, name FROM hosts WHERE id = ?', [id]);
     if (!h) { failed.push({ id, error: 'That host wasn’t found.' }); continue; }
-    try { const out = await requestUpdate(h.id); version = out.version || version; sent.push(h.name); } catch (e) { failed.push({ id: h.id, name: h.name, error: e.message }); }
+    try { const out = await requestUpdate(h.id); version = out.version || version; if (out.url) https++; sent.push(h); } catch (e) { failed.push({ id: h.id, name: h.name, error: e.message }); }
   }
   const list = (n) => (n.length <= 1 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
-  if (sent.length) await audit({ req, action: 'host.agent_update', entity_type: 'host', entity_id: sent.length === 1 ? ids[0] : null, summary: `Asked the agent${sent.length === 1 ? '' : 's'} on ${sent.length === 1 ? sent[0] : `${sent.length} hosts`} to update${version ? ` to ${version}` : ''}${sent.length > 1 ? `: ${list(sent)}` : ''}${failed.length ? `. ${failed.length} couldn’t: ${list(failed.map((f) => f.name || f.id))}` : ''}` });
+  const what = [version && `update to ${version}`, https && (version ? `move ${https === sent.length ? 'them' : https} to HTTPS` : 'switch to HTTPS')].filter(Boolean).join(' and ') || 'update';
+  if (sent.length) await audit({ req, action: 'host.agent_update', entity_type: 'host', entity_id: sent.length === 1 ? sent[0].id : null, summary: `Asked the agent${sent.length === 1 ? '' : 's'} on ${sent.length === 1 ? sent[0].name : `${sent.length} hosts`} to ${what}${sent.length > 1 ? `: ${list(sent.map((h) => h.name))}` : ''}${failed.length ? `. ${failed.length} couldn’t: ${list(failed.map((f) => f.name || f.id))}` : ''}` });
   return { sent: sent.length, failed, version };
 });
 router.post('/api/enroll/new', role('admin'), async (req) => {
