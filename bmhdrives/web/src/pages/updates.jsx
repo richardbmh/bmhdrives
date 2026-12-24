@@ -173,7 +173,7 @@ export function HostUpdates({ id, host }) {
       <div class="section-row tab-head">
         <div class="tab-meta">
           {active ? <Pill tone="warning" icon="refresh">{active.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : <UpdateState s={s} />}
-          <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, selfUpdating(s) ? notChecked(s) : s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
+          <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, selfUpdating(s) ? null : s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="actions">
           {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton min={2000} class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
@@ -232,7 +232,7 @@ function Pending({ d }) {
     <>
       <div class="section-row"><h2>Updates Waiting</h2>{d.summary.security > 0 && <Seg value={only ? 'sec' : 'all'} onChange={(v) => setOnly(v === 'sec')} label="Show" options={[{ value: 'all', label: `All ${d.pending.length}` }, { value: 'sec', label: `Security ${d.summary.security}` }]} />}</div>
       <div class="panel">
-        {!d.pending.length ? (selfUpdating(d.summary) ? <Empty icon="lock" title="Updates Itself">{d.summary.manager === 'homeassistant' || d.summary.reason === 'homeassistant' ? 'Home Assistant installs its own updates, so BmhDrives doesn’t see what’s waiting. They’re in Home Assistant’s Settings.' : 'TrueNAS installs its own updates, and this agent can’t ask it what’s waiting.'}</Empty> : d.summary.state === 'failed' ? <Empty icon="alert" title="Not Known">The last check failed, so what’s waiting isn’t known. Check Now tries again.</Empty> : <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty>) : (
+        {!d.pending.length ? (selfUpdating(d.summary) ? <Empty icon="lock" title={`Waiting Updates Are In ${d.summary.manager === 'homeassistant' || d.summary.reason === 'homeassistant' ? 'Home Assistant' : 'TrueNAS'}`}>{d.summary.manager === 'homeassistant' || d.summary.reason === 'homeassistant' ? 'BmhDrives can’t see them from here. Open Settings in Home Assistant to install them.' : 'This agent can’t ask TrueNAS what’s waiting. Open System → Update in TrueNAS to install them.'}</Empty> : d.summary.state === 'failed' ? <Empty icon="alert" title="Not Known">The last check failed, so what’s waiting isn’t known. Check Now tries again.</Empty> : <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Package</th><th>Installed</th><th>New</th><th class="hide-sm">From</th><th /></tr></thead>
@@ -608,6 +608,8 @@ function Policy({ s, host, policy, onChange }) {
   };
   const monthly = a.frequency === 'monthly';
   if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or as a service here, so its updates come through the updates agent on this machine. BmhDrives installs it for you: its updates then show here in place of this row.</p><button class="btn" style={{ justifySelf: 'start' }} onClick={() => setSetup(true)}><Icon name="download" size={16} />Set Up Updates</button>{setup && <SetUpDialog host={s} onClose={() => setSetup(false)} onDone={onChange} />}</Block>;
+  // A host that updates itself already says so in the box above: once is enough.
+  if (selfUpdating(s)) return null;
   if (s.manager && !s.installs) return <Block title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Block>;
   return (
     <Block title="Remote Updates" id="remote-updates">

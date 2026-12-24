@@ -19,7 +19,10 @@ export const GROUPS = [
   ['current', 'Up To Date', () => true],
 ];
 // Worst first: vulnerable hosts by risk, the rest by security updates, then all updates, then name.
-const order = (a, b) => (a.state === 'vulnerable' && b.state === 'vulnerable' ? byRisk(a, b) : (b.security || 0) - (a.security || 0) || (b.pending || 0) - (a.pending || 0) || a.name.localeCompare(b.name));
+// Vulnerable hosts come before the rest in the sort itself: comparing one with an up-to-date host by
+// updates waiting made the order depend on which hosts the sort happened to compare.
+const vulnerable = (h) => h.state === 'vulnerable';
+export const order = (a, b) => (vulnerable(b) - vulnerable(a)) || (vulnerable(a) ? byRisk(a, b) : (b.security || 0) - (a.security || 0) || (b.pending || 0) - (a.pending || 0) || a.name.localeCompare(b.name));
 export const groupHosts = (hosts) => intoGroups([...hosts].sort(order), GROUPS);
 
 // The page's first sentence: the most urgent thing, and where to start.

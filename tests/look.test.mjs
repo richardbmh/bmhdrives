@@ -193,3 +193,16 @@ test('hosts with the same risk keep one order, by name', () => {
   assert.deepEqual(sorted, [h('creed'), h('Dwight'), h('stanley')].sort(U.byRisk).map((x) => x.name));
   assert.deepEqual(sorted, ['creed', 'Dwight', 'stanley']);
 });
+
+test('the Updates list puts the riskiest vulnerable host first, whatever else is on the list', () => {
+  const vuln = (name, critical, score) => ({ name, state: 'vulnerable', pending: 0, vulns: { kev: 1, critical }, posture: { score } });
+  const ok = (name, pending = 0) => ({ name, state: 'current', pending, security: 0, vulns: { kev: 0, critical: 0 }, posture: { score: 100 } });
+  const live = [vuln('DockerII', 15, 59), vuln('Dwight', 38, 55), ok('Home Assistant'), vuln('PBS', 15, 59), vuln('creed', 38, 55),
+    vuln('pdm', 15, 69), vuln('stanley', 42, 55), ok('truenas', 3), ok('truenas II')];
+  const want = ['stanley', 'creed', 'Dwight', 'DockerII', 'PBS', 'pdm'];
+  for (let i = 0; i < 20; i++) {
+    const shuffled = [...live].sort(() => Math.random() - 0.5);
+    const g = U.groupHosts(shuffled).find((x) => x.rows.some((h) => h.state === 'vulnerable'));
+    assert.deepEqual(g.rows.map((h) => h.name), want);
+  }
+});
