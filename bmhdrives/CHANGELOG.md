@@ -15,6 +15,7 @@ Fixes from using 1.0.12 on a live setup. Agent 1.0.10: update it from Hosts, and
 - **A Windows update names its KB once** in notifications.
 - **The browser tab names a host's tab plainly**, such as "truenas · Drives · BmhDrives".
 - **Buy Me A Coffee sits in the sidebar**, above Settings.
+- **"Manually", not "by hand".** A schedule run from Run Now reads "Schedule run manually", and the other places that said "by hand" say "manually" too.
 - **Older update notifications read as new ones do**: "Installed. Restart it to finish." Activity calls a sent summary Weekly Summary.
 - **What's New for 1.0.12 is shorter**, matching its release notes.
 
@@ -25,8 +26,8 @@ Safer updates: test one host first, take a snapshot before installing, hold upda
 **New**
 - **Test One Host First.** Update All can update one host, wait from 1 hour to a day (or until it reports again), and update the rest only if that host installed and is still reporting. If it fails or goes quiet, the rest don't start and you're told.
 - **Snapshot Before Updating.** On a host whose system disk is on ZFS, such as Proxmox on ZFS, BmhDrives takes a snapshot just before installing. The update's output gives the command to roll back. It keeps its own 3 newest and never touches yours. If the snapshot can't be taken, nothing installs. On by default under Settings → General → Updates; needs agent 1.0.9.
-- **Hold Updates.** Before anything installs, BmhDrives checks the new versions on osv.dev. If they bring a vulnerability at the level you choose (known exploited by default), nothing installs, and you're told which vulnerabilities and packages. This covers installs by hand, Update All and schedules. Install Anyway goes ahead.
-- **Quiet Times.** Hours on the days you choose when no host installs or restarts on its own. Scheduled updates wait until the quiet time ends. An install you start by hand still runs.
+- **Hold Updates.** Before anything installs, BmhDrives checks the new versions on osv.dev. If they bring a vulnerability at the level you choose (known exploited by default), nothing installs, and you're told which vulnerabilities and packages. This covers installs manually, Update All and schedules. Install Anyway goes ahead.
+- **Quiet Times.** Hours on the days you choose when no host installs or restarts on its own. Scheduled updates wait until the quiet time ends. An install you start manually still runs.
 - **Check every host on a schedule.** Every Hour, Every 6 Hours, Twice A Day, Every Day, or Custom: every so many hours, or at up to 8 set times.
 - **Automatic Updates on many hosts at once**, from the Updates page: security updates every night, the same with restarts if needed, all updates every Sunday, your own, or off.
 - **Weekly summary.** One notification a week on drive health, vulnerabilities, what installed and which drives to replace next. Turn it on under Settings → General → Weekly Summary, or select Send One Now.

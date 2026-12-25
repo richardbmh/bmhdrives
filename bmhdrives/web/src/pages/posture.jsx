@@ -116,7 +116,7 @@ export function Precheck({ hostId, mode, onResult }) {
           </>
         )
       ) : p.reason && <p class="muted">{p.reason}</p>}
-      {kevIn.length > 0 && <p><strong>Scheduled updates hold these back.</strong> Installing by hand still works; it fixes {f.total} and brings in {kevIn.length} that attackers use, so check the advisories first.</p>}
+      {kevIn.length > 0 && <p><strong>Scheduled updates hold these back.</strong> Installing manually still works; it fixes {f.total} and brings in {kevIn.length} that attackers use, so check the advisories first.</p>}
     </div>
   );
 }

@@ -240,7 +240,7 @@ function Tests({ d }) {
   const outside = d.test_running && !listed.some((t) => ['queued', 'running'].includes(t.status));
   const tests = outside ? [{ id: 'outside', kind: d.test_kind || 'other', source: 'outside', status: 'running', hours: d.power_on_hours ?? null, message: d.test_remaining != null ? `${100 - d.test_remaining}% done` : null }, ...listed] : listed;
   const kind = (t) => ({ short: 'Short', long: 'Long', conveyance: 'Conveyance', offline: 'Offline' }[t.kind] || 'Other');
-  const src = (t) => (t.source === 'schedule' ? (t.requested_by && t.requested_by !== 'schedule' ? 'Schedule run by hand' : 'Scheduled') : { manual: 'Started in BmhDrives', drive: 'Found in the drive’s log', outside: 'Started outside BmhDrives' }[t.source] || t.source);
+  const src = (t) => (t.source === 'schedule' ? (t.requested_by && t.requested_by !== 'schedule' ? 'Schedule run manually' : 'Scheduled') : { manual: 'Started in BmhDrives', drive: 'Found in the drive’s log', outside: 'Started outside BmhDrives' }[t.source] || t.source);
   const tone = { passed: 'positive', failed: 'negative', error: 'negative', running: 'info', queued: '', aborted: '', until_awake: '' };
   const { can } = useApp();
   const waiting = tests.find((t) => t.status === 'until_awake');
