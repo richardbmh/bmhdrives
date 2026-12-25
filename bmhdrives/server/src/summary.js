@@ -11,6 +11,8 @@ const log = logger('summary');
 const DAY = 86400000;
 const n = (x, one, many = `${one}s`) => `${x} ${x === 1 ? one : many}`;
 const list = (a) => (a.length <= 2 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+// "Dwight, creed, PBS and 5 more hosts": the first few by name, the rest counted.
+const some = (a, max = 4, what = 'host') => list(a.length > max ? [...a.slice(0, max - 1), `${a.length - max + 1} more ${what}s`] : a);
 const day = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const monthYear = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 
@@ -26,19 +28,30 @@ export async function weeklyText(now = Date.now()) {
   lines.push(bad.length
     ? `Drives: ${healthy} of ${drives.length} healthy. ${list(bad.slice(0, 3).map((d) => `${name(d)} is ${d.missing ? 'missing' : GRADE_LABEL[d.grade]}`))}${bad.length > 3 ? `, and ${n(bad.length - 3, 'more')}` : ''}.`
     : `Drives: all ${drives.length} healthy.`);
+  // Pools and arrays that aren't healthy: a drive problem the drives' own grades can miss.
+  const pools = [];
+  for (const h of await db.all('SELECT name, storage FROM hosts WHERE storage IS NOT NULL AND disabled = 0')) {
+    const st = JSON.parse(h.storage || 'null') || {};
+    for (const p of [...(st.pools || []), ...(st.arrays || [])]) if (p.health && !/^(online|healthy|clean|active)$/i.test(String(p.health))) pools.push(`${p.name} on ${h.name} is ${String(p.health).toLowerCase()}`);
+  }
+  if (pools.length) lines.push(`Pools: ${list(pools)}.`);
   const tests = await db.get(`SELECT SUM(status = 'passed') AS passed, SUM(status = 'failed') AS failed FROM tests WHERE finished_at >= ?`, [from]);
   if (tests.passed || tests.failed) lines.push(`Self-tests: ${tests.passed || 0} passed${tests.failed ? `, ${tests.failed} failed` : ''}.`);
 
   // Vulnerabilities and updates
   const hosts = await db.all('SELECT id, name, updates FROM hosts WHERE local = 0 AND disabled = 0 ORDER BY name');
-  let crit = 0; let high = 0; let kev = 0; const vulnHosts = [];
+  let crit = 0; let high = 0; let kev = 0; let fixable = 0; const vulnHosts = []; const fixHosts = [];
   for (const h of hosts) {
     const v = await vulnCounts(h.id);
     crit += v.critical; high += v.high; kev += v.kev;
-    if (v.urgent) vulnHosts.push(h.name);
+    const fix = v.kev_pending + v.critical_pending + v.high_pending;
+    fixable += fix;
+    if (v.kev || v.critical || v.high) vulnHosts.push(h.name);
+    if (fix) fixHosts.push(h.name);
   }
+  // Counted once per host: the same hole on two hosts counts twice.
   lines.push(crit || high || kev
-    ? `Vulnerabilities: ${[kev && `${kev} known exploited`, crit && `${crit} critical`, high && `${high} high`].filter(Boolean).join(', ')}${vulnHosts.length ? `, worth acting on with updates on ${list(vulnHosts.slice(0, 4))}${vulnHosts.length > 4 ? ` and ${n(vulnHosts.length - 4, 'more host')}` : ''}` : ''}.`
+    ? `Vulnerabilities: ${list([kev && `${kev} known exploited`, crit && `${crit} critical`, high && `${high} high`].filter(Boolean))} on ${n(vulnHosts.length, 'host')}. ${fixable ? `Waiting updates fix ${fixable} of them, on ${some(fixHosts)}.` : 'No waiting update fixes them yet.'}`
     : 'Vulnerabilities: none critical or high.');
   const runs = await db.all(`SELECT r.status, r.message, h.name FROM update_runs r JOIN hosts h ON h.id = r.host_id WHERE r.finished_at >= ? AND r.status IN ('done','failed')`, [from]);
   const done = [...new Set(runs.filter((r) => r.status === 'done').map((r) => r.name))];
@@ -46,7 +59,7 @@ export async function weeklyText(now = Date.now()) {
   const failed = [...new Set(runs.filter((r) => r.status === 'failed' && !/^Held back/i.test(r.message || '')).map((r) => r.name))];
   const waiting = hosts.map((h) => ({ name: h.name, u: JSON.parse(h.updates || 'null') })).filter((x) => x.u?.security);
   lines.push([
-    done.length ? `Updates: installed on ${list(done.slice(0, 4))}${done.length > 4 ? ` and ${n(done.length - 4, 'more host')}` : ''}` : 'Updates: none installed',
+    done.length ? `Updates: installed on ${some(done)}` : 'Updates: none installed',
     failed.length ? `, failed on ${list(failed)}` : '',
     held.length ? `, held back on ${list(held)}` : '',
     waiting.length ? `. Security updates wait on ${n(waiting.length, 'host')}` : '',
@@ -55,8 +68,15 @@ export async function weeklyText(now = Date.now()) {
 
   // Replacement plan: the next few
   const plan = await replacementPlan(now);
-  const next = plan.drives.filter((d) => d.when != null && d.when <= now + 365 * DAY).slice(0, 3);
-  if (next.length) lines.push(`Replace: ${next.map((d) => `${d.name} (${d.host_name}) ${d.basis === 'now' ? 'now' : `by ${monthYear(d.when)}`}${d.warranty?.covers ? ', under warranty' : ''}`).join('; ')}.`);
+  const now_ = plan.drives.filter((d) => d.basis === 'now');
+  const aged = plan.drives.filter((d) => d.basis === 'aged');
+  const soon = plan.drives.filter((d) => !['now', 'aged'].includes(d.basis) && d.when != null && d.when <= now + 365 * DAY);
+  const parts = [
+    now_.length ? `${some(now_.map((d) => `${d.name} (${d.host_name}${d.warranty?.covers ? ', under warranty' : ''})`), 3, 'drive')} now` : null,
+    soon.length ? `${some(soon.map((d) => `${d.name} (${d.host_name}) by ${monthYear(d.when)}`), 2, 'drive')}` : null,
+  ].filter(Boolean);
+  if (parts.length) lines.push(`Replace: ${parts.join('; ')}.`);
+  if (aged.length) lines.push(`${n(aged.length, 'hard drive')} ${aged.length === 1 ? 'is' : 'are'} past ${plan.hdd_life_years} years of use: worth planning for.`);
 
   return { title: `Your week in BmhDrives, ${day(from)} to ${day(now)}`, message: lines.join('\n'), level: bad.some((d) => d.grade === 'unhealthy' || d.missing) || kev ? 'warning' : 'info' };
 }

@@ -190,7 +190,8 @@ export function cleanCheck(b) {
     error: clip(b.error, 500), took_ms: Number(b.took_ms) || null,
     checks: cleanChecks(b.checks),
     // The ZFS dataset the system disk is on (rpool/ROOT/pve-1), for Snapshot Before Updating.
-    snapshot: /^[\w.:/-]{1,200}$/.test(String(b.snapshot || '')) && !String(b.snapshot).startsWith('-') ? String(b.snapshot) : null,
+    // Not in a container: a Proxmox CT's root is a ZFS dataset too, but only its host can snapshot it.
+    snapshot: b.virt?.kind !== 'container' && /^[\w.:/-]{1,200}$/.test(String(b.snapshot || '')) && !String(b.snapshot).startsWith('-') ? String(b.snapshot) : null,
     installed_hash: /^[a-f0-9]{8,64}$/.test(String(b.installed_hash || '')) ? b.installed_hash : null, installed_count: Number(b.installed_count) || null,
   };
 }
@@ -217,14 +218,16 @@ export async function receiveCheck(host, b) {
   // Updates that weren't waiting at the last check (security ones have their own alert above).
   const before = new Set((old?.pending || []).map((x) => `${x.name}|${x.to}`));
   const fresh_ = old ? c.pending.filter((x) => !x.security && !before.has(`${x.name}|${x.to}`)) : [];
-  if (fresh_.length) await emit('updates_available', { level: 'info', host: fresh, title: `${fresh_.length} new update${fresh_.length === 1 ? '' : 's'} on ${host.name}`, message: fresh_.slice(0, 8).map((x) => `${x.name}${x.to ? ` ${x.to}` : ''}`).join('\n') + (fresh_.length > 8 ? `\n…and ${fresh_.length - 8} more` : '') });
+  if (fresh_.length) await emit('updates_available', { level: 'info', host: fresh, title: `${fresh_.length} new update${fresh_.length === 1 ? '' : 's'} on ${host.name}`, message: fresh_.slice(0, 8).map(pkgLine).join('\n') + (fresh_.length > 8 ? `\n…and ${fresh_.length - 8} more` : '') });
   if (c.security && !old?.security) await emit('updates_security', { level: 'warning', host: fresh, title: `${c.security} security update${c.security === 1 ? '' : 's'} waiting on ${host.name}`, message: securityNames(c) });
   if (c.reboot.required && !old?.reboot?.required) await emit('reboot_needed', { level: 'info', host: fresh, title: `${host.name} needs a restart to finish updates`, message: c.reboot.reason || '' });
   bus.emit('changed', { kinds: ['updates'], host: host.id });
   if (!want) scanHost(host.id).catch((e) => log.warn(`vulnerability scan of ${host.name}: ${e.message}`));
   return { check_hours: await agentCheckHours(), want_installed: want };
 }
-const securityNames = (c) => c.pending.filter((p) => p.security).slice(0, 8).map((p) => `${p.name}${p.to ? ` ${p.to}` : ''}`).join('\n') + (c.security > 8 ? `\n…and ${c.security - 8} more` : '');
+// "openssl 3.0.15"; a Windows update's title already names its KB, so the KB isn't said twice.
+const pkgLine = (p) => `${p.name}${p.to && !String(p.name).includes(p.to) ? ` ${p.to}` : ''}`;
+const securityNames = (c) => c.pending.filter((p) => p.security).slice(0, 8).map(pkgLine).join('\n') + (c.security > 8 ? `\n…and ${c.security - 8} more` : '');
 
 // ---- vulnerabilities of one host -------------------------------------------------------------------------
 const scanning = new Map();
@@ -415,7 +418,7 @@ export async function hostSummary(h, runs = null) {
     vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, vulns_hidden: h.vulns_hidden || 0, modes: u?.modes || [], installs: Boolean(u?.installs),
     allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
     drives_off: info.drives === false, run: run || null, security_since: u?.security_since || null,
-    snapshot: u?.snapshot && p.updatesSnapshot ? u.snapshot : null,
+    snapshot: u?.snapshot && p.updatesSnapshot && hostKind(h).kind !== 'container' ? u.snapshot : null,
     posture: (({ score, grade: g, gain, after, scored }) => ({ score, grade: g, gain, after, scored }))(hostPosture({ s: { state, stale, local: Boolean(h.local) }, v, u, policy, info, p })),
   };
 }
@@ -571,7 +574,7 @@ async function sendRun(run, { anyway = false } = {}) {
   // A restart with nothing waiting runs no package manager on agents that know restart_only (1.0.7 on).
   const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
   // Snapshot Before Updating: where the agent reported a system disk on ZFS (agent 1.0.9 on).
-  const snapshot = !restartOnly && p.updatesSnapshot && Boolean(parseJson(h?.updates, null)?.snapshot);
+  const snapshot = !restartOnly && p.updatesSnapshot && Boolean(parseJson(h?.updates, null)?.snapshot) && hostKind(h || {}).kind !== 'container';
   const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot, ...(restartOnly ? { restart_only: true } : {}), ...(snapshot ? { snapshot: true } : {}) } });
   await db.run("UPDATE update_runs SET status = 'queued', command_id = ?, last_activity = ? WHERE id = ?", [c.id, Date.now(), run.id]);
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });

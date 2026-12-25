@@ -16,7 +16,7 @@ const LABEL = {
   'backup.create': 'Backup Saved', 'backup.delete': 'Backup Deleted', 'backup.download': 'Backup Downloaded', 'backup.restore': 'Backup Restored', 'backup.password': 'Backup Password',
   'schedule.create': 'Schedule Added', 'schedule.update': 'Schedule Changed', 'schedule.delete': 'Schedule Deleted', 'schedule.run': 'Schedule Run',
   'test.start': 'Self-Test', 'test.abort': 'Self-Test Stopped', 'drive.update': 'Drive Details', 'drive.delete': 'Drive Deleted',
-  'updates.run_many': 'Update All', 'updates.check': 'Update Check', 'updates.cancel': 'Update Cancelled', 'host.os_update': 'OS Update',
+  'updates.run_many': 'Update All', 'updates.check': 'Update Check', 'summary.send': 'Weekly Summary', 'updates.cancel': 'Update Cancelled', 'host.os_update': 'OS Update',
   'host.agent_update': 'Agent Update', 'host.update_policy': 'Update Settings', 'host.updates_setup': 'Updates Setup', 'host.delete': 'Host Deleted',
   'enroll.new': 'New Token', 'enroll.update': 'Join Setting', 'host.create': 'Host Added', 'host.key': 'New Key', 'host.layout': 'Bays', 'join.forget': 'Forgot Request',
   'host.enroll': 'Joined', 'host.reenroll': 'Rejoined', 'join.approve': 'Approved', 'join.decline': 'Declined',

@@ -11,6 +11,7 @@ const countOf = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function When({ d }) {
   if (d.basis === 'now') return <Pill tone={d.grade === 'unhealthy' ? 'negative' : 'warning'}>Now</Pill>;
+  if (d.basis === 'aged') return <span class="main">Plan Ahead</span>;
   if (d.when == null) return <span class="faint">No estimate yet</span>;
   return <span class="main">{monthYear(d.when)}</span>;
 }
@@ -28,15 +29,16 @@ export function Plan() {
   const now = Date.now();
   const groups = [
     ['now', 'Replace Now', drives.filter((d) => d.basis === 'now')],
-    ['year', 'Within A Year', drives.filter((d) => d.basis !== 'now' && d.when != null && d.when <= now + 365 * DAY)],
+    ['aged', `Past ${life} Years Of Use`, drives.filter((d) => d.basis === 'aged')],
+    ['year', 'Within A Year', drives.filter((d) => !['now', 'aged'].includes(d.basis) && d.when != null && d.when <= now + 365 * DAY)],
     ['later', 'Later', drives.filter((d) => d.when != null && d.when > now + 365 * DAY)],
     ['unknown', 'No Estimate Yet', drives.filter((d) => d.when == null)],
   ].filter(([, , list]) => list.length);
-  const soon = drives.filter((d) => d.basis === 'now' || (d.when != null && d.when <= now + 365 * DAY));
-  const tb = soon.reduce((a, d) => a + (d.capacity || 0), 0);
-  const lede = !drives.length ? 'Drives show here once a host reports them.'
-    : counts.now ? `${countOf(counts.now, 'drive')} to replace now${counts.year ? `, and ${counts.year} more within a year` : ''}.${tb ? ` That’s ${bytes(tb, 0)} of storage to buy.` : ''}`
-    : counts.year ? `${countOf(counts.year, 'drive')} likely to need replacing within a year${tb ? `, ${bytes(tb, 0)} in all` : ''}.` : 'No drive looks likely to need replacing within a year.';
+  const lede = !drives.length ? 'Drives show here once a host reports them.' : [
+    counts.now ? `${countOf(counts.now, 'drive')} to replace now.` : null,
+    counts.aged ? `${countOf(counts.aged, 'hard drive')} ${counts.aged === 1 ? 'is' : 'are'} past ${life} years of use, so plan for ${counts.aged === 1 ? 'it' : 'them'}.` : null,
+    counts.year ? `${counts.now || counts.aged ? `${counts.year} more` : countOf(counts.year, 'drive')} likely to need replacing within a year.` : null,
+  ].filter(Boolean).join(' ') || 'No drive looks likely to need replacing within a year.';
   return (
     <>
       <div class="title-row">

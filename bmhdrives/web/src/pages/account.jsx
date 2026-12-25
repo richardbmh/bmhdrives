@@ -141,7 +141,7 @@ function TurnOn({ onClose, onDone }) {
         <div class="two-factor-scan">
           <QrCode text={setup.uri} />
           <div>
-            <p>Scan this with an authenticator app, such as 1Password, Google Authenticator or Microsoft Authenticator. Or enter this key by hand:</p>
+            <p>Scan this with an authenticator app, such as 1Password, Google Authenticator or Microsoft Authenticator. Or enter this key manually:</p>
             <CodeBlock code={setup.secret.match(/.{1,4}/g).join(' ')} />
             <Field label="Code From The App">{(id) => <input id={id} class="input code-input" inputMode="numeric" autoComplete="one-time-code" value={code} onInput={(e) => setCode(e.currentTarget.value)} />}</Field>
           </div>

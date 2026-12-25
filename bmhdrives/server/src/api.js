@@ -747,7 +747,7 @@ router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
   const old = updates.updatePolicy(h);
   const body = await readJson(req);
   // Home Assistant's own updates install by hand: no schedule for the machine BmhDrives runs on.
-  if (h.local && body.auto?.enabled) throw new HttpError(400, 'Home Assistant’s updates install by hand from here, not on a schedule.');
+  if (h.local && body.auto?.enabled) throw new HttpError(400, 'Home Assistant’s updates install manually from here, not on a schedule.');
   const next = updates.cleanPolicy(body, old);
   // Turning remote installs on, or a schedule on or wider, needs the password; turning things off never does.
   const wider = (next.allow && !old.allow) || (next.auto.enabled && (!old.auto.enabled || (next.auto.mode === 'all' && old.auto.mode !== 'all') || (next.auto.reboot === 'if-needed' && old.auto.reboot !== 'if-needed')));

@@ -47,38 +47,25 @@ const { hosts } = await get('/api/hosts');
 const drive = (name) => drives.find((d) => d.name === name)?.id || (() => { throw new Error(`No demo drive named ${name}`); })();
 const host = (name) => hosts.find((h) => h.name === name)?.id || (() => { throw new Error(`No demo host named ${name}`); })();
 
+// The pictures in docs/live/ come from a real setup, with serial numbers, addresses and keys blurred,
+// so they aren't retaken here.
 // 3. Each picture: its file in docs/, the route (with |Button to press first, and @width), the theme
 // the height to keep (0 keeps the whole page), and any settings for tools/screenshots.mjs.
 const shots = [
-  ['drives', '/', 'petrol', 0],
   ['test-results', '/', 'petrol', 1000, { NOTICES: '1' }],
-  ['drive', `/d/${drive('Old Archive')}`, 'petrol', 1420],
-  ['attributes', `/d/${drive('Old Archive')}/attributes`, 'petrol', 1260],
   ['trends', `/d/${drive('Backup Disk')}`, 'petrol', 700],
-  ['hosts', '/hosts', 'petrol', 1000],
-  ['host', `/h/${host('garage-nas')}`, 'petrol', 1560],
   ['host-settings', `/h/${host('media-server')}/settings`, 'petrol', 1300],
-  ['add-host', '/hosts/add', 'petrol', 1100],
   ['add-host-vm', '/hosts/add?system=vm', 'petrol', 1100],
-  ['updates', '/updates', 'petrol', 1000],
-  ['update-all', '/updates|Install On 3 Hosts…', 'petrol', 1000],
-  ['updates-host', `/h/${host('pve-01')}/updates`, 'petrol', 0],
-  ['remote-updates', `/h/${host('docs-vm')}/updates`, 'petrol', 0],
+  ['update-all', '/updates|Install Security Updates On 3 Hosts…|Test One Host First', 'petrol', 1000],
+  ['plan', '/plan', 'petrol', 1000],
   ['update-now', `/h/${host('vps-edge')}/updates|Install Updates…`, 'petrol', 1000],
   ['update-run', `/h/${host('web-ct')}/updates|Automatic`, 'petrol', 1000],
   ['telegram', '/alerts/telegram-updates', 'petrol', 1000],
-  ['schedules', '/schedules', 'petrol', 520],
   ['add-schedule', '/schedules|Add Schedule', 'petrol', 880],
-  ['notifications', '/alerts', 'petrol', 1260],
-  ['users', '/users', 'petrol', 1000],
-  ['activity', '/activity', 'petrol', 1000],
   ['about', '/about', 'petrol', 0],
-  ['settings', '/settings/general', 'petrol', 0],
   ['connections', '/settings/connections', 'petrol', 0],
-  ['backups', '/settings/backups', 'petrol', 0],
   ['account', '/account', 'petrol', 0],
   ['two-factor', '/account|Turn On…|=demo-password-1|Continue', 'petrol', 1000],
-  ['themes', '/settings', 'petrol', 1000],
   ['updates-plum', '/updates', 'plum', 1000],
   ['updates-daylight', '/updates', 'daylight', 1000],
   ['updates-drawer', '/updates|Quick look at pve-01', 'petrol', 1000],

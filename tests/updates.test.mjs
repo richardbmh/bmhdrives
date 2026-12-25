@@ -456,7 +456,7 @@ test('a real agent: checks with a stand-in package manager, installs over HTTPS 
   const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
   const zfsLog = path.join(dir, 'zfs.log');
   fs.writeFileSync(path.join(bin, 'findmnt'), '#!/bin/sh\necho "zfs rpool/ROOT/pve-1"\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'zfs'), `#!/bin/sh\necho "$@" >> ${zfsLog}\nif [ "$1" = list ]; then printf 'rpool/ROOT/pve-1@manual\\nrpool/ROOT/pve-1@bmhdrives-a\\nrpool/ROOT/pve-1@bmhdrives-b\\nrpool/ROOT/pve-1@bmhdrives-c\\nrpool/ROOT/pve-1@bmhdrives-d\\n'; fi\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'zfs'), `#!/bin/sh\necho "$@" >> ${zfsLog}\nif [ "$1" = list ] && [ "$3" = -o ]; then echo "$5"; elif [ "$1" = list ]; then printf 'rpool/ROOT/pve-1@manual\\nrpool/ROOT/pve-1@bmhdrives-a\\nrpool/ROOT/pve-1@bmhdrives-b\\nrpool/ROOT/pve-1@bmhdrives-c\\nrpool/ROOT/pve-1@bmhdrives-d\\n'; fi\n`, { mode: 0o755 });
   const a = spawn(process.execPath, ['--no-warnings', path.join(root, 'bmhdrives/agent/agent.js')], {
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BMHDRIVES_ZFS_TEST: '1', BMHDRIVES_IMPORT_ONLY: '', BMHDRIVES_URL: `https://127.0.0.1:${httpsPort}`, BMHDRIVES_PIN: en.tls.pin, BMHDRIVES_KEY: made.data.key, BMHDRIVES_STATE: dir, BMHDRIVES_DRIVES: 'off', BMHDRIVES_UPDATES: 'allow', BMHDRIVES_FAKE_PACKAGES: fake, LOG_LEVEL: 'info', INVOCATION_ID: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -856,6 +856,10 @@ test('the replacement plan: grade now, then trends, then a hard drive’s age, w
   assert.equal(old.basis, 'age'); assert.match(old.why, /^5 years powered on in about 2 years$/);
   assert.equal(planFor({ grade: 'healthy', type: 'hdd', power_on_hours: 3 * 8766 }, { now, maxAgeYears: 4 }).why, '4 years powered on in about 12 months');
   assert.deepEqual(planFor({ grade: 'healthy', type: 'nvme', wear_pct: 3 }, { now }).when, null);
+  const aged = planFor({ grade: 'healthy', type: 'hdd', power_on_hours: 6 * 8766 + 10 }, { now });
+  assert.deepEqual([aged.basis, aged.why], ['aged', '6 years powered on, past the 5 when failure rates climb']);
+  const deg = planFor({ grade: 'healthy', type: 'hdd', power_on_hours: 6 * 8766 }, { now, pool: { name: 'TheWarehouse', state: 'Degraded' } });
+  assert.deepEqual([deg.basis, deg.why], ['now', 'Degraded in TheWarehouse, though its own health reads fine']);
   const plan = (await call('/api/plan', { token: admin })).data;
   assert.ok(Array.isArray(plan.drives) && 'counts' in plan);
 });
@@ -903,9 +907,13 @@ test('Quiet Times hold scheduled updates; Snapshot Before Updating is asked for 
   const bad = await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { quietTimes: [{ days: [9], from: '22:00', to: '07:00' }] } });
   assert.equal(bad.status, 400);
   const h = await newHost('zfs-pve');
-  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, snapshot: 'rpool/ROOT/pve-1' } });
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, snapshot: 'rpool/ROOT/pve-1', virt: { kind: 'machine', type: null } } });
   await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
   assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.snapshot, 'rpool/ROOT/pve-1');
+  // A Proxmox CT's root is a ZFS dataset too, but only its host can snapshot it: not asked for.
+  const ct = await newHost('zfs-ct');
+  await call('/api/agent/updates', { method: 'POST', token: ct.key, body: { ...CHECK, snapshot: 'rpool/data/subvol-104-disk-0', virt: { kind: 'container', type: 'lxc' } } });
+  assert.equal((await call(`/api/hosts/${ct.id}/updates`, { token: admin })).data.summary.snapshot, null);
   const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve' } });
   const cmd = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
   assert.equal(cmd.args.snapshot, true);

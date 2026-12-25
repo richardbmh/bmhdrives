@@ -2,97 +2,116 @@
 
 # BmhDrives
 
-**Drive health for every host you own. Free and open source.**
+**Drive health and OS updates for every machine you own. Free and open source.**
 
-BmhDrives reads the SMART data of every hard drive, SSD and NVMe drive on your network and grades each one **Healthy**, **Replace Soon** or **Unhealthy**, with the reasons in plain words. It keeps each drive's history, runs short and long self-tests when you ask or on a schedule, shows each drive in the bay it sits in, and tracks warranties. Notifications go out through email, Discord, Telegram, a webhook or Home Assistant.
+BmhDrives watches the hard drives, SSDs and NVMe drives on your network, and the updates and known vulnerabilities of the machines they sit in. It grades each drive **Healthy**, **Replace Soon** or **Unhealthy** with the reasons in plain words, runs self-tests on a schedule, and tells you which drive to replace next. It installs OS updates on the hosts you allow, manually or on a schedule, and checks the new versions for known vulnerabilities first.
 
-BmhDrives runs on its own and doesn't need Home Assistant. If you do use Home Assistant, it fits in too: every drive becomes a device with sensors and self-test buttons, and every schedule becomes a switch.
+It runs on its own, in Docker, with Node.js, or as a Home Assistant app. Small agents report to it from Linux, Proxmox VE, TrueNAS, Unraid, Windows, macOS, Docker and Home Assistant, and from VMs, containers and VPSes for their updates.
 
-The server runs in Docker (recommended), with Node.js, or as a Home Assistant app. Small agents report to it from:
+## Overview
 
-- Linux, Proxmox VE, TrueNAS and Unraid
-- Windows and macOS
-- Docker and Home Assistant
+<p align="center"><img src="docs/live/drives.jpg" alt="The Drives page on a real setup: 17 of 18 drives healthy, a degraded pool on truenas and a pool 97% full, and one SSD to replace soon" width="900"><br><sub><b>Drives.</b> Every drive on every host, graded in plain words, with the one to look at first.</sub></p>
 
-<p align="center"><img src="docs/screenshot-drives.png" alt="The Drives page: 14 drives on 5 hosts, two of them needing attention, with the NAS bays and recent activity below" width="900"></p>
+<table>
+<tr>
+<td width="50%"><img src="docs/live/drive.jpg" alt="A drive's page: healthy, its temperature, power-on time and a week of temperatures"><br><sub><b>A drive.</b> Its grade and why, trends, temperatures and wear over time.</sub></td>
+<td width="50%"><img src="docs/live/host.jpg" alt="A TrueNAS host with a degraded pool and the drive at fault"><br><sub><b>A host.</b> Its drives, pools, volumes and bays, with the drive at fault named.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/live/updates.jpg" alt="The Updates page: a security score of 69 and the vulnerable hosts first"><br><sub><b>Updates.</b> Every host's updates and known vulnerabilities, worst first, with a security score.</sub></td>
+<td><img src="docs/live/host-updates.jpg" alt="A Proxmox host's updates: its score, vulnerabilities and security checks"><br><sub><b>A host's updates.</b> Its score, what's waiting, and the security checks it fails.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshot-update-all.png" alt="Update All, testing one host first (demo)"><br><sub><b>Update All.</b> Many hosts in turn, testing one host first (demo).</sub></td>
+<td><img src="docs/live/automatic-updates.jpg" alt="Automatic Updates on ten hosts"><br><sub><b>Automatic Updates.</b> Security updates every night, on the hosts you choose.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshot-plan.png" alt="The Replacement Plan (demo)"><br><sub><b>Replacement Plan.</b> Which drive to replace next, with its warranty (demo).</sub></td>
+<td><img src="docs/live/themes.jpg" alt="Eleven themes"><br><sub><b>Eleven themes,</b> eight dark and three light, and a layout for phones.</sub></td>
+</tr>
+</table>
 
-<p align="center"><sub>Every screenshot comes from the demo in <code>tools/demo.mjs</code>. Its hosts, drives, people and serial numbers are made up.</sub></p>
+<p align="center"><sub>Most screenshots come from a real home lab running BmhDrives, with serial numbers, addresses and keys blurred. The ones from the made-up demo in <code>tools/demo.mjs</code> say so.</sub></p>
 
 ## Contents
 
-- [What BmhDrives does](#what-bmhdrives-does)
-- [Get started](#get-started)
-  1. [Install the server](#1-install-the-server): with [Docker](#option-1-docker-recommended), [Node.js](#option-2-nodejs-directly) or [from Home Assistant](#option-3-install-from-home-assistant)
-  2. [Sign in for the first time](#2-sign-in-for-the-first-time)
-  3. [Add your hosts](#3-add-your-hosts)
-  4. [Schedule self-tests](#4-schedule-self-tests)
-  5. [Get notified](#5-get-notified)
-  6. [Add users](#6-add-users)
-  7. [Back up](#7-back-up)
-- [Using BmhDrives](#using-bmhdrives): every page, what it shows and what you can do there
-- [Grades](#grades) and [Trends](#trends): how BmhDrives judges a drive
+Start at Part 1 and stop when you have what you need. The first part takes about fifteen minutes.
+
+**Part 1. Get started**
+1. [Install the server](#1-install-the-server): [Docker](#docker-recommended), [Node.js](#nodejs) or [Home Assistant](#home-assistant-app)
+2. [Sign in for the first time](#2-sign-in-for-the-first-time)
+3. [Add your first host](#3-add-your-first-host)
+4. [Five minutes more](#4-five-minutes-more): self-tests, a notification channel and a backup
+
+**Part 2. Your drives**
+- [The Drives page](#the-drives-page), [a drive's page](#a-drives-page) and [its SMART data](#smart-attributes)
 - [Self-tests and schedules](#self-tests-and-schedules)
-- [Drive care and recommended settings](#drive-care-and-recommended-settings)
-- [Bays](#bays), the [Replacement plan](#replacement-plan) and [Warranty and drive details](#warranty-and-drive-details)
-- [Host updates and vulnerabilities](#host-updates-and-vulnerabilities): OS updates, CVEs, the security score and checks, Update All and Automatic Updates, and VMs, containers and VPSes
-- [Notification channels](#notification-channels)
+- [Grades](#grades) and [trends](#trends)
+- [Hosts, pools and bays](#hosts-pools-and-bays)
+- [The Replacement Plan](#the-replacement-plan) and [warranties](#warranty-and-drive-details)
+
+**Part 3. Updates and security**
+- [The Updates page](#the-updates-page) and [a host's updates](#a-hosts-updates)
+- [Install updates manually](#install-updates-manually)
+- [Update All](#update-all), with [Test One Host First](#test-one-host-first)
+- [Automatic Updates](#automatic-updates)
+- [The safety nets](#the-safety-nets): held updates, snapshots and quiet times
+- [The security score](#the-security-score)
+
+**Part 4. Stay informed**
+- [Notifications](#notifications) and [the weekly summary](#the-weekly-summary)
 - [Home Assistant](#home-assistant)
-- [Backup and restore](#backup-and-restore)
-- [Encryption](#encryption), [Keep agents up to date](#keep-agents-up-to-date), [Ports and connections](#ports-and-connections) and [Security](#security)
+
+**Part 5. Run it well**
+- [Users, roles and two-factor sign-in](#users-roles-and-two-factor-sign-in)
+- [Backups](#backups)
+- [Themes and phones](#themes-and-phones), [Activity](#activity) and [new versions](#new-versions)
+
+**Part 6. Advanced**
+- [Every platform's install command](#every-platforms-install-command)
+- [VMs, containers and VPSes](#vms-containers-and-vpses), [the server's own machine](#the-servers-own-machine) and [TrueNAS](#truenas-updates)
+- [How remote updates work](#how-remote-updates-work), [restarts and kernels](#restarts-and-kernels)
+- [Drive care and sleeping drives](#drive-care-and-sleeping-drives)
+- [Encryption](#encryption), [ports and connections](#ports-and-connections), [keeping agents up to date](#keeping-agents-up-to-date) and [security](#security)
 - [Settings reference](#settings-reference)
-- [Troubleshooting](#troubleshooting)
-- [Remove an agent](#remove-an-agent)
-- [Support, credits and license](#support)
+- [Troubleshooting](#troubleshooting) and [removing an agent](#removing-an-agent)
 
-## What BmhDrives does
+[Support BmhDrives](#support-bmhdrives) · [Credits](#credits) · [License](#license)
 
-BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutiny) (see [Credits](#credits)). Here's what it gives you:
+## What it does
 
-- **Trends that look ahead.** From each drive's own history, BmhDrives works out how fast an SSD is using up its rated life, whether damaged sectors keep growing, and whether a drive runs warmer than it did. At that pace, it says when the drive will cross into Replace Soon or Unhealthy: *Unhealthy in about 5 weeks at this pace*. A new warning trend sends a notification.
-- **A Replace Soon grade.** It flags drives that aren't failing yet but are getting close:
-  - sectors being reallocated right now
-  - SSDs near the end of their rated life
-  - drives running hot
-  - attributes in the range where many drives fail within a year
+**For your drives**
+- **Plain-word grades.** Every drive is Healthy, Replace Soon or Unhealthy, with each reason spelled out, for example *Reallocated Sectors Count: 8 more replaced sectors in 30 days (8 total)*, and what to do next.
+- **Trends that look ahead.** From each drive's own history, BmhDrives works out when it will cross into a worse grade at its current pace: *Unhealthy in about 5 weeks at this pace*.
+- **Self-tests from anywhere,** manually or on a schedule, without waking a sleeping hard drive unless you say so.
+- **A Replacement Plan** that lists every drive by when it will likely need replacing, with its warranty and the storage to buy.
+- **Pools, RAID and bays.** ZFS pools and Linux RAID with their health, how full each volume is, and each host drawn as it looks, with every bay lit by its drive's health.
 
-  It raises fewer false alarms than a raw threshold. One odd reading on a brand-new drive is a note, not a warning.
-- **Reasons, not numbers.** Every grade lists why, for example *Reallocated Sectors Count: 8 more replaced sectors in 30 days (8 total)*, and what to do next.
-- **Self-tests from anywhere.** Start or stop a short or long self-test from BmhDrives or Home Assistant. Watch its progress and see its result in the drive's history. Schedule self-tests daily, weekly, or every 1 to 12 months, for all drives, chosen hosts, kinds of drive or single drives.
-- **Easy on your drives.**
-  - By default, a hard drive is read only while it's already spinning. BmhDrives never wakes one up just to read it.
-  - A scheduled self-test can wait until a hard drive spins up on its own.
-  - **Settings → About** checks your settings against the recommendations.
-- **Bays.** Draw each host as it looks: a desktop NAS, a rack server or a PC. Each bay lights up with its drive's health, and notifications say which tray to pull.
-- **Warranty and ownership.** Each drive keeps its purchase date, seller, price, warranty, location and notes. You get a reminder before the warranty ends.
-- **Pools, RAID and volumes.** Each host shows its ZFS pools, its Linux RAID arrays and how full each volume is. A pool or array that turns degraded shows at the top of the Drives page with the drive at fault, and sends a **Pool Degraded** notification.
-- **No agent on the server's own host.** The BmhDrives server reads its own drives directly.
-- **Agents that need no open port.** Agents connect out to BmhDrives and long-poll for commands, so nothing listens on the hosts with the drives.
-- **Encrypted agents with one-click updates.** Agent connections are encrypted and pinned to the server's key by default. Updates are one click and are checked against checksums.
-- **Backup and restore.** Download one file, encrypted if you like, and keep daily backups. Restoring needs no restart.
-- **Host updates and vulnerabilities, in one place.** Every host's OS and package updates, which are security updates, which known vulnerabilities (CVEs) affect what it runs, and whether it needs a restart. Update one host, Update All in turn, or set Automatic Updates, on hosts you allow. VMs, Proxmox containers and VPSes join too, for their updates alone.
-- **Eleven themes.** Petrol by default, seven more dark ones and three light ones, picked under **Settings → Appearance** or set to follow your device. Every page looks the same in each, and all text is checked to be easy to read.
-- **Two-factor sign-in.** Anyone can add a code from an authenticator app to their password, with one-time recovery codes. Steps a stolen session shouldn't take alone, like the first install on a host, making an API key or downloading a backup, ask for the password again.
-- **A security score for every host.** Updates, vulnerabilities and two dozen read-only checks of how each machine is set up (SSH, accounts, firewall, encryption, Defender, Gatekeeper and more) add up to a score and a grade, with the patches that would raise it most, a 30-day trend, and how to fix each failed check. Before anything installs, the new versions are checked for known vulnerabilities.
+**For your machines**
+- **Updates and vulnerabilities in one place.** Every host's waiting updates, which are for security, which known vulnerabilities (CVEs) affect it, and whether it needs a restart.
+- **Install from BmhDrives** on hosts that allow it: one host, Update All in turn with a test host first, or Automatic Updates on a schedule.
+- **Safety nets.** New versions are checked for known vulnerabilities before anything installs, Proxmox and other ZFS hosts get a snapshot first, and quiet times keep installs out of your working hours.
+- **A security score** for every host, from its updates and two dozen read-only checks of how it's set up.
 
-## Get started
+**For you**
+- **Notifications** by email, Discord, Telegram, webhook or Home Assistant, and **a weekly summary**.
+- **Home Assistant devices** for every drive, with sensors and self-test buttons, if you use it.
+- **Users and roles,** optional two-factor sign-in, an Activity log, encrypted backups and eleven themes.
+- **Nothing listens on your hosts.** Agents connect out to the server over HTTPS pinned to its key, and never write to a drive.
 
-Setting up takes seven steps. Only the first three are needed to see your drives:
+BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutiny); see [Credits](#credits).
 
-1. [Install the server](#1-install-the-server) on one machine, with Docker (recommended), Node.js or a Home Assistant app.
-2. [Sign in for the first time](#2-sign-in-for-the-first-time) and create the administrator.
-3. [Add your hosts](#3-add-your-hosts): copy one command onto each machine with drives, then approve it.
-4. [Schedule self-tests](#4-schedule-self-tests) with one button.
-5. [Get notified](#5-get-notified) when a drive needs you.
-6. [Add users](#6-add-users) for the people who should see or run BmhDrives.
-7. [Back up](#7-back-up) BmhDrives itself.
+---
 
-### 1. Install the server
+# Part 1. Get started
+
+## 1. Install the server
 
 The server keeps the database, grades the drives, runs schedules, sends notifications and serves the web app. It also reads the drives of the machine it runs on, so that machine needs no agent. Pick one way to run it.
 
-#### Option 1: Docker (recommended)
+### Docker (recommended)
 
-Docker is the simplest way to run BmhDrives, on any Linux machine, NAS or server that runs Docker. You need Docker with Docker Compose.
+You need a Linux machine, NAS or server with Docker and Docker Compose.
 
 ```sh
 git clone https://github.com/richardbmh/bmhdrives.git
@@ -101,109 +120,552 @@ docker compose up -d
 docker compose logs bmhdrives | grep "setup code"
 ```
 
-Then open `http://THIS-MACHINE:8097` and [sign in for the first time](#2-sign-in-for-the-first-time).
+The last line prints an 8-digit **setup code**. Keep it for the next step, then open `http://THIS-MACHINE:8097`.
 
-The container reads the host's own drives, so it runs with `--privileged` and with `/dev` mounted. If it shouldn't read them, remove those lines from `docker-compose.yml` and set `LOCAL_DRIVES=off`. The database, the HTTPS key and the daily backups are in the `data` folder next to `docker-compose.yml`.
+Good to know:
+- The container reads the machine's own drives, so it runs privileged with `/dev` mounted. If it shouldn't, remove those lines from `docker-compose.yml` and set `LOCAL_DRIVES=off`.
+- It also sets up updates for the machine it runs on (`HOST_UPDATES: auto` with `pid: host`). Remove both to keep the container away from the machine's processes; see [the server's own machine](#the-servers-own-machine).
+- Everything lives in the `data` folder next to `docker-compose.yml`: the database, the HTTPS key and the nightly backups.
+- **To update BmhDrives**, run `git pull && docker compose up -d --build`.
 
-If you use Home Assistant and want your drives in it too (optional):
+### Node.js
 
-1. In BmhDrives, create an API key under **Settings → Connections → API Keys**, with access *View And Run Self-Tests*.
-2. Install the integration in Home Assistant (see [Home Assistant](#home-assistant)), then add it with the server's address and that key.
-
-To update, run `git pull && docker compose up -d --build`.
-
-#### Option 2: Node.js directly
-
-This needs Node.js 22.13 or newer and smartmontools 7 or newer:
+You need Node.js 22.13 or newer and smartmontools 7 or newer:
 
 ```sh
-cd bmhdrives/web && npm ci && npx vite build
+git clone https://github.com/richardbmh/bmhdrives.git
+cd bmhdrives/bmhdrives/web && npm ci && npx vite build
 cd ../server && npm ci --omit=dev && sudo npm start
 ```
 
-`sudo` is needed only to read this machine's own drives. With `LOCAL_DRIVES=off`, any user can run it.
+`sudo` is needed only to read this machine's own drives. With `LOCAL_DRIVES=off`, any user can run it. The setup code is printed in its output.
 
-#### Option 3: Install from Home Assistant
+### Home Assistant app
 
-Use this if you run Home Assistant OS or Supervised and want BmhDrives inside it. BmhDrives doesn't need Home Assistant, and Docker works with Home Assistant too.
+Use this if you run Home Assistant OS or Supervised and want BmhDrives inside it. BmhDrives doesn't need Home Assistant, and Docker works alongside Home Assistant too.
 
-**1. Open Settings, then Apps.**
+1. **Open Settings, then Apps.**
 
-<p align="center"><img src="docs/ha-install-1-apps.png" alt="Home Assistant's Settings, with Apps selected" width="600"></p>
+   <img src="docs/ha-install-1-apps.png" alt="Home Assistant's Settings, with Apps selected" width="560">
 
-**2. Select Install app, at the bottom right.** The app store opens.
+2. **Select Install app**, at the bottom right.
 
-<p align="center"><img src="docs/ha-install-2-install-app.png" alt="The Install app button" width="300"></p>
+   <img src="docs/ha-install-2-install-app.png" alt="The Install app button" width="280">
 
-**3. Open the ⋮ menu at the top right, and select Repositories.**
+3. **Open the ⋮ menu at the top right, and select Repositories.**
 
-<p align="center"><img src="docs/ha-install-3-repositories.png" alt="The menu with Check for updates, Repositories and Registry credentials" width="300"></p>
+   <img src="docs/ha-install-3-repositories.png" alt="The menu with Check for updates, Repositories and Registry credentials" width="280">
 
-**4. Add this repository:** paste `https://github.com/richardbmh/bmhdrives`, select **Add**, and close the window once it shows in the list.
+4. **Add** `https://github.com/richardbmh/bmhdrives`, then close the window once it's in the list.
 
-<p align="center"><img src="docs/ha-install-4-added.png" alt="The BmhDrives repository in the list of repositories" width="300"></p>
+   <img src="docs/ha-install-4-added.png" alt="The BmhDrives repository in the list of repositories" width="280">
 
-**5. Search the app store for BmhDrives**, and select the **BmhDrives** app.
+5. **Search for BmhDrives** and pick the **BmhDrives** app.
 
-<p align="center"><img src="docs/ha-install-5-search.png" alt="Two apps found: BmhDrives and BmhDrives Agent" width="600"></p>
+   <img src="docs/ha-install-5-search.png" alt="Two apps found: BmhDrives and BmhDrives Agent" width="560">
 
-- **BmhDrives** is the server. Pick it if BmhDrives should run inside Home Assistant.
-- **BmhDrives Agent** is only for when the server already runs somewhere else, such as in Docker. It sends this Home Assistant machine's drives to that server. See [Add your hosts](#3-add-your-hosts).
+   - **BmhDrives** is the server. Pick it to run BmhDrives inside Home Assistant.
+   - **BmhDrives Agent** is only for when the server runs somewhere else, such as in Docker. It sends this Home Assistant machine's drives to that server.
 
-**6. Select Install.** Then, in the app's **Info** tab:
+6. **Select Install.** Then, in the app's **Info** tab, turn off **Protection Mode** (reading drives needs raw access to them), make sure **Show in sidebar** is on, and select **Start**.
+7. **Open Drives in the sidebar.** Home Assistant signs you in.
 
-1. Turn off **Protection Mode**. Reading drives needs raw access to them.
-2. Make sure **Show in sidebar** is on, then select **Start**.
+To update, open the app in **Settings → Apps** and select **Update** when one is offered. Home Assistant's own backups include the app and its data.
 
-**7. Open Drives in the sidebar.** Home Assistant signs you in, and the first Home Assistant administrator to open it becomes BmhDrives' administrator (see [Sign in for the first time](#2-sign-in-for-the-first-time)).
+## 2. Sign in for the first time
 
-**8. To see your drives as Home Assistant devices (optional)**, install the integration (see [Home Assistant](#home-assistant)). Home Assistant then offers it under **Settings → Devices & services → Discovered**. Select **Add**. There's no key to copy.
+**With Docker or Node.js**, open `http://THIS-MACHINE:8097`:
 
-To update, open the app in **Settings → Apps** and select **Update** when one is offered. Home Assistant's own backups include the BmhDrives app and its data.
+1. The browser moves to `https://THIS-MACHINE:8443` and warns that the certificate isn't trusted. That's BmhDrives' own certificate, made on first start; accept it, or see [Encryption](#encryption) to avoid the warning.
+2. **Set Up BmhDrives** asks for the **Setup Code** from the log, then a **Username**, **Your Name** and a **Password** of at least 8 characters, twice. The code is there so that nobody else on your network can claim the server first.
+3. You land on **Drives**. The server's own drives appear after its first reading, within a minute or two.
 
-### 2. Sign in for the first time
+Or set `ADMIN_PASSWORD` (and `ADMIN_USERNAME`, `admin` by default) before the first start. That account must choose a new password at its first sign-in.
 
-**With Docker or Node.js**, open `http://THIS-MACHINE:8097` in a browser:
+**In the Home Assistant app**, open **Drives** in the sidebar. There's no password to make: the first Home Assistant administrator to open it becomes BmhDrives' administrator, and everyone after joins as a viewer. To make the first administrator another way, set `admin_password` in the app's **Configuration** tab before the first start.
 
-1. The browser moves to `https://THIS-MACHINE:8443`, and warns that the certificate isn't trusted. That's BmhDrives' own certificate; see [Encryption](#encryption) for why and how to avoid the warning.
-2. The **Set Up BmhDrives** page asks you to create the administrator account:
-   - **Setup Code**: 8 digits printed in the server's log. With Docker, `docker compose logs bmhdrives | grep "setup code"` shows it. Anyone who could reach the page first would otherwise own the server, so the code is needed even on the server itself.
-   - **Username**, **Your Name**, **Password** (at least 8 characters) and **Confirm Password**.
-3. You're signed in, on the **Drives** page, in the Petrol theme. The server's own drives appear after its first reading. Pick another theme under **Settings → Appearance**, and turn on two-factor sign-in under **Account** (see [Two-factor sign-in](#two-factor-sign-in)).
+## 3. Add your first host
 
-Or set `ADMIN_PASSWORD` before the first start. That creates the user `admin` (or `ADMIN_USERNAME`) with that password, and asks you to choose a new one at the first sign-in.
+A **host** is any machine BmhDrives watches. The server's own machine is already one. For every other machine, you run one command on it, then approve it.
 
-**In the Home Assistant app**, open **Drives** in Home Assistant's sidebar. Home Assistant signs you in, so there's no password to make:
+<p align="center"><img src="docs/live/add-host.jpg" alt="Add Host: nine systems to pick from, the server's address, Encrypt With HTTPS, Remote Updates, and the one command to copy" width="900"></p>
 
-- The first Home Assistant **administrator** to open it becomes BmhDrives' administrator.
-- Everyone else who opens it joins as a **viewer**. An administrator can give them another role under **Settings → Users** (see [Add users](#6-add-users)).
-- To make the first administrator another way, set `admin_password` in the app's **Configuration** tab before the first start.
+1. Open **Hosts → Add Host**.
+2. **Pick what the host runs:** Linux, Proxmox VE, a VM, CT or VPS (updates only), macOS, Windows, Docker, TrueNAS, Unraid or Home Assistant.
+3. **Check the BmhDrives Address.** It's the address the host uses to reach the server; use the IP address if names don't resolve on your network. Leave **Encrypt With HTTPS** on.
+4. **Choose Remote Updates.** **Allow** (the default) lets BmhDrives install this host's OS updates when you ask. **Ask On The Host** asks whoever runs the command. **Don't Allow** makes it report only. You can change this later.
+5. **Copy the command and run it on the host.** On Linux and Proxmox, run it as root (on Proxmox, in the node's **Shell**). On Windows, in Windows PowerShell as administrator. On macOS, in Terminal as yourself. Docker, TrueNAS and Home Assistant get their own steps on the page.
+6. **Approve it.** Within seconds a card appears at the top of Drives, Hosts and Add Host, such as **pve-01 wants to join BmhDrives with 4 drives**, with what it runs and the address it asked from. Select **Approve**.
 
-### 3. Add your hosts
+The host and its drives appear right away. **You should now see** the host on **Hosts**, its drives on **Drives**, and its updates on **Updates** once it has checked them.
 
-A *host* is any machine whose drives BmhDrives watches. The server's own machine is already one. For every other machine, you install a small agent with one command, and approve it.
+<p align="center"><img src="docs/live/hosts.jpg" alt="Hosts: 13 hosts, all connected and encrypted, two needing a hand: a TrueNAS with a degraded pool and a Home Assistant agent to update" width="900"></p>
 
-Administrators add hosts with **Hosts → Add Host**:
+Why the approval? The command carries an **Enrollment Token** (`bde_…`) that only lets a machine *ask* to join. Nothing joins until an administrator says yes, and each approved host gets its own **Agent Key** (`bda_…`). **Decline** keeps a machine out; it's listed under **Declined**, where **Allow Again** lets it ask again. The command also carries the server's **key pin**, so the agent talks only to your server. See [every platform's install command](#every-platforms-install-command) for the details of each system.
 
-1. Pick what the host runs.
-2. Copy the one command shown.
-3. Paste it on that host.
+Repeat for each machine. A Proxmox cluster needs the command once on each node; its VMs and containers can join too, for their updates alone (see [VMs, containers and VPSes](#vms-containers-and-vpses)).
 
-The command carries three things:
+## 4. Five minutes more
 
-- the server's address
-- an **Enrollment Token** (`bde_…`)
-- the **key pin** of BmhDrives' certificate, when HTTPS is on (the default)
+These three steps make BmhDrives look after things without you.
 
-The token only lets a machine **ask** to join. Nothing joins until an administrator says yes:
+**Schedule self-tests.** Open **Schedules** and select **Add Recommended Schedules**: a short self-test every Sunday at 3:00 AM and a long one every 3 months on the first Saturday at 1:00 AM, on all drives. Both wait for a sleeping hard drive to spin up on its own. See [Self-tests and schedules](#self-tests-and-schedules).
 
-1. The agent starts and asks to join. At the top of the **Drives**, **Hosts** and **Add Host** pages, administrators see a card such as **pve-01 wants to join BmhDrives with 4 drives**, with what it runs, the address it asked from, and when.
-2. Select **Approve**, and it joins within seconds: it gets its own **Agent Key** (`bda_…`), and the host and its drives appear. Select **Decline**, and it gets no key and can't join.
-3. Declined machines are listed under **Declined** on the Hosts page. **Allow Again** lets one ask again.
+**Get notified.** Open **Settings → Notifications → Add Channel**, pick Email, Discord, Telegram, a webhook or Home Assistant, and select **Save And Send Test**. The important notifications are ticked for you. See [Notifications](#notifications).
 
-While it waits, the agent asks again every few seconds and reads nothing. A request that nobody answers is dropped once its agent has stopped asking for a week. The notification **A machine asks to join BmhDrives** (on by default) tells you when one is waiting.
+**Back up.** Open **Settings → Backups**, select **Download Backup** and give it a password. Keep the file somewhere other than this server. BmhDrives also keeps a backup each night. See [Backups](#backups).
 
-A host that BmhDrives already knows, such as one where you run the command again or recreate its container without its state, asks too. The request names the host it matches, and **Approve** gives that host a new key instead of adding a second one. The setup token and a machine's id alone never get a key.
+When you have another minute: draw your bays on each host's page with **Edit Bays**, fill in warranties on each drive's **Details & Warranty** tab, and check **Settings → About**, which compares your settings with the recommended ones.
+
+---
+
+# Part 2. Your drives
+
+The sidebar has **Drives**, **Updates**, **Hosts**, **Schedules** and **Activity**, each with a count when something needs you. Below them are **Buy Me A Coffee**, **Settings**, and your name, which opens **Account** and **Sign Out**. Every page updates by itself as reports come in.
+
+## The Drives page
+
+The home page tells you first whether any drive needs you, and where to start.
+
+- **The line under the title** names the one thing to look at first, such as *One drive needs attention. Start with Patriot P210 128GB on truenas.*
+- **Pool cards** at the top say when a ZFS pool or RAID array is degraded or nearly full, with a link to its host.
+- **The health bar** shows how many drives are healthy, with any to replace soon or that are unhealthy.
+- **The list** puts **Needs Attention** first: every drive that isn't Healthy, with its first reason, and Healthy drives that are **Trending Worse**. Then come the rest, with host, health, temperature, size, power-on time and last self-test.
+  - **Search Drives** finds a drive by name, model, serial, device, host or location. Press `/` to jump there and `Esc` to clear it.
+  - **All**, **Needs Attention**, **HDD**, **SSD** and **NVMe** narrow the list. Select a column heading to sort.
+- **Bays** shows every host whose bays you've drawn, and **Recent Activity** the latest notifications.
+- **Replacement Plan** and **Read All Now** are at the top right. Read All Now asks every host for a fresh reading.
+
+A VM's own virtual disks (QEMU, VirtualBox, VMware, Hyper-V) are listed apart, under **Virtual Disks**: they have no SMART data of their own and don't count toward the health.
+
+## A drive's page
+
+<p align="center"><img src="docs/live/drive.jpg" alt="A WD Red 4 TB on stanley: Healthy since Dec 22, trends too early to tell, 29 °C, 5 years 2 months powered on, 183 power cycles, SMART health check passed, and a week of temperatures" width="900"></p>
+
+Select a drive to open it. At the top are its model, kind, size, device and serial, with **Read Now**, **Run Short Self-Test** and **Run Long Self-Test**. Six tabs follow:
+
+- **Overview**: the grade with every reason, **Trends** (where the drive is heading), the temperature and the highest seen, power-on time, power cycles, the drive's own SMART health check, and two charts: **Temperature** over a day, week, month or year, and **Wear And Errors** (reallocated, pending and uncorrectable sectors and cable errors, which most often come before a failure; flat lines are good).
+- **Attributes**: every SMART attribute (see below).
+- **Self-Tests**: the drive's own self-test log and every test BmhDrives ran, who or which schedule started it, and the result.
+- **Details & Warranty**: name, location, purchase date, seller, price, warranty and notes.
+- **Notifications**: everything that happened to this drive.
+- **Raw Output**: the full `smartctl` JSON, exactly as the drive reported it.
+
+### SMART attributes
+
+<p align="center"><img src="docs/live/attributes.jpg" alt="The Attributes tab: each SMART attribute with its status, value, normalized and worst values, threshold and failure rate" width="900"></p>
+
+Each attribute shows its value, normalized value, worst value and threshold, a status (**OK**, **Watch** or **Failing**) and, where there's data, the yearly failure rate that Backblaze's drive statistics show at that value. Select one for its history and what it means. Any attribute can be ignored on one drive, for models that report it oddly.
+
+## Self-tests and schedules
+
+A self-test asks the drive to check itself.
+
+| | Short self-test | Long self-test |
+|---|---|---|
+| What it does | Checks the electronics and reads a sample of the surface | Reads every sector |
+| How long | About 2 minutes | Several hours; the drive gives its own estimate |
+| Wear | Light | Heavy: heat and hours of reading |
+| How often | Weekly or monthly | Every 3 to 4 months |
+
+**Manually:** select **Run Short Self-Test** or **Run Long Self-Test** on a drive's page (operators and administrators). The drive shows **Testing** with its progress, and you can stop it. When it ends, a notice at the bottom left says whether it **passed**, **failed** or **stopped**, on whatever page you're on, and the result goes to the **Self-Tests** tab. A failed test makes the drive Unhealthy and sends a notification.
+
+<p align="center"><img src="docs/screenshot-test-results.png" alt="Three notices at the bottom left (demo): a short self-test passed, one failed and one stopped" width="900"></p>
+
+<p align="center"><img src="docs/live/self-tests.jpg" alt="A drive's Self-Tests tab: short and long tests that passed, one run manually from a schedule, and older ones the host stopped" width="900"></p>
+
+**On a schedule:** open **Schedules**.
+
+<p align="center"><img src="docs/live/schedules.jpg" alt="Schedules: a quarterly long self-test and a weekly short one, on all drives, with their next and last runs, Run Now and a switch" width="900"></p>
+
+Each schedule has a kind (short or long), a frequency (daily, weekly, or every 1 to 12 months on a date or the first chosen weekday), its drives (all, chosen hosts, kinds of drive or single drives), and a switch. **Add Schedule** makes one; select one to change it.
+
+<p align="center"><img src="docs/screenshot-add-schedule.png" alt="Add Schedule (demo): short or long, daily, weekly or monthly, all drives or chosen ones" width="700"></p>
+
+Each schedule also chooses **When A Hard Drive Is Asleep**:
+- **Wait For It** (the default, and recommended): the test waits for the drive to spin up on its own, and is skipped if it stays asleep for 7 days.
+- **Wait, Then Wake**: the same, but after 1 to 6 days (you choose) BmhDrives wakes it.
+- **Wake It Now**: the test wakes the drive and runs on time.
+
+A test you start manually on a sleeping drive asks first: **Wake And Continue**, or **Stop**. A drive that's already testing is skipped, so schedules never stack. A run missed by more than 2 hours while BmhDrives was off waits for its next time.
+
+## Grades
+
+**Unhealthy**: back up the data and replace the drive. A drive is Unhealthy when:
+- its own SMART health check failed
+- a critical attribute is below the maker's failure limit now
+- the last self-test failed
+- an NVMe drive reports media errors, a critical warning, spare space below its limit, or Life Used at 100%
+- a critical attribute is at a value where 10% or more of drives fail within a year
+
+**Replace Soon**: plan a replacement. A drive is Replace Soon when:
+- more sectors were reallocated in the last 30 days, or a critical attribute with no published failure rate counts reallocated or pending sectors
+- an attribute was below its failure limit in the past
+- an SSD's Life Used is 90% or more (adjustable)
+- spare space is within 10 points of its limit
+- there are new SATA cable errors in the last 30 days (often just a loose or faulty cable)
+- a non-critical attribute is at a value where 20% or more of drives fail within a year
+- it's hotter than the heat limit: 55 °C for hard drives, 70 °C for SSDs (adjustable)
+- it's older than the age limit (off by default)
+
+**Healthy**: none of the above.
+
+Some values only mark an attribute **Watch**, without changing the grade: a value where 10% to 20% of drives fail within a year, or a value no drive in the statistics had (often a vendor packing several counters into one number). Grades are worked out again at every reading, so a drive that recovers, for example when cable errors stop, goes back to Healthy.
+
+## Trends
+
+<p align="center"><img src="docs/screenshot-trends.png" alt="A drive's trends (demo): reallocated sectors rising, Unhealthy in about 5 weeks at this pace" width="900"></p>
+
+The grade says how a drive is now. **Trends** say where it's heading, from its own history of up to 180 days:
+
+| Trend | What it looks at | Example |
+|---|---|---|
+| **Life used rising** | SSD and NVMe wear over up to 6 months | *0.9% a month (now 7%). At this pace it reaches 90% (Replace Soon) in about 8 years.* |
+| **Damage rising** | Reallocated, pending and uncorrectable sectors, uncorrectable errors and spin retries; NVMe media errors; SAS grown defects | *8 more in the last 30 days (now 8). At this pace it reaches 17, where 24% of drives fail within a year (Unhealthy) in about 5 weeks.* |
+| **Running warmer** | The last 7 days against the 30 days before | *Running 5 °C warmer than the month before.* |
+| **Close to its heat limit** | The hottest reading of the last 7 days, within 3 °C of the limit | |
+| **Nearing the age limit** | Power-on time, when an age limit is set | *Reaches 5 years of power-on time in about 2 months.* |
+
+The pace is measured and extended in a straight line. A trend is a warning when damage is growing, the next grade is due within 90 days, or the drive runs close to its heat limit. A trend never changes the grade: real drives don't always keep a steady pace. A new warning trend sends a notification, at most once in 30 days for each drive and trend.
+
+Trends need history: a drive with less than two weeks says it's too early to tell. Temperature trends need about five weeks, and SSD wear a month or a change of at least two points.
+
+## Hosts, pools and bays
+
+<p align="center"><img src="docs/live/host.jpg" alt="A TrueNAS host's page: the TheWarehouse pool degraded, with the drive at fault, and its ten drives with their health, temperature and last self-test" width="900"></p>
+
+Select a host on **Hosts** to open it. Its page shows what it runs, its processor, memory and uptime, then three tabs:
+
+- **Drives**: its drives with their warranties, then **Pools And Arrays** (ZFS pools and Linux RAID with their health, member drives and last scrub or rebuild), **Volumes** (how full each is) and **Bays**. A pool or array that turns degraded shows at the top of the Drives page with the drive at fault, and sends a **Pool Degraded** notification.
+- **Updates** (operators and administrators): see [Part 3](#part-3-updates-and-security).
+- **Settings** (administrators): its agent (version, connection, memory, with **Update**), its own reading options, drives behind a RAID card (**Extra Drives**, such as `/dev/sda:megaraid,0`) and **Skip These Drives**, and **Manage**: **Turn Off**, **Replace Agent Key**, **Delete Host** and the command to remove the agent.
+
+<p align="center"><img src="docs/screenshot-host-settings.png" alt="A host's Settings tab (demo): its agent with Update, its reading options, and Turn Off, Replace Agent Key and Delete Host" width="900"></p>
+
+**Bays.** **Edit Bays** on a host's page draws the machine as it looks. Pick a preset (a desktop NAS with 2 to 8 bays, a 1U to 4U rack, or a PC) or set the bays yourself: how many, how many per row, upright or flat trays, 3.5″ or 2.5″, numbering and M.2 slots. Then click each bay and choose its drive (check the serial on the drive's label), or use **Fill Empty Bays In Order**.
+
+| Light | Meaning |
+|---|---|
+| Green | Healthy |
+| Amber | Replace Soon |
+| Red, blinking | Unhealthy, or missing |
+| Blue | Self-test running |
+| Off | Empty |
+
+A drive's page then names its bay, and notifications end with where it is, such as *Location: Bay 4 of garage-nas*, so you know which tray to pull.
+
+## The Replacement Plan
+
+<p align="center"><img src="docs/screenshot-plan.png" alt="Replacement Plan (demo): two drives to replace now, one under warranty, one within a year, then later ones by date" width="900"></p>
+
+**Replacement Plan**, at the top of the Drives page, lists every drive by when it will likely need replacing:
+
+- **Replace Now**: drives that are Unhealthy or Replace Soon, and drives a pool or array marks as failing, even when their own health reads fine.
+- **Past 5 Years Of Use**: hard drives powered on longer than that, when failure rates climb. Worth planning for, not urgent. (The number follows the **Age Limit** in Settings, when set.)
+- **Within A Year** and **Later**: dated by a trend that reaches a worse grade at its current pace, or by when a hard drive reaches 5 years of use.
+- **No Estimate Yet**: drives with nothing to go on yet.
+
+Each row shows why, and the warranty, with **Claim Under Warranty** when a drive will likely need replacing while it's still covered. The line at the top sums it up, and drives with the same model show their device so you can tell them apart.
+
+## Warranty and drive details
+
+Each drive's **Details & Warranty** tab holds a **name** (such as *Tank A*, shown instead of the model everywhere), a **location**, the **purchase date**, **seller** and **price**, the **warranty** in months or as an end date, and **notes**. When a warranty ends within the **Warranty Reminder** (30 days by default), the drive gets a badge with the days left and a **Warranty** notification goes out once.
+
+---
+
+# Part 3. Updates and security
+
+Each agent checks its machine's updates with the system's own tools: every 6 hours by default, or when you select **Check Again**. Operators and administrators see the results; viewers don't, since they say which hosts are vulnerable.
+
+## The Updates page
+
+<p align="center"><img src="docs/live/updates.jpg" alt="The Updates page on a real setup: a security score of 69, grade C, up 18 in 3 days, and nine hosts with an exploited vulnerability that has no fix yet" width="900"></p>
+
+- **The line under the title** says what's most urgent and where to start.
+- **The Security Score** of all your hosts: its grade, how it moved, and what it will be once everything is installed.
+- **The hosts, worst first:** **Vulnerable** (exploited, then critical, then the lowest score), **Updates Waiting**, **Needs A Hand** (a restart, an old agent or a first check), **Not Checked**, and **Up To Date**, folded away. Each row has the host's grade and what it would become, what's waiting, and **Install**, or why there's none (**Allow On Host**, **Install In TrueNAS**, **Update Agent**).
+- **Search, type and grade filters** combine, and stay in the address, so a filtered list can be bookmarked (`#/updates?type=vm&grade=D,F`).
+- **The eye** at the end of a row is a quick look at that host, with **Install Updates…** and **Open Updates**.
+- At the top: **Check Again**, **Automatic Updates**, and **Install … On N Hosts…** ([Update All](#update-all)) when updates are waiting.
+
+<p align="center"><img src="docs/screenshot-updates-drawer.png" alt="The quick look at a host (demo): its score 45 rising to 87, one exploited and two high vulnerabilities, three security updates of eight, a restart needed, and Install Updates" width="900"></p>
+
+What each system reports:
+
+| System | Updates | Vulnerabilities | Install from BmhDrives |
+|---|---|---|---|
+| Debian, Ubuntu, Raspberry Pi OS | APT, with security updates from the security repository | osv.dev | Yes |
+| Proxmox VE | APT (`dist-upgrade`, as Proxmox needs) | osv.dev, for the Debian packages | Yes |
+| Fedora, RHEL, Rocky, Alma | DNF, with its security advisories | DNF's advisories | Yes |
+| Alpine | APK | osv.dev | Yes (all updates) |
+| Arch, openSUSE | `checkupdates` (pacman-contrib), zypper | | No, report only |
+| Windows 10, 11, Server | Windows Update (no drivers or feature upgrades) | Windows Update's CVEs | Yes |
+| macOS | Software Update | | Only those that need no restart |
+| TrueNAS, Unraid | Their own system updates | | No: they update themselves |
+| Home Assistant, with the BmhDrives app | Core, OS, Supervisor and apps | | Yes, once allowed in the app |
+| Home Assistant with only the agent app; the Docker agent | Not checked: a container can't see its host's packages | | No |
+
+**Vulnerabilities** come from [osv.dev](https://osv.dev) for Debian, Ubuntu and Alpine. BmhDrives sends package names and versions, never a host name, and keeps the answers a day. CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) list, fetched daily, marks the ones attackers use. Each vulnerability shows whether a fix is out and whether it's among the updates waiting. Both lookups can be turned off in Settings.
+
+## A host's updates
+
+<p align="center"><img src="docs/live/host-updates.jpg" alt="A Proxmox host's Updates tab: score 55, grade D, nothing waiting, one exploited vulnerability with no fix yet, no restart needed, and 13 of 18 security checks passed" width="900"></p>
+
+A host's **Updates** tab has:
+- its **Security Score**, **Updates Waiting**, **Urgent Vulnerabilities** and whether a **Restart** is needed, with **Check Now**
+- its **Security Checks**, each with why it matters and how to fix it (see [the security score](#the-security-score))
+- the **Updates Waiting**, its **Vulnerabilities** and its **Update History**, with each run's full output
+- **Remote Updates**: whether BmhDrives may install here, its Automatic Updates schedule, and **Show On The Updates Page**
+
+<p align="center"><img src="docs/live/remote-updates.jpg" alt="The bottom of a host's Updates tab: vulnerabilities with no fix yet, three Update All runs that installed, and Remote Updates with Install From BmhDrives on" width="900"></p>
+
+## Install updates manually
+
+A host takes updates from BmhDrives only when it's allowed in two places: **on the machine** (Remote Updates: Allow in the install command, the default) and **in BmhDrives** (**Install From BmhDrives** under its Remote Updates, on for new hosts). See [how remote updates work](#how-remote-updates-work) to change either.
+
+1. On the Updates page, select **Install** beside the host, or open it and select **Install Updates…**.
+2. Choose **Security Updates** or **All Updates**, and whether to **Restart If Needed**.
+3. Read the check of the new versions: what the update fixes, and whether the new versions still carry, or newly bring, a known vulnerability.
+4. Type the host's name to confirm. The first time you install on a host, BmhDrives also asks for your password.
+5. Watch the output stream into **Update History**. Updates can't be stopped once they start.
+
+<p align="center"><img src="docs/screenshot-update-now.png" alt="Installing updates on a VPS (demo): the new versions checked first, fixing three known vulnerabilities, with none in the new versions" width="600"></p>
+
+When nothing is waiting but a restart is needed, the button reads **Restart…**, and restarts the host without running the package manager. **Restart If Needed** restarts a minute after the updates, only when they need it; on Proxmox, running VMs and containers shut down cleanly first, and those set to start at boot start again.
+
+<p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output (demo): an automatic run on a Proxmox container" width="900"></p>
+
+## Update All
+
+**Install … On N Hosts…** on the Updates page updates many hosts in one run. Pick:
+
+- **Security Updates** or **All Updates**, and which hosts: all, or machines, VMs or containers only. Hosts that can't take updates are listed with why.
+- **At A Time**: one host at a time (the safest), or 2, 3 or 5.
+- **Stop At The First Failure**, and **Restart If Needed**.
+
+The line at the bottom says what will happen, in order, before you type the number of hosts to confirm.
+
+### Test One Host First
+
+<p align="center"><img src="docs/screenshot-update-all.png" alt="Update All (demo): security updates on three hosts, one at a time, testing office-pc first and waiting 2 hours, stopping at the first failure" width="700"></p>
+
+Turn on **Test One Host First** to update one host, wait, and do the rest only if it came back well:
+
+- **Test On**: the host to try first (it picks the one with the fewest updates waiting).
+- **Then Wait**: 1, 2, 4 or 8 hours, a day, or until it reports again.
+
+The rest start only if that host installed its updates and has reported since. If it fails, or doesn't report within two hours of the wait, the rest don't start and you're notified. A bad update stops at one host.
+
+## Automatic Updates
+
+<p align="center"><img src="docs/live/automatic-updates.jpg" alt="Automatic Updates: Security, Every Night picked, ten hosts ticked, and three that can't take updates from here" width="900"></p>
+
+**Automatic Updates** on the Updates page sets one schedule on the hosts you choose:
+
+- **Security, Every Night** (3:00 AM, no restarts)
+- **Security, Every Night, Restart If Needed**
+- **All, Every Sunday, Restart If Needed**
+- **Custom**: security or all, every day, week or month, at a time you set
+- **Turn Off**
+
+Each host keeps its schedule on its own Updates tab afterwards, where you can change it for that host alone. A run skips a host with nothing to install, and says why it skipped one it couldn't update. Times are the server's time. Home Assistant's own updates install manually only, never on a schedule.
+
+## The safety nets
+
+<p align="center"><img src="docs/live/settings-updates.jpg" alt="Settings, Updates: osv.dev lookups, exploited marks, checking every 6 hours, hold updates that bring a known exploited vulnerability, Snapshot Before Updating on, Quiet Times, and the Weekly Summary" width="900"></p>
+
+Under **Settings → General → Updates**:
+
+- **Hold Updates That Bring.** Before anything installs, manually, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** (Debian, Ubuntu and Alpine). A run holds back when they would bring in a vulnerability at the level you pick: a known exploited one (the default), exploited or critical, or exploited, critical or high. Nothing installs; the run names what it found and you're notified. **Also Hold For Ones Already Installed** holds when the new versions still carry one (on Debian this can hold most updates, since many holes have no fix yet). **Install Anyway** in the install window goes ahead.
+- **Snapshot Before Updating** (on by default). On a host whose system disk is on ZFS, such as Proxmox installed on ZFS, BmhDrives takes a snapshot just before installing. Its name shows in the run's output, with the command to roll back, such as `zfs rollback -r rpool/ROOT/pve-1@bmhdrives-20261224-221000` from a rescue shell, then a restart. It keeps its 3 newest snapshots of each system disk and never touches yours. If the snapshot can't be taken, nothing installs. Containers install without one, since only their host can take it. Needs agent 1.0.9 or newer.
+- **Quiet Times.** Hours, on the days you choose (every day, weekdays, weekends or chosen days), when no host installs or restarts on its own, such as work hours or the evening. Scheduled updates that come due wait until it ends, and so does the rest of an Update All that tests one host first. An install you start manually still runs, and the Updates page says when a quiet time is on.
+- **Check Every Host For Updates**: Every Hour, Every 6 Hours, Twice A Day, Every Day, or Custom (every so many hours, or up to 8 set times).
+- **Security Updates Reminder**: a notification when security updates have waited this long (7 days by default).
+
+## The security score
+
+Every host that checks its updates gets a **score from 0 to 100** and a grade (A from 90, B from 80, C from 65, D from 50, then F). It starts at 100; each failed check takes its points off, and one that could be better takes half.
+
+| Check | Points | On |
+|---|---|---|
+| No known exploited vulnerabilities (CISA's list) | 25 | All |
+| No security updates waiting, and none waiting over a week | 12 + 8 | All |
+| No critical vulnerabilities with a fix; no high ones with a fix | 12; 6 | All |
+| No restart waiting; agent current and over HTTPS; checked in the last two days | 4; 3; 3 | All |
+| Every account has a password or is locked; only root has user id 0 | 15; 15 | Linux |
+| SSH doesn't take root's password; refuses empty passwords; uses keys | 10; 10; 5 | Linux |
+| Firewall on | 8 | Linux, Windows, macOS |
+| Memory address randomization on; AppArmor or SELinux enforcing; clock in sync | 8; 4; 2 | Linux |
+| Security updates install on their own (Automatic Updates count) | 5 | All |
+| Microsoft Defender on; SMBv1 off; User Account Control on; BitLocker | 12; 10; 8; 5 | Windows |
+| System Integrity Protection on; Gatekeeper on; FileVault | 10; 8; 5 | macOS |
+
+The checks only read, with fixed commands such as `sshd -T`, `ufw status`, `Get-MpComputerStatus` and `fdesetup status`, and send yes or no and counts, never a password hash or an account name. Containers skip the checks that belong to their host. All hosts together get the average, with the lowest host counted twice so one weak host isn't hidden. **Biggest Wins** lists what installing the waiting updates would add.
+
+---
+
+# Part 4. Stay informed
+
+## Notifications
+
+<p align="center"><img src="docs/live/notifications.jpg" alt="Settings, Notifications: a Telegram channel that sends 19 notifications, last sent 14 minutes ago, and the history of agent updates" width="900"></p>
+
+Administrators add channels under **Settings → Notifications → Add Channel**:
+
+| Channel | What you need |
+|---|---|
+| **Email** | The mail server, port, security (TLS, STARTTLS or none), sign-in, and the From and To addresses |
+| **Discord** | A channel's webhook URL |
+| **Telegram** | A bot token from @BotFather, and a chat ID or `@channel`. **Find My Chat** fills in the chat once you've messaged your bot |
+| **Home Assistant** | A notify action such as `notify.mobile_app_pixel_9`, or `persistent_notification`, through the connection under **Settings → Connections → Home Assistant** (the Home Assistant app sets it up for you) |
+| **Webhook** | Any URL. It receives a JSON `POST`; with a secret set, each request carries `X-BmhDrives-Signature: sha256=<HMAC-SHA256 of the body>` |
+
+**Set Up Telegram**, on the same page, opens a Telegram channel with every update notification already ticked.
+
+<p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel (demo): three steps, Find My Chat, and the update notifications" width="600"></p>
+
+Each channel picks what it sends. These are ticked for a new channel:
+
+| Drives | Hosts and updates | BmhDrives |
+|---|---|---|
+| A drive's health gets worse | A host stops reporting | A daily backup fails |
+| A self-test fails | A machine asks to join | A new version of BmhDrives is out |
+| A drive goes missing | Security updates are waiting on a host | The weekly summary, when it's on |
+| A drive is heading toward Replace Soon or Unhealthy | A host has a new critical or known exploited vulnerability | |
+| A warranty is about to end | Updates finish or fail on a host | |
+| A storage pool or RAID array is degraded | New updates are available on a host | |
+| A storage pool is nearly full | | |
+
+And these you can tick: a drive is healthy again, a self-test passes, a new drive is found, a pool is healthy again, a host is back, a new host is set up, an agent is updated, and a host needs a restart.
+
+Each notification says what happened (*Old Archive on garage-nas: Unhealthy*), why, what to do, and where the drive sits if its bays are drawn. Notifications that arrive together go as one message, so a host coming back with ten drives doesn't send ten. A host that stops reporting is noticed after three missed readings, or after **Host Not Reporting After** minutes if you set it. **History** keeps every notification.
+
+## The weekly summary
+
+Turn on **Send A Weekly Summary** under **Settings → General → Weekly Summary**, and pick the day and time. Once a week, one message covers:
+
+- how the drives are, and any unhealthy pools
+- the critical and exploited vulnerabilities, and whether waiting updates fix them
+- where updates installed, failed or were held back
+- which drives to replace now, which soon, and how many hard drives are past 5 years of use
+
+It goes to every channel that sends **The weekly summary**. **Send One Now** sends one right away, to see how it reads.
+
+## Home Assistant
+
+Home Assistant is optional. If you use it, the BmhDrives integration shows your drives and hosts there.
+
+**Install the integration:**
+- **With HACS**: **HACS → ⋮ → Custom repositories**, add this repository as an *Integration*, and install **BmhDrives**.
+- **Manually**: copy `custom_components/bmhdrives` into Home Assistant's `config/custom_components/` and restart.
+
+**Add it:**
+- With the BmhDrives app, Home Assistant finds it by itself under **Settings → Devices & services → Discovered**. Select **Add**; there's no key to copy.
+- With Docker or Node.js, create an API key under **Settings → Connections → API Keys** with access *View And Run Self-Tests*, then add the integration with the server's address and that key.
+
+**What you get:**
+- **For each drive**, a device under its host: **Health** (with the reasons, the bay, `trends` and `trending_worse` as attributes), **Needs attention** (on when Replace Soon, Unhealthy or missing), **Temperature**, **Power-on time**, **Life used** and **Data written** (SSDs), **Last self-test** and **Self-test progress**, and the buttons **Run short self-test**, **Run long self-test** and **Stop self-test**.
+- **For each host**: **Agent connection**, **Drives on host**, **Updates waiting** (with how many are for security), **Urgent vulnerabilities**, **Security score** and **Restart needed**.
+- **For BmhDrives**: **Total drives** and **Drives needing attention**.
+- **For each schedule**: a switch.
+
+**Every notification is also an event,** named `bmhdrives_` and its kind, whether or not a Home Assistant channel is set up: `bmhdrives_grade_worse`, `bmhdrives_test_failed`, `bmhdrives_pool_degraded`, `bmhdrives_update_run`, `bmhdrives_vuln_found`, `bmhdrives_trend` and the rest. Each carries `title`, `message`, `level` (`critical`, `warning`, `positive` or `info`), `drive_id` and `host_id`. This automation flashes a light and messages a phone when a drive gets worse:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: bmhdrives_grade_worse
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.office
+    data:
+      flash: long
+      color_name: red
+  - action: notify.mobile_app_pixel_9
+    data:
+      title: "{{ trigger.event.data.title }}"
+      message: "{{ trigger.event.data.message }}"
+```
+
+---
+
+# Part 5. Run it well
+
+## Users, roles and two-factor sign-in
+
+<p align="center"><img src="docs/live/users.jpg" alt="Settings, Users: one administrator, signed in with a password, and what each of the three roles can do" width="900"></p>
+
+Administrators add people under **Settings → Users → Add User**, with a **Username**, **Name**, an optional email, a **Role** and a **Temporary Password** that the person changes at their first sign-in.
+
+| Role | Can |
+|---|---|
+| **Viewer** | See drives, hosts, self-tests, schedules and notifications |
+| **Operator** | Also run and stop self-tests, read drives now, edit drive details and schedules, and see Updates |
+| **Admin** | Everything: hosts, agents, bays, updates, channels, settings, API keys, backups and users |
+
+Select someone to change their role, set a new password, **Block Sign-In**, turn off their two-factor sign-in, or **Delete User** (their activity is kept). In the Home Assistant app, people who open BmhDrives from the sidebar get an account by themselves, as viewers.
+
+**Two-factor sign-in** is optional, for each person. Under **Account → Two-Factor Sign-In**, select **Turn On…**, scan the QR code with an authenticator app (1Password, Google Authenticator, Microsoft Authenticator and the like), enter its code, and save the ten one-time **recovery codes**. From then on, signing in asks for the password, then the code.
+
+<p align="center"><img src="docs/screenshot-two-factor.png" alt="Turn On Two-Factor Sign-In (demo): a QR code, the key to type in manually, and the code from the app" width="600"></p>
+
+Lost the phone and the recovery codes? An administrator turns it off for that person under **Settings → Users**. If they're the only administrator, set `RESET_TWO_FACTOR` to their username (`reset_two_factor` in the Home Assistant app's **Configuration** tab), restart, sign in, and remove the setting again.
+
+Your own name, photo, password and two-factor sign-in are under **Account**, at your name in the sidebar.
+
+<p align="center"><img src="docs/screenshot-account.png" alt="Your account (demo): profile, password, and two-factor sign-in with Turn On" width="900"></p>
+
+## Backups
+
+<p align="center"><img src="docs/live/backups.jpg" alt="Settings, Backups: Download Backup, Save On Server and Restore From File, keep 7 daily backups, and a week of nightly backups" width="900"></p>
+
+Under **Settings → Backups**:
+
+- **Download Backup** saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, and the server's HTTPS key. Give it a password (8 characters or more) to encrypt it with AES-256-GCM; without one, the secrets are left out. A lost password can't be recovered.
+- **Daily backups** are saved each night at 1 AM, in the data folder under `backups/`. **Keep Daily Backups** sets how many (7 by default, 0 turns them off), and **Password For Saved Backups** makes them hold everything too. They share the server's disk, so download one now and then. A failed one sends a notification.
+- **Restore**, from the list or **Restore From File**, checks the file first, saves the current data as a **Before Restore** backup, then swaps the backup in without a restart. An older backup is brought up to date, and the HTTPS key comes back, so agents keep connecting.
+
+As a Home Assistant app, BmhDrives is also in Home Assistant's own backups.
+
+## Themes and phones
+
+<p align="center"><img src="docs/live/themes.jpg" alt="Settings, Appearance: eleven theme cards, Petrol picked" width="900"></p>
+
+**Settings → Appearance** has eleven themes: Petrol (the default), Plum, Moss, Harbor, Ember, Graphite, Forest and Midnight, and the light Daylight, Blossom and Linen. **Match This Device** uses Petrol when your device is dark and Daylight when it's light. The choice follows your account to every browser, and every theme is checked so all text is easy to read.
+
+<table>
+<tr>
+<td width="70%"><img src="docs/screenshot-updates-plum.png" alt="The Updates page in Plum (demo)"><br><img src="docs/screenshot-updates-daylight.png" alt="The Updates page in Daylight (demo)"></td>
+<td width="30%"><img src="docs/screenshot-updates-phone.png" alt="The Updates page on a phone (demo)"></td>
+</tr>
+</table>
+
+On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's app, BmhDrives opens from the sidebar like any other panel.
+
+<p align="center"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone (demo)" width="320"></p>
+
+## Activity
+
+<p align="center"><img src="docs/live/activity.jpg" alt="Activity: update checks, agent updates, Update All, the weekly summary and restarts, with who did each and from which address (blurred)" width="900"></p>
+
+**Activity** (administrators) logs everything people did: sign-ins and failed sign-ins, self-tests, updates, and every change to a setting, host, drive, schedule, channel or user, with who, from which address and when. Select a line for exactly what changed. **Activity Log** under **Settings → General → Keep History** sets how long it's kept (forever by default).
+
+## New versions
+
+**Settings → About** shows whether a newer BmhDrives is out (it asks GitHub twice a day), with **Check For Updates**. When there's one, a line at the top of every page says so, with **What's New**. Nothing installs by itself: update the way you installed. After an update, each person sees **What's New** once.
+
+<p align="center"><img src="docs/screenshot-new-version.png" alt="A line at the top of the Drives page (demo): a new BmhDrives is available, with What's New, Details and Dismiss" width="900"></p>
+
+**Settings → About** also lists what BmhDrives does to your drives and checks your settings against the recommended ones (see [drive care](#drive-care-and-sleeping-drives)).
+
+<p align="center"><img src="docs/screenshot-about.png" alt="About (demo): what BmhDrives does to your drives, your settings against the recommended ones, and whether a newer BmhDrives is out" width="900"></p>
+
+---
+
+# Part 6. Advanced
+
+## Every platform's install command
 
 | Platform | How |
 |---|---|
@@ -225,339 +687,52 @@ Good to know:
 - **Drives behind a RAID card** can be added on the host's page under **Extra Drives**, for example `/dev/sda:megaraid,0`.
 - **Drives you don't want** can be left out under **Skip These Drives** on the host's page.
 
-### 4. Schedule self-tests
+## VMs, containers and VPSes
 
-A self-test asks the drive to check itself. Open **Schedules**. While it's empty, it offers **Add Recommended Schedules**, which adds:
+A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Host. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
 
-- **Weekly Short Self-Test**: every Sunday at 03:00, on all drives
-- **Quarterly Long Self-Test**: every 3 months on the first Saturday at 01:00, on all drives
+<p align="center"><img src="docs/screenshot-add-host-vm.png" alt="Add Host for a VM, CT or VPS (demo): updates only, with Remote Updates" width="900"></p>
 
-Both wait for a sleeping hard drive to spin up on its own instead of waking it. To make your own, select **Add Schedule**. See [Self-tests and schedules](#self-tests-and-schedules) for every option.
+## The server's own machine
 
-### 5. Get notified
+The server's own machine is on **Updates** too, marked **This Server**.
 
-Open **Settings → Notifications** and select **Add Channel**:
+- **Home Assistant app:** BmhDrives reads Home Assistant's own updates (Core, OS, Supervisor and each app) and installs them in a safe order: apps first, then Supervisor, Core, BmhDrives itself and, last, the OS. Each one makes a backup first where Home Assistant offers it. Installing needs two yeses, like any host: **Allow Updates** in the BmhDrives app's **Configuration** tab in Home Assistant (on by default), and **Install From BmhDrives** under its Remote Updates (on for a new install; an install from before 1.0.3 turns it on there, and Allow Updates too). Home Assistant's updates install manually from BmhDrives, never on a schedule. Home Assistant restarts while Core or the OS updates; BmhDrives checks again when it's back and finishes the run.
+- **Docker or Node.js:** the machine's updates come through BmhDrives' updates-only agent on it, and BmhDrives installs that agent for you. **Set Up Updates** on the row asks for your password and runs the installer on the machine as root: it adds the `bmhdrives-agent` service (with Node.js 22 if the machine has none), allows updates from BmhDrives and reads no drives. Once the agent reports, its host takes the row's place. With the `docker-compose.yml` here, BmhDrives does this by itself at first start (`HOST_UPDATES: auto`).
+  - In Docker this needs `pid: host` and privileged mode, as in `docker-compose.yml`: together they let the container run commands on the machine as root. Remove `pid: host` and `HOST_UPDATES` to keep the container away from the machine's processes; **Set Up Updates** then shows the one command to run on the machine instead, with a key made for it, so there's nothing to approve.
+  - As a Node.js service, it needs the service to run as root; otherwise it shows the command too.
 
-1. Under **Send To**, pick Home Assistant, Email, Discord, Telegram or Webhook, and fill in what it needs (see [Notification channels](#notification-channels)).
-2. Under **Send When**, tick what this channel should send. The important ones are ticked for you.
-3. Select **Save And Send Test**. A test message should arrive within seconds. If it doesn't, the channel shows why.
+## Leaving a host off Updates
 
-In Home Assistant, every notification is also an event you can automate on, even without a channel (see [Home Assistant](#home-assistant)).
+A host whose updates come from somewhere else, like the BmhDrives Agent app in Home Assistant or a NAS that updates itself, can be left off the Updates page and its security score: turn off **Show On The Updates Page** at the bottom of its Updates tab. The page then names it at the bottom, and it comes back the same way.
 
-### 6. Add users
+## TrueNAS updates
 
-Administrators add people under **Settings → Users**. Each person gets one of three roles:
+TrueNAS installs its own updates (**System → Update**), and BmhDrives shows whether one is out. The agent asks TrueNAS's middleware for `update.status`, read-only. Run as a TrueNAS custom app, it needs one of these:
 
-| Role | Can |
-|---|---|
-| **Viewer** | View drives, hosts, self-tests, schedules and notifications. |
-| **Operator** | Everything a viewer can, plus run and stop self-tests, read drives now, and edit drive details and schedules. |
-| **Administrator** | Everything, including hosts, agents, bays, notification channels, settings, API keys, backups and users. |
+- **The middleware socket** (simplest): the line `- /var/run/middleware:/var/run/middleware` under `volumes` in the app's YAML. Add Host includes it. For an agent installed before 1.0.9, edit the app's YAML, add the line and save. The socket is root's, so no key is needed, and nothing leaves the machine. The agent is already privileged to read the drives, so this gives it no more than it has.
+- **An API key**: `BMHDRIVES_TRUENAS_URL` (`https://` or `wss://` and TrueNAS's address) and `BMHDRIVES_TRUENAS_API_KEY`. TrueNAS revokes a key sent unencrypted, so plain `http://` is refused. With TrueNAS's own self-signed certificate, add `BMHDRIVES_TRUENAS_PIN` (`sha256//…` of its key).
 
-<p align="center"><img src="docs/screenshot-users.png" alt="Users: an administrator, an operator with two-factor sign-in on and a viewer, their last sign-ins, and what each role can do" width="900"></p>
+With neither, the host reads **Updated in TrueNAS** on the Updates page and isn't scored. A check that fails reads **Check Failed**, with the reason, and isn't scored either.
 
-To add someone:
+## How remote updates work
 
-1. Select **Add User**.
-2. Fill in **Username**, **Name** and, if you like, **Email (Optional)**.
-3. Choose a **Role**. The form says what that role can do.
-4. Set a **Temporary Password** of at least 8 characters, and tell the person.
-5. Select **Add User**.
+Updates install only on a host allowed twice:
 
-The person signs in at BmhDrives' address with that username and password, and is asked to choose their own password right away. Nothing else opens until they do.
+1. **On the machine itself.** The command from Add Host allows it by default (**Remote Updates: Allow**). Choose **Don't Allow** there for a machine that should only report, or **Ask On The Host** to ask in the terminal: *Let BmhDrives install this machine's OS updates when an administrator asks? [Y/n]*, where yes is the default. Run with no setting at all, the installer allows it too. `BMHDRIVES_UPDATES=off` turns it off. For a host that's already installed, its **Updates** tab shows the one command to run on it, with **Copy**: it runs the installer again with `BMHDRIVES_UPDATES=allow`, keeping the agent's address, key and pin, and restarts the agent. To do it yourself, set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart it. With `BMHDRIVES_UPDATES=off`, the machine reports its updates and never installs any for BmhDrives. The machine can hold BmhDrives to less: `BMHDRIVES_UPDATES=security` allows security updates only, and `BMHDRIVES_REBOOT=never` means BmhDrives never restarts it, whatever is asked from here.
+2. **In BmhDrives**, with **Install From BmhDrives** under the host's **Remote Updates** (administrators). It's on for every host added from 1.0.3; hosts added before keep their setting.
 
-To change someone later, select them in the list:
+Both are on by default, so a new host can take updates from BmhDrives right away. Installing still needs an administrator and the host's name typed. The first time each administrator installs on a host, BmhDrives also asks for their password (a stolen session alone isn't enough); after that, the name is enough, until Install From BmhDrives is turned off and on again. Automatic Updates stay off until you turn them on. BmhDrives never turns on the machine's side itself: a machine installed with **Don't Allow** or `BMHDRIVES_UPDATES=off` only reports its updates until whoever runs it changes that.
 
-- change their name, email or role
-- set a **New Password** for them, if they forgot theirs
-- turn on **Block Sign-In** to stop them signing in without deleting them
-- turn off **Two-Factor Sign-In** for someone who lost their phone and their recovery codes (it asks for your password; they sign in with their password and can turn it on again)
-- **Delete User**: their activity history is kept
+The agent must connect over HTTPS set up by the install command, like agent updates. BmhDrives sends only which updates (security or all) and whether to restart if needed, never a command or a package name. The agent runs a fixed command for its package manager, from the repositories the machine already uses and keeping its configuration files, in a systemd unit of its own so that restarting services can't stop it halfway. Its output streams to the host's **Update History**. Updates can't be stopped once they start; one that is still waiting can be cancelled.
 
-In the Home Assistant app, people who open BmhDrives from the sidebar get an account by themselves, as viewers, and they appear in this list. Change their role here. Every user can change their own name, photo, password and two-factor sign-in under **Account**, and their theme under **Settings → Appearance**.
+Only people can install updates: API keys can't, even with control access. The same password check guards adding an administrator, giving more access, resetting a password, making an API key and restoring a backup, so a stolen session can't make a second admin to get around it. Installing updates, Update All, and turning on remote updates or a wider schedule ask for the administrator's password again (people signed in through Home Assistant have none, so the typed confirmation stands alone); five wrong passwords pause it for a few minutes. Turning anything off never asks. Viewers don't see the Updates page, since it lists which hosts are vulnerable. Every update, scheduled ones included, every wrong password and every change to these settings is in the Activity log with who did it.
 
-### 7. Back up
+## Restarts and kernels
 
-Open **Settings → Backups** and select **Download Backup**. Give it a password, so the file is encrypted and holds everything, including the server's HTTPS key. Keep the file somewhere other than this server. BmhDrives also saves a backup each night at 1 AM on the server itself. See [Backup and restore](#backup-and-restore).
+A host needs a restart when its package manager says so (`/var/run/reboot-required` on Debian and Ubuntu, `needs-restarting` on Fedora and RHEL), or when a newer kernel is installed than the one running. A machine that has restarted since that kernel came but still runs the older one boots that older kernel: it's pinned (`proxmox-boot-tool kernel pin` on Proxmox) or isn't the boot loader's default. Another restart wouldn't change that, so BmhDrives doesn't count it as a restart waiting. When a host needs only a restart, Restart Now restarts it without running the package manager (agent 1.0.7 and later), and the run's window shows Sent, Restarting and Back Up. Its Updates tab says which kernel it boots and which is installed, and on Proxmox gives the command to see or change it.
 
-### Then, when you have a minute
-
-- **Draw your bays.** On each host's page, **Edit Bays** draws the machine as it looks, and notifications then say which tray to pull. See [Bays](#bays).
-- **Fill in warranties** on each drive's **Details & Warranty** tab, to get a reminder before one ends.
-- **Check your settings.** **Settings → About** compares your settings with the recommended ones.
-
-## Using BmhDrives
-
-The sidebar on the left has **Drives**, **Updates** (operators and administrators), **Hosts**, **Schedules** and **Activity** (administrators), each with a count when something needs you. Below them, **Settings** holds **Appearance**, **General**, **Connections** and **Backups**, then **Notifications**, **Users** and **About**, as tabs on one page. At the bottom, your name opens **Account** and **Sign Out**. Every page updates by itself as reports come in, so there's nothing to refresh.
-
-### The Drives page
-
-The home page, **Drives**, tells you first whether any drive needs you:
-
-- **The summary row** counts **Drives** (with any missing or running a self-test), **Healthy**, **Replace Soon** and **Unhealthy**. Select **Drives**, **Replace Soon** or **Unhealthy** to show those drives in the list below.
-- **Needs Attention** lists every drive that isn't Healthy, with its first reason, plus Healthy drives that are **Trending Worse**. When a trend projects the next grade, the row says when: *Unhealthy in about 5 weeks at this pace*.
-- **Virtual Disks**: a virtual machine's own disks (QEMU, VirtualBox, VMware, Hyper-V) are listed apart. They have no SMART data of their own and are often a drive another host already reports, so they don't count toward the drives' health.
-- **All Drives** lists every drive with its host, health, temperature, power-on time, size and last self-test.
-  - **Search Drives** finds a drive by name, model, serial number, device, host or location. Press `/` to jump to the search box, and `Esc` to clear it.
-  - **Show** narrows the list to **Needs Attention**, **HDD**, **SSD** or **NVMe**.
-  - Select a column's heading to sort by it, and again to reverse it. The sort is remembered in this browser.
-  - A row flashes when its drive's health changes. Select a row, or press `Enter` on it, to open the drive.
-- **Bays** draws every host whose bays you've set up, each bay lit by its drive's health.
-- **Recent Activity** shows the latest notifications. **See All** opens the Notifications page.
-
-**Read All Now** (operators and administrators) asks every host for a fresh reading. Administrators also see a card at the top of the page when a new machine asks to join.
-
-### A drive
-
-<p align="center"><img src="docs/screenshot-drive.png" alt="An Unhealthy drive: why, its temperature history, and its wear and errors over time" width="900"></p>
-
-A drive's page has six tabs:
-
-- **Overview** shows the grade with every reason, the temperature (and the highest seen), power-on time, power cycles and the drive's own SMART health check. It also has two charts:
-  - **Temperature** over a day, week, month or year.
-  - **Wear And Errors**: reallocated, pending and uncorrectable sectors, and cable errors. These readings most often come before a failure. Flat lines are good.
-
-  Between the grade and the figures, **Trends** says where the drive is heading (see [Trends](#trends)).
-- **Attributes** lists every SMART attribute with its value, normalized value, worst value and threshold. Each attribute also shows a status (**OK**, **Watch** or **Failing**) and the failure rate that Backblaze's drive statistics show for that value. Select an attribute for its history and its meaning. Any attribute can be ignored on one drive, for models that report it oddly.
-- **Self-Tests** has the drive's own self-test log and every self-test BmhDrives ran: when it ran, who or which schedule started it, and the result.
-- **Details & Warranty** has the name, location, purchase date, seller, price, warranty and notes.
-- **Notifications** lists everything that happened to this drive.
-- **Raw Output** has the full `smartctl` JSON, so you can see exactly what the drive reported.
-
-**Run Short Self-Test**, **Run Long Self-Test** and **Read Now** are on every drive's page, for operators and administrators.
-
-<p align="center"><img src="docs/screenshot-attributes.png" alt="SMART attributes with status, normalized values, thresholds and failure rates" width="900"></p>
-
-### Hosts and a host's page
-
-<p align="center"><img src="docs/screenshot-hosts.png" alt="Hosts: eight hosts, whether each is connected, their drives' health, whether the connection is encrypted, and the agent version, with one agent to update" width="900"></p>
-
-**Hosts** lists every machine, VM and container BmhDrives watches: whether it's connected, how many drives it has and how healthy they are, its type, whether its agent's connection is **Encrypted**, and the agent's version. Filter by type and sort by any column. Administrators see **Update** beside an agent that's out of date or on plain HTTP, **Update Agents** to update all of them, and **Add Host**. Select a host to open its page.
-
-<p align="center"><img src="docs/screenshot-host.png" alt="A TrueNAS host's Drives tab: its drives with warranty status, its ZFS pools, and its six bays and two M.2 slots lit by drive health" width="900"></p>
-
-A host's page shows whether it's connected, what it runs, its processor and memory and how long it has been up, then three tabs:
-
-- **Drives**: every drive on the host with its warranty, then **Pools And Arrays** (ZFS pools and Linux RAID with their health, drives and last scrub or rebuild), **Volumes** (how full each is) and **Bays** (its chassis, drawn as it looks). **Read Now** asks for a fresh reading, and **Edit Bays** draws its bays (see [Bays](#bays)). A VM, container or VPS with drives turned off has no Drives tab.
-- **Updates** (operators and administrators): its security score, updates, vulnerabilities, update history and **Remote Updates**. See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
-- **Settings** (administrators): the **Agent** (its version with **Update**, its connection, last contact, how long it has run and its memory), the **Host** reading options for this host only (name, how often to read it, sleeping drives, pools, and under **Extra And Skipped Drives**, drives behind a RAID card and drives to skip; empty fields use the defaults from Settings), and **Manage**: **Turn Off** to stop reading it for a while, **Replace Agent Key**, **Delete Host** to remove it with its drives and history (type the host's name to confirm), and the command to remove the agent from the machine.
-
-When an agent is out of date, the host's page says so at the top, with **Update**.
-
-<p align="center"><img src="docs/screenshot-host-settings.png" alt="A host's Settings tab: its agent, out of date and on plain HTTP, with Update; its reading options; and Turn Off, Replace Agent Key and Delete Host" width="900"></p>
-
-#### Add Host
-
-<p align="center"><img src="docs/screenshot-add-host.png" alt="Add Host: pick the system, then copy one command" width="900"></p>
-
-Pick what the host runs, then copy the one command shown and paste it on that host. **Remote Updates** decides whether BmhDrives may install the host's updates: **Allow** (the default), **Ask On The Host** (the command asks whoever runs it, and yes is the default) or **Don't Allow**. The host then asks to join, and you approve it at the top of the page. See [Add your hosts](#3-add-your-hosts).
-
-### Updates
-
-<p align="center"><img src="docs/screenshot-updates.png" alt="The Updates page: eight hosts, four vulnerable, one up to date, with their updates and vulnerabilities" width="900"></p>
-
-**Updates** (operators and administrators) opens with one sentence on what's most urgent and where to start, then the **Security Score** of all your hosts: its grade, how it moved in 30 days, and what it would be once everything is installed. Hosts come in groups, worst first: **Vulnerable** (exploited, then critical, then the lowest score), **Updates Waiting**, **Needs A Hand** (a restart, an old agent, or a first check), **Not Checked**, and **Up To Date**, folded away. Each row has the host's grade and what it would become, what's waiting, and **Install**, or why there's none (**Allow On Host**, **Install In TrueNAS**, **Update Agent**).
-
-Search by name or system, pick a type and press any grades: they combine, and they stay in the address, so a filtered list can be bookmarked (`#/updates?type=vm&grade=D,F`). **Check Again** asks every agent to check, and **Install On N Hosts…** (administrators) updates every host one run can take, security updates first. Select a host to open its updates, where you install them and see its packages, checks and history. The eye at the end of each row is a quick look: its score, vulnerabilities, updates, restart, package manager and remote updates, with **Install Updates…** and **Open Updates**. **Escape** or a press outside closes it.
-
-<p align="center"><img src="docs/screenshot-updates-drawer.png" alt="The quick look at pve-01 on the Updates page: its score 45 rising to 87, one exploited and two high vulnerabilities, three security updates of eight, a restart needed, and Install Updates" width="900"></p> See [Host updates and vulnerabilities](#host-updates-and-vulnerabilities).
-
-<p align="center"><img src="docs/screenshot-updates-host.png" alt="A Proxmox host's security score of 45 with its failed checks, its eight waiting updates, an exploited vulnerability, a restart needed, and weekly security updates" width="900"></p>
-
-### Schedules
-
-<p align="center"><img src="docs/screenshot-schedules.png" alt="Three self-test schedules: weekly short, quarterly long, and a daily one turned off, with their next and last runs" width="900"></p>
-
-Each schedule shows its kind, how often it runs, its drives, its next and last run, a **Run Now** button and an on/off switch. The switch is also a Home Assistant switch. Select a schedule to change or delete it.
-
-<p align="center"><img src="docs/screenshot-add-schedule.png" alt="Add Schedule: short or long, daily, weekly or monthly, all drives or chosen ones" width="700"></p>
-
-### Notifications
-
-<p align="center"><img src="docs/screenshot-notifications.png" alt="Notification channels and history" width="900"></p>
-
-**Channels** (administrators) lists where notifications go, how many kinds each one sends, and whether its last message got through. Select one to change it, test it, pause it or delete it. **History** keeps every notification: what happened, what to do, and where the drive is.
-
-### Users
-
-Administrators manage people under **Settings → Users**. See [Add users](#6-add-users).
-
-### Activity
-
-<p align="center"><img src="docs/screenshot-activity.png" alt="Activity: a week of sign-ins, self-tests started and changes, with who did each and from which address" width="900"></p>
-
-**Activity** (administrators) is the log of everything people did in BmhDrives: sign-ins, failed sign-ins, self-tests started, and every change to a setting, host, drive, schedule, channel or user. Each line says who, from which address and when. Select a line to see exactly what changed. **Search Activity** finds lines by user or action. **Activity Log** under **Settings → General → Keep History** sets how long it's kept (forever by default).
-
-### Your account and theme
-
-**Account**, under your name at the bottom of the sidebar, is where anyone changes their own:
-
-- **Profile**: name, email and photo
-- **Password**: current password, then the new one twice
-- **Two-Factor Sign-In**: a code from an authenticator app as well as the password (see [Two-factor sign-in](#two-factor-sign-in))
-
-<p align="center"><img src="docs/screenshot-account.png" alt="Your account: profile, theme, password, and two-factor sign-in with Turn On" width="900"></p>
-
-**Settings → Appearance** has eleven themes, eight dark and three light, each shown as a small picture of the app. **Petrol** is the default. **Match This Device** uses Petrol when your device is dark and Daylight when it's light. The choice follows your account to every browser.
-
-<p align="center"><img src="docs/screenshot-themes.png" alt="Settings, Appearance: eleven theme cards, Petrol picked, and Match This Device" width="900"></p>
-
-#### Two-factor sign-in
-
-Anyone with a BmhDrives password can add a second step: a six-digit code from an authenticator app such as 1Password, Google Authenticator or Microsoft Authenticator.
-
-1. Under **Account → Two-Factor Sign-In**, select **Turn On…** and enter your password.
-2. Scan the QR code with the app, or type the key under it. The QR code is drawn in your browser, so the key goes nowhere else.
-3. Enter the code the app shows, and select **Turn On**. Your other devices are signed out.
-<p align="center"><img src="docs/screenshot-two-factor.png" alt="Turn On Two-Factor Sign-In: a QR code, the key to type by hand with Copy, and Code From The App" width="700"></p>
-
-4. Save the ten **recovery codes**: copy them or **Download As A File**. Each one signs in once in place of a code, if you lose your phone. They show only this once; **New Recovery Codes…** makes a fresh set and the old ones stop working.
-
-From then on, signing in asks for the password and then the code. Five wrong codes end that try, so the password is needed again. **Turn Off…** asks for your password and a code. If someone loses both their phone and their recovery codes, an administrator turns it off for them under **Settings → Users**, with the administrator's own password. When nobody else can, because they're the only administrator, set `RESET_TWO_FACTOR` to their username (in the Home Assistant app, `reset_two_factor` in the **Configuration** tab) and restart BmhDrives: their two-factor sign-in is turned off and they sign in with their password. Remove the setting again afterwards, or it's turned off at every start. People who open BmhDrives from Home Assistant sign in through Home Assistant, and its own two-factor sign-in covers them. API keys don't sign in, so they aren't affected.
-
-### About and drive care
-
-<p align="center"><img src="docs/screenshot-about.png" alt="About: what BmhDrives does to your drives, your settings against the recommended ones, and whether a newer BmhDrives is out" width="900"></p>
-
-**Settings → About** lists everything BmhDrives does to your drives, what each costs, and what BmhDrives never does. It also checks your settings against the recommendations, with **Recommended** or **Review** beside each (see [Drive care](#drive-care-and-recommended-settings)).
-
-#### New versions
-
-Administrators see under **Settings → About** whether a newer BmhDrives is out, with **Check For Updates** to ask now. BmhDrives asks GitHub for the latest release twice a day. When there's a new one, a line at the top of every page says so after you sign in, with **What's New** (its release notes) until you dismiss it, and the channels that want **A new version of BmhDrives is out** get one notification. Nothing installs by itself: update the way you installed, in Home Assistant or by pulling the new image. **Check For New Versions** turns the check off.
-
-<p align="center"><img src="docs/screenshot-new-version.png" alt="A line at the top of the Drives page: BmhDrives 1.1.0 is available, with What's New, Details and Dismiss" width="900"></p>
-
-After an update, the first time each person opens BmhDrives it shows **What's New**: what changed since the version they last saw, by topic, with **OK** to close it. It shows once per person, on any device, and someone added later starts from the version they joined on.
-
-### Settings
-
-<p align="center"><img src="docs/screenshot-settings.png" alt="Settings, General: health rules, readings, updates and history" width="900"></p>
-
-**Settings** is one page with tabs. Everyone has **Appearance**, **Notifications** and **About**; administrators also have:
-
-- **General**: **Health Rules** (temperature unit, heat limits, SSD life used limit, age limit and warranty reminder), **Readings** (how often hosts are read, when a host counts as not reporting, and sleeping drives), **Updates** (osv.dev lookups, exploited-vulnerability marks, how often hosts check, and the security updates reminder) and **Keep History** (how long attribute history, temperatures and the activity log are kept). A change shows a **Save Settings** bar at the bottom, with **Undo**.
-- **Connections**: **HTTPS** (the certificate and key pin, how many agents still use plain HTTP, **Only Accept Agents Over HTTPS** and **Use HTTPS For The Web App**), **Home Assistant** (the connection used for Home Assistant notifications) and **API Keys** (for the Home Assistant integration and your own scripts).
-- **Backups**: see [Backup and restore](#backup-and-restore).
-- **Users**: see [Add users](#6-add-users).
-
-<p align="center"><img src="docs/screenshot-connections.png" alt="Settings, Connections: HTTPS with the key pin and agents on plain HTTP, Home Assistant, and a view-only API key for Home Assistant" width="900"></p>
-
-Every setting is listed under [In the app (Settings)](#in-the-app-settings).
-
-### Themes, and on a phone
-
-<table>
-<tr>
-<td width="70%"><img src="docs/screenshot-updates-plum.png" alt="The Updates page in the Plum theme"><br><img src="docs/screenshot-updates-daylight.png" alt="The Updates page in the Daylight theme"></td>
-<td width="30%"><img src="docs/screenshot-updates-phone.png" alt="The Updates page on a phone"></td>
-</tr>
-</table>
-
-Every page comes in all eleven themes (Petrol, Plum, Moss, Harbor, Ember, Graphite, Forest, Midnight, Daylight, Blossom and Linen), with the same layout. Each theme is checked so all text, and every grade letter on its tint, is at least 4.5:1 against what's behind it. On a phone, tables become cards and the sidebar folds into the **Menu** button. In Home Assistant's own app, BmhDrives opens from the sidebar like any other panel.
-
-<p align="center"><img src="docs/screenshot-phone.png" alt="The Drives page on a phone" width="320"></p>
-
-## Grades
-
-**Unhealthy**: back up the data and replace the drive. A drive is Unhealthy when:
-
-- the drive's own SMART health check failed
-- a critical attribute is below the maker's failure limit now
-- the last self-test failed
-- an NVMe drive reports media errors, a critical warning, spare space below its limit, or Life Used at 100%
-- a critical attribute is at a value where 10% or more of drives fail within a year
-
-**Replace Soon**: plan a replacement. A drive is Replace Soon when:
-
-- more sectors were reallocated in the last 30 days, or a critical attribute with no published failure rate counts reallocated or pending sectors
-- an attribute was below its failure limit in the past
-- an SSD's Life Used is 90% or more (adjustable)
-- spare space is within 10 points of its limit
-- there are new SATA cable errors in the last 30 days (often just a loose or faulty cable)
-- a non-critical attribute is at a value where 20% or more of drives fail within a year
-- it's hotter than the heat limit: 55 °C for hard drives, 70 °C for SSDs (adjustable)
-- it's older than the age limit (off by default)
-
-**Healthy**: none of the above.
-
-Some values only mark the attribute as **Watch**, without changing the grade:
-
-- a value where 10% to 20% of drives fail within a year
-- a value no drive in the statistics had, often because a vendor packs several counters into one number
-
-Any attribute can be ignored on one drive.
-
-The failure rates come from Backblaze's drive statistics, as collected by Scrutiny. Grades are worked out again at every reading. A drive that recovers, for example when cable errors stop, goes back to Healthy, and you can be notified of that too.
-
-## Trends
-
-<p align="center"><img src="docs/screenshot-trends.png" alt="A drive's trends: reallocated sectors rising, Unhealthy in about 5 weeks at this pace" width="900"></p>
-
-The grade says how a drive is now. **Trends** say where it's heading. BmhDrives works them out again at every reading, from the drive's own history (up to 180 days):
-
-| Trend | What it looks at | Example |
-|---|---|---|
-| **Life used rising** | SSD and NVMe wear over up to 6 months | *0.9% a month (now 7%). At this pace it reaches 90% (Replace Soon) in about 8 years (Feb 2035).* |
-| **Damage rising** | Reallocated, pending and uncorrectable sectors, uncorrectable errors and spin retries (hard drives); media errors (NVMe); grown defects (SAS) | *8 more in the last 30 days (now 8). At this pace it reaches 17, where 24% of drives fail within a year (Unhealthy) in about 5 weeks.* |
-| **Running warmer** | The last 7 days of temperature against the 30 days before | *Running 5 °C warmer than the month before: averaging 41 °C this week, peaking at 45 °C (limit 55 °C).* |
-| **Close to its heat limit** | The hottest reading of the last 7 days, within 3 °C of the limit | |
-| **Nearing the age limit** | Power-on time, when an age limit is set | *Reaches 5 years of power-on time in about 2 months.* |
-
-How a projection works:
-- **The pace is measured, then extended in a straight line.** For damaged sectors, the target is the lowest count at which Backblaze's statistics put the yearly failure rate at 10% or more. That's where the drive becomes Unhealthy.
-- **A trend is a warning when** damage is growing, the next grade is projected within 90 days, or the drive is running close to its heat limit. Otherwise it's information.
-- **A trend never changes the grade.** It's a projection, and real drives don't always keep a steady pace.
-
-Where trends appear:
-- On the drive's **Overview**, under **Trends**. A drive with nothing heading toward a problem says *Steady*. A drive with less than two weeks of history says it's too early to tell.
-- On the Drives page, under **Needs Attention**: Healthy drives with a warning trend show **Trending Worse**, and any drive with a projected next grade shows when, for example *Unhealthy in about 5 weeks at this pace*.
-- As a notification, **A drive is heading toward Replace Soon or Unhealthy**. It's sent when a warning trend first appears, at most once in 30 days for each drive and trend.
-- In Home Assistant, as the `trends` and `trending_worse` attributes of the drive's Health sensor, and as the `bmhdrives_trend` event.
-
-Trends need history. They start with readings and grow more useful as weeks pass. Temperature trends need about five weeks of readings, and SSD wear needs a month, or a change of at least two points.
-
-## Self-tests and schedules
-
-| | Short self-test | Long self-test |
-|---|---|---|
-| What it does | Checks the drive's electronics and reads a sample of the surface | Reads every sector of the drive |
-| How long | About 2 minutes | Several hours; the drive gives its own estimate |
-| Wear | Light | Heavy: heat and hours of reading |
-| How often | Weekly or monthly | Every 3–4 months |
-
-Start a self-test from a drive's page, or with the buttons in Home Assistant. You can watch its progress and stop it from either place.
-
-- While the test runs, the drive shows **Testing** and its progress, and its host reports every minute.
-- The result goes to the drive's **Self-Tests** tab.
-- A failed self-test makes the drive **Unhealthy** and sends a notification.
-
-When a self-test started from BmhDrives, a schedule or Home Assistant finishes, a notice at the bottom left of the screen says whether it **passed**, **failed** or **stopped**, on whatever page you're on. **Open Self-Tests** goes to the drive's results. A passed test fades away after 15 seconds; a failed or stopped one stays until you dismiss it. If BmhDrives wasn't open when a test finished, its notice shows the next time you open it, for up to a day.
-
-<p align="center"><img src="docs/screenshot-test-results.png" alt="Three notices at the bottom left: a short self-test passed, one failed and one stopped" width="900"></p>
-
-**Schedules** (operators and administrators) run self-tests for you. Each schedule has:
-
-- **A kind:** short or long.
-- **A frequency:** daily, weekly or monthly. A monthly schedule can repeat every 1 to 12 months, on a date or on the first chosen weekday. For example: *Every 3 months on the first Saturday at 1:00 AM*.
-- **Drives:** all drives, or chosen hosts, kinds of drive (HDD, SSD, NVMe) or single drives.
-- **What to do with a sleeping hard drive:** wait for it, wait then wake it, or wake it now (see below).
-- **A switch** to turn it on or off, in BmhDrives and in Home Assistant.
-
-The form warns you when a long self-test would run more often than every 3 months.
-
-Each schedule chooses what happens **When A Hard Drive Is Asleep**:
-
-- **Wait For It** (the default, and recommended): the self-test waits for the drive to spin up on its own. The drive shows **Waits For Spin-Up**, the test starts at the first reading that finds the drive awake, and it's skipped if the drive stays asleep for 7 days.
-- **Wait, Then Wake**: the same, but if the drive is still asleep after 1 to 6 days (you choose), BmhDrives wakes it and runs the test. The drive shows **Waits Until** and the date.
-- **Wake It Now**: the self-test wakes the drive and runs on time.
-
-Every wake-up is a spin-up, and spin-ups wear a hard drive over time. Wake drives as rarely as you can, or schedule tests for a time when your drives are usually spinning anyway.
-
-A self-test you start by hand, or **Run Now** on a schedule, first checks whether its drives are spinning, without waking them. If one is asleep, BmhDrives asks: **Wake And Continue** runs it, **Stop** leaves the drive asleep. In Home Assistant, the first press on a sleeping drive's test button says so; press again within 60 seconds to wake it.
-
-You can cancel a waiting test yourself on the drive's page. A drive that is already testing is skipped, so schedules never stack. A run missed by more than 2 hours while BmhDrives was off waits for its next time.
-
-## Drive care and recommended settings
+## Drive care and sleeping drives
 
 Reading SMART data doesn't wear a drive: it only asks the drive for its own health report. A few other things BmhDrives does have a cost, so it keeps them rare:
 
@@ -607,294 +782,6 @@ A drive that never spins up is never read, and a drive that was asleep when its 
 
 Each host can change these settings on its own page, for example for a backup NAS whose disks sleep all week.
 
-## Bays
-
-On a host's page, **Edit Bays** draws the host as it looks:
-
-1. Pick a preset (a desktop NAS with 2 to 8 bays, a 1U to 4U rack, or a PC), or set up the bays yourself:
-   - number of bays and bays per row
-   - upright or flat trays, 3.5″ or 2.5″
-   - numbering
-   - M.2 slots for NVMe drives
-2. Click each bay and choose the drive in it. Check the serial number on the drive's label. Or use **Fill Empty Bays In Order**.
-
-Each bay's light shows its drive's health:
-
-| Light | Meaning |
-|---|---|
-| Green | Healthy |
-| Amber | Replace Soon |
-| Red, blinking | Unhealthy, or missing |
-| Blue | Self-test running |
-| Off | Empty bay |
-
-Every host with bays appears on the Drives page, and a drive's page names its bay. Notifications about a drive end with its location, for example *Location: Bay 4 of garage-nas.* The Home Assistant Health sensor has a `bay` attribute, so a notification can say which tray to pull.
-
-## Replacement plan
-
-**Replacement Plan** on the Drives page lists every drive by when it will likely need replacing, soonest first: **Replace Now** (Unhealthy or Replace Soon), **Within A Year**, **Later**, and **No Estimate Yet**. The date comes from, in this order:
-
-1. The drive's grade now.
-2. A trend that reaches a worse grade at its current rate, such as reallocated sectors rising or an SSD's life used.
-3. For a hard drive, 5 years powered on, when failure rates start to climb (or the **Age Limit** you set in Settings).
-
-Each drive shows its warranty beside the date, and **Claim Under Warranty** when it's likely to need replacing before the warranty ends. The line at the top adds up the storage to buy.
-
-## Warranty and drive details
-
-Each drive's **Details & Warranty** tab holds:
-
-- a **name** such as *Tank A*, shown instead of the model everywhere
-- a **location**
-- the **purchase date**, **seller** and **price**
-- the **warranty**, in months or as an end date
-- **notes**
-
-The host's drive table shows when each warranty ends. A drive gets an amber badge with the days left when its warranty ends within the **Warranty Reminder** (30 days by default). A **Warranty** notification is sent once at that point.
-
-## Host updates and vulnerabilities
-
-Each agent (0.6.0 or newer) checks its machine every 6 hours with the system's own tools, and **Check Now** on a host's Updates tab checks at once:
-
-| System | Updates | Security updates | Vulnerabilities | Install from BmhDrives |
-|---|---|---|---|---|
-| Debian, Ubuntu, Raspberry Pi OS | APT | From the security repository | osv.dev | Yes |
-| Proxmox VE | APT (`dist-upgrade`, as Proxmox needs) | From the security repository | osv.dev, for the Debian packages | Yes. Running VMs and containers are shut down for the restart and start again if set to start at boot |
-| Fedora, RHEL, Rocky, Alma | DNF | DNF's security advisories | DNF's advisories | Yes |
-| Alpine | APK | | osv.dev | Yes (all updates) |
-| Arch, openSUSE | `checkupdates` (pacman-contrib), zypper | openSUSE's security patches | | No, report only |
-| Windows 10, 11, Server | Windows Update (no drivers, no feature upgrades) | Windows' security updates | Windows Update's CVEs | Yes |
-| macOS | Software Update | Apple's security responses and macOS updates | | Only the ones that need no restart; macOS itself installs from System Settings |
-| TrueNAS, Unraid | Their own system updates | | | No: they update themselves |
-| Home Assistant, with the BmhDrives app | Home Assistant's own: Core, OS, Supervisor and apps | | | Yes, once allowed in the app (see below) |
-| Home Assistant with only the agent app, the Docker agent | Not checked: a container can't see its host's packages | | | No |
-
-**Vulnerabilities** come from [osv.dev](https://osv.dev) for Debian, Ubuntu and Alpine: BmhDrives sends the names and versions of the installed packages, never a host name, and keeps the answers a day so a fleet of similar hosts asks once. Turn it off with **Look Up Vulnerabilities On osv.dev** in Settings. CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) list, fetched once a day, marks the ones attackers use. Each vulnerability shows whether a fix is out, and whether that fix is among the updates waiting: most arrive with the system's own updates.
-
-### The machine BmhDrives runs on
-
-The server's own machine is on **Updates** too, marked **This Server**.
-
-- **Home Assistant app:** BmhDrives reads Home Assistant's own updates (Core, OS, Supervisor and each app) and installs them in a safe order: apps first, then Supervisor, Core, BmhDrives itself and, last, the OS. Each one makes a backup first where Home Assistant offers it. Installing needs two yeses, like any host: **Allow Updates** in the BmhDrives app's **Configuration** tab in Home Assistant (on by default), and **Install From BmhDrives** under its Remote Updates (on for a new install; an install from before 1.0.3 turns it on there, and Allow Updates too). Home Assistant's updates install by hand from BmhDrives, never on a schedule. Home Assistant restarts while Core or the OS updates; BmhDrives checks again when it's back and finishes the run.
-- **Docker or Node.js:** the machine's updates come through BmhDrives' updates-only agent on it, and BmhDrives installs that agent for you. **Set Up Updates** on the row asks for your password and runs the installer on the machine as root: it adds the `bmhdrives-agent` service (with Node.js 22 if the machine has none), allows updates from BmhDrives and reads no drives. Once the agent reports, its host takes the row's place. With the `docker-compose.yml` here, BmhDrives does this by itself at first start (`HOST_UPDATES: auto`).
-  - In Docker this needs `pid: host` and privileged mode, as in `docker-compose.yml`: together they let the container run commands on the machine as root. Remove `pid: host` and `HOST_UPDATES` to keep the container away from the machine's processes; **Set Up Updates** then shows the one command to run on the machine instead, with a key made for it, so there's nothing to approve.
-  - As a Node.js service, it needs the service to run as root; otherwise it shows the command too.
-
-### Leaving a host off Updates
-
-A host whose updates come from somewhere else, like the BmhDrives Agent app in Home Assistant or a NAS that updates itself, can be left off the Updates page and its security score: turn off **Show On The Updates Page** at the bottom of its Updates tab. The page then names it at the bottom, and it comes back the same way.
-
-### The security score and security checks
-
-Every host that checks its updates gets a **score from 0 to 100** and a grade (A from 90, B from 80, C from 65, D from 50, then F). It starts at 100, and each check that fails takes its points off; one that could be better takes half:
-
-| Check | Points | From |
-|---|---|---|
-| No known exploited vulnerabilities (CISA's list) | 25 | BmhDrives |
-| No security updates waiting, and none waiting over a week (Settings) | 12 + 8 | BmhDrives |
-| No critical vulnerabilities with a fix; no high ones with a fix | 12; 6 | BmhDrives |
-| No restart waiting; agent current and over HTTPS; checked in the last two days | 4; 3; 3 | BmhDrives |
-| Every account has a password or is locked; only root has user id 0 | 15; 15 | Linux |
-| SSH doesn't take root's password; refuses empty passwords; uses keys | 10; 10; 5 | Linux |
-| Firewall on (ufw, firewalld, Proxmox, nftables or iptables; Windows and macOS firewalls) | 8 | Linux, Windows, macOS |
-| Memory address randomization on; AppArmor or SELinux enforcing; clock in sync | 8; 4; 2 | Linux |
-| Security updates install on their own (BmhDrives' Automatic Updates count) | 5 | All |
-| Microsoft Defender on; SMBv1 off; User Account Control on; BitLocker | 12; 10; 8; 5 | Windows |
-| System Integrity Protection on; Gatekeeper on; FileVault | 10; 8; 5 | macOS |
-
-The agent's checks only read: fixed commands (`sshd -T`, `ufw status`, `Get-MpComputerStatus`, `fdesetup status` and the like) and files, and they send yes or no and counts, never a password hash or an account name from `/etc/shadow`. Containers skip the checks that belong to their host (firewall, kernel), and the Docker agent sends none. Each check on a host's page says why it matters and, when it fails, how to fix it.
-
-All hosts together get the average, with the lowest host counted twice so one weak host isn't hidden. **Biggest Wins** lists what installing the waiting updates would add to each host, and what the whole score would become. A day when every host is fully patched starts a streak.
-
-The host page above shows them: pve-01 scores 45 (F), and installing its waiting updates would add 42.
-
-### Checking the new versions before installing
-
-Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A run **holds back** (by hand, Update All or scheduled) when the new versions would bring in a vulnerability at the level set under **Hold Updates That Bring** in **Settings → General → Updates**: a known exploited one (the default), an exploited or critical one, or an exploited, critical or high one. Nothing installs: the run fails, names the vulnerabilities and packages, and sends a notification. **Also Hold For Ones Already Installed** also holds when the new versions still carry such a vulnerability (on Debian this can hold most updates, since many holes have no fix yet). **Install Anyway** in the install window goes ahead.
-
-### When hosts check, and Automatic Updates on many hosts
-
-Under **Settings → General → Updates**, **Check Every Host For Updates** sets when hosts check: Every Hour, Every 6 Hours, Twice A Day, Every Day, or Custom (every so many hours, or at up to 8 set times, server time). At set times BmhDrives asks every host to check, and each agent also checks once a day on its own. **Automatic Updates** on the Updates page sets one schedule on the hosts you choose, from a preset (security updates every night, with or without restarts; all updates every Sunday) or your own; each host keeps it on its own Updates tab afterwards.
-
-<p align="center"><img src="docs/screenshot-update-now.png" alt="Installing updates on a VPS: the new versions checked first, fixing three known vulnerabilities, with no known holes in the new versions" width="600"></p>
-
-### Updating from BmhDrives
-
-Updates install only on a host allowed twice:
-
-1. **On the machine itself.** The command from Add Host allows it by default (**Remote Updates: Allow**). Choose **Don't Allow** there for a machine that should only report, or **Ask On The Host** to ask in the terminal: *Let BmhDrives install this machine's OS updates when an administrator asks? [Y/n]*, where yes is the default. Run with no setting at all, the installer allows it too. `BMHDRIVES_UPDATES=off` turns it off. For a host that's already installed, its **Updates** tab shows the one command to run on it, with **Copy**: it runs the installer again with `BMHDRIVES_UPDATES=allow`, keeping the agent's address, key and pin, and restarts the agent. By hand, set `BMHDRIVES_UPDATES=allow` in the agent's settings (`/etc/bmhdrives-agent.env` on Linux, `settings.json` on Windows with `"updates": "allow"`) and restart it. With `BMHDRIVES_UPDATES=off`, the machine reports its updates and never installs any for BmhDrives. The machine can hold BmhDrives to less: `BMHDRIVES_UPDATES=security` allows security updates only, and `BMHDRIVES_REBOOT=never` means BmhDrives never restarts it, whatever is asked from here.
-2. **In BmhDrives**, with **Install From BmhDrives** under the host's **Remote Updates** (administrators). It's on for every host added from 1.0.3; hosts added before keep their setting.
-
-Both are on by default, so a new host can take updates from BmhDrives right away. Installing still needs an administrator and the host's name typed. The first time each administrator installs on a host, BmhDrives also asks for their password (a stolen session alone isn't enough); after that, the name is enough, until Install From BmhDrives is turned off and on again. Automatic Updates stay off until you turn them on. BmhDrives never turns on the machine's side itself: a machine installed with **Don't Allow** or `BMHDRIVES_UPDATES=off` only reports its updates until whoever runs it changes that.
-
-The agent must connect over HTTPS set up by the install command, like agent updates. BmhDrives sends only which updates (security or all) and whether to restart if needed, never a command or a package name. The agent runs a fixed command for its package manager, from the repositories the machine already uses and keeping its configuration files, in a systemd unit of its own so that restarting services can't stop it halfway. Its output streams to the host's **Update History**. Updates can't be stopped once they start; one that is still waiting can be cancelled.
-
-Each dialog says in one line what will happen before anything starts: how many updates on which hosts, in what order, and whether any host will restart.
-
-- **Install Updates** on a host: you type the host's name to confirm (for Update All, the number of hosts). No password is asked: installs come from each host's own repositories, and only on a host whose owner allowed them there. Allowing installs on a host, or a wider schedule, still asks for your password. When nothing is waiting but the host needs a restart, the button reads **Restart…** and restarts it.
-- **Update All** (**Install On N Hosts…** on the Updates page): pick the hosts (all, or only machines, VMs or containers), one at a time (or 2, 3 or 5), stopping at the first failure if you like. You type the number of hosts to confirm, and your password if one of them hasn't had an install from you before.
-- **Automatic Updates** under a host's Remote Updates: security or all updates, every day, week or month at a set time (the server's time). A run skips a host that has nothing to install, and says why it skipped one it couldn't update.
-- **Restart If Needed** restarts the host a minute after its updates, only when they need it, even with VMs or containers running: Proxmox shuts them down cleanly first and starts the ones set to start at boot again. The host shows as restarting rather than not reporting. (Agents before 1.0.1 still skip the restart while guests run.) `BMHDRIVES_REBOOT=never` on the machine still stops any restart.
-
-The **Remote Updates** column on the Updates page shows for each host whether it takes updates from here: **Automatic** (on a schedule), **Manual**, **Host Must Allow** (allowed here but not on the machine: its page has the command), **Off** or **Report Only** (TrueNAS and Unraid update themselves).
-
-<p align="center"><img src="docs/screenshot-remote-updates.png" alt="A VM's Updates tab: its score, updates and vulnerabilities, and Remote Updates with the command that allows updates on the machine, with Copy" width="900"></p>
-
-Only people can install updates: API keys can't, even with control access. The same password check guards adding an administrator, giving more access, resetting a password, making an API key and restoring a backup, so a stolen session can't make a second admin to get around it. Installing updates, Update All, and turning on remote updates or a wider schedule ask for the administrator's password again (people signed in through Home Assistant have none, so the typed confirmation stands alone); five wrong passwords pause it for a few minutes. Turning anything off never asks. Viewers don't see the Updates page, since it lists which hosts are vulnerable. Every update, scheduled ones included, every wrong password and every change to these settings is in the Activity log with who did it.
-
-<p align="center"><img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, by type, one at a time, stop at the first failure" width="700"></p>
-
-**Notifications for updates.** Send them anywhere a channel goes; under **Settings → Notifications**, **Set Up Telegram** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
-
-<p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel: three steps, Find My Chat, and the update notifications" width="600"></p>
-<p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>
-
-### Test one host first, snapshots and quiet times
-
-- **Test One Host First** in Update All updates one host you choose, then waits (1, 2, 4 or 8 hours, a day, or until it reports again). The rest start only if that host installed its updates and has reported since, so a bad update stops at one host. If it fails, or doesn't report within two hours of the wait, the rest don't start and you're notified.
-- **Snapshot Before Updating** (Settings → General → Updates, on by default) takes a ZFS snapshot of the system disk just before installing, on any host whose system disk is on ZFS, such as Proxmox installed on ZFS. It needs agent 1.0.9. The snapshot's name shows in the update's output, with the command to roll back: `zfs rollback -r rpool/ROOT/pve-1@bmhdrives-20261224-221000`, from a rescue shell, then restart. BmhDrives keeps its 3 newest snapshots of each system disk and removes older ones of its own; snapshots you made aren't touched. If the snapshot can't be taken, nothing installs. Hosts not on ZFS install as before.
-- **Quiet Times** (Settings → General → Updates) are hours, on days you choose, when no host installs or restarts on its own: every day, weekdays, weekends or days you pick, from one time to another (past midnight too). Scheduled updates that come due wait until the quiet time ends, and so does the rest of an Update All that tests one host first. An install you start by hand still runs. The Updates page says when a quiet time is on.
-
-### VMs, containers and VPSes
-
-A VM, a Proxmox CT or LXC container, or a VPS has no drives to watch: pick **VM, CT Or VPS** on Add Host. The command runs the agent with `BMHDRIVES_DRIVES=off`: it installs no smartmontools and reports only its updates, vulnerabilities and system. On a Proxmox CT, run it in the CT's **Console** (or `pct enter` with its ID on the node). CTs cloned from one template join as separate hosts.
-
-<p align="center"><img src="docs/screenshot-add-host-vm.png" alt="Add Host for a VM, CT or VPS: updates only, with Remote Updates" width="900"></p>
-
-### Restarts and kernels
-
-A host needs a restart when its package manager says so (`/var/run/reboot-required` on Debian and Ubuntu, `needs-restarting` on Fedora and RHEL), or when a newer kernel is installed than the one running. A machine that has restarted since that kernel came but still runs the older one boots that older kernel: it's pinned (`proxmox-boot-tool kernel pin` on Proxmox) or isn't the boot loader's default. Another restart wouldn't change that, so BmhDrives doesn't count it as a restart waiting. When a host needs only a restart, Restart Now restarts it without running the package manager (agent 1.0.7 and later), and the run's window shows Sent, Restarting and Back Up. Its Updates tab says which kernel it boots and which is installed, and on Proxmox gives the command to see or change it.
-
-### TrueNAS updates
-
-TrueNAS installs its own updates (**System → Update**), and BmhDrives shows whether one is out. The agent asks TrueNAS's middleware for `update.status`, read-only. Run as a TrueNAS custom app, it needs one of these:
-
-- **The middleware socket** (simplest): the line `- /var/run/middleware:/var/run/middleware` under `volumes` in the app's YAML. Add Host includes it. For an agent installed before 1.0.9, edit the app's YAML, add the line and save. The socket is root's, so no key is needed, and nothing leaves the machine. The agent is already privileged to read the drives, so this gives it no more than it has.
-- **An API key**: `BMHDRIVES_TRUENAS_URL` (`https://` or `wss://` and TrueNAS's address) and `BMHDRIVES_TRUENAS_API_KEY`. TrueNAS revokes a key sent unencrypted, so plain `http://` is refused. With TrueNAS's own self-signed certificate, add `BMHDRIVES_TRUENAS_PIN` (`sha256//…` of its key).
-
-With neither, the host reads **Updated in TrueNAS** on the Updates page and isn't scored. A check that fails reads **Check Failed**, with the reason, and isn't scored either.
-
-## Notification channels
-
-Administrators add channels under **Notifications → Add Channel**:
-
-| Channel | What you need |
-|---|---|
-| **Home Assistant** | A notify action such as `notify.mobile_app_pixel_9`, or `persistent_notification`. It uses the connection under **Settings → Connections → Home Assistant**, which the Home Assistant app sets up for you. |
-| **Email** | The mail server, port, security (TLS, STARTTLS or none), sign-in, and the From and To addresses. |
-| **Discord** | A channel's webhook URL. |
-| **Telegram** | A bot token from @BotFather, and a chat ID or `@channel`. |
-| **Webhook** | Any URL. It receives a JSON `POST`. With a secret set, each request carries `X-BmhDrives-Signature: sha256=<HMAC-SHA256 of the body>`. |
-
-Each channel chooses what it sends. These are on by default for a new channel:
-
-| Notification | On by default |
-|---|---|
-| A drive's health gets worse | Yes |
-| A drive is healthy again | |
-| A self-test fails | Yes |
-| A self-test passes | |
-| A host stops reporting | Yes |
-| A host is back | |
-| A machine asks to join BmhDrives | Yes |
-| A new host is set up | |
-| An agent is updated, or its update fails | |
-| A drive goes missing | Yes |
-| A new drive is found | |
-| A drive is heading toward Replace Soon or Unhealthy (a trend) | Yes |
-| A warranty is about to end | Yes |
-| A daily backup fails | Yes |
-
-Each notification has three parts:
-
-- **a title** that says what happened, for example *Old Archive on garage-nas: Unhealthy*
-- **the reasons**
-- **what to do**, plus the drive's location if its bays are set up
-
-Notifications that arrive together are sent as one message, so a host coming back with ten drives doesn't send ten. **Save And Send Test** checks a channel, and each channel shows when it last sent or why it failed. A host that stops reporting is noticed after three missed readings, or after **Host Not Reporting After** minutes if you set it.
-
-### The weekly summary
-
-Turn on **Send A Weekly Summary** under **Settings → General → Weekly Summary**, and pick the day and time. Once a week, one notification says how the drives are, the critical and exploited vulnerabilities, where updates installed, failed or were held back, and which drives to replace next. It goes to the channels that send **The weekly summary** (every channel that sends the defaults). **Send One Now** sends one straight away, to see how it reads.
-
-## Home Assistant
-
-Home Assistant is optional. BmhDrives works the same without it. If you use it, the BmhDrives integration shows your drives there too.
-
-Install the integration in one of two ways:
-
-- **With HACS**: open **HACS → ⋮ → Custom repositories** and add this repository as an *Integration*.
-- **By hand**: copy `custom_components/bmhdrives` into Home Assistant's `config/custom_components/`, then restart Home Assistant.
-
-With the Home Assistant app, Home Assistant then finds the integration on its own. With Docker or Node.js, add it with the server's address and an API key from **Settings → Connections → API Keys**. It adds the following.
-
-**For each drive**, a device under its host, with:
-
-- **Health** (`Healthy`, `Replace Soon` or `Unhealthy`), with the reasons, the bay, the `trends` and `trending_worse` as attributes
-- **Needs attention**: on when the drive is Replace Soon, Unhealthy or missing
-- **Temperature** and **Power-on time** (hours)
-- **Life used** and **Data written** (SSDs)
-- **Last self-test**, when it finished, and **Self-test progress**
-- buttons: **Run short self-test**, **Run long self-test** and **Stop self-test**
-
-**For each host**: **Agent connection** (Connected or Disconnected), **Drives on host**, **Updates waiting** (with how many are security updates), **Urgent vulnerabilities**, **Security score** (0 to 100, with the grade) and **Restart needed**.
-
-**For BmhDrives itself**: **Total drives** and **Drives needing attention**.
-
-**For each schedule**: a switch.
-
-**Health** gives the grade. **Needs attention** gives the same thing as on/off, for simple automations. Entity IDs didn't change when these names did, so existing automations keep working.
-
-Every new notification is also fired as an event, whether or not a Home Assistant channel is set up:
-
-- `bmhdrives_grade_worse`, `bmhdrives_grade_better`
-- `bmhdrives_test_failed`, `bmhdrives_test_passed`
-- `bmhdrives_host_join`, `bmhdrives_host_offline`, `bmhdrives_host_back`, `bmhdrives_host_new` (when turned on)
-- `bmhdrives_drive_missing`, `bmhdrives_drive_new`
-- `bmhdrives_trend`, `bmhdrives_warranty`, `bmhdrives_agent_update`, `bmhdrives_backup_failed`
-
-Each event carries `title`, `message`, `level` (`critical`, `warning`, `positive` or `info`), `drive_id` and `host_id`. For example, this automation flashes a light and sends a message to a phone when a drive's health gets worse:
-
-```yaml
-triggers:
-  - trigger: event
-    event_type: bmhdrives_grade_worse
-actions:
-  - action: light.turn_on
-    target:
-      entity_id: light.office
-    data:
-      flash: long
-      color_name: red
-  - action: notify.mobile_app_pixel_9
-    data:
-      title: "{{ trigger.event.data.title }}"
-      message: "{{ trigger.event.data.message }}"
-```
-
-## Backup and restore
-
-Administrators find these under **Settings → Backups**:
-
-<p align="center"><img src="docs/screenshot-backups.png" alt="Settings, Backups: Download Backup, a week of nightly backups on the server, and Restore" width="900"></p>
-
-- **Download Backup** (it asks for your password again) saves everything in one `.bmhbak` file: every setting, host, drive and its history, user and channel, plus the server's own HTTPS key.
-  - A password (at least 8 characters) encrypts the file with AES-256-GCM.
-  - Without a password, anyone with the file can read the saved passwords and tokens in it.
-  - A lost password can't be recovered.
-- **Daily backups** are saved each night at 1 AM (this server's time) in the data folder under `backups/`.
-  - **Keep Daily Backups** sets how many are kept (7 by default; 0 turns them off).
-  - They sit on the same disk as BmhDrives, so download one now and then.
-  - A failed daily backup sends a notification.
-  - **Save On Server** makes one right away.
-- **Restore** works from the list or from **Restore From File**:
-  1. It checks the file first: format, password, database integrity and version.
-  2. It saves the current data as a **Before Restore** backup.
-  3. It swaps in the backup without a restart.
-
-  An older backup is brought up to date. The HTTPS key is restored too, so agents set up before the backup keep connecting.
-- As a Home Assistant app, BmhDrives is also included in Home Assistant's own backups.
-
 ## Encryption
 
 BmhDrives serves HTTPS on port **8443** with its own certificate. It makes the certificate on first start and keeps it in the data folder. The install commands carry the certificate's key pin (`sha256//…`, the form curl uses), and the agent checks it on every connection. The result:
@@ -903,6 +790,8 @@ BmhDrives serves HTTPS on port **8443** with its own certificate. It makes the c
 - The agent talks only to the server that holds that key. Nobody on the network can read the traffic or pose as BmhDrives.
 - An agent given the wrong pin refuses the server before sending anything, including its Enrollment Token.
 
+<p align="center"><img src="docs/screenshot-connections.png" alt="Settings, Connections (demo): HTTPS with the key pin, Home Assistant, and an API key" width="900"></p>
+
 **The web app uses HTTPS too.** A browser that opens BmhDrives over plain HTTP (port 8097) from another machine moves to HTTPS on 8443, so passwords and sessions never cross the network in the clear. Sign-in and sessions over plain HTTP are refused. Scripts and the Home Assistant integration can still use HTTP with an API key, and agents follow their own setting (below). Opening BmhDrives on the server itself (`localhost`) and Home Assistant's panel stay on HTTP.
 
 Browsers warn about BmhDrives' own certificate, because no public authority signed it. Accept the warning at your own risk, or put BmhDrives behind a reverse proxy with a trusted certificate (see [Security](#security)): a proxy that tells BmhDrives the request came over HTTPS (`X-Forwarded-Proto: https`) is never moved. **Download Certificate** under **HTTPS** in Settings (in **Why browsers warn, and the certificate**) gives you the certificate and its SHA-256 fingerprint, if you'd rather trust it in your system; some browsers may still warn. To turn this off, use **Use HTTPS For The Web App** on the same page. If HTTPS can't be reached, set `WEB_HTTPS_ONLY=off` to get back in. When Docker publishes 8443 on another port, set `HTTPS_PUBLIC_PORT` to it.
@@ -910,28 +799,6 @@ Browsers warn about BmhDrives' own certificate, because no public authority sign
 Once every agent shows **Encrypted**, turn on **Only Accept Agents Over HTTPS** under **HTTPS** in Settings. BmhDrives then refuses plain-HTTP reports and agent downloads.
 
 To use your own certificate, set `TLS_CERT` and `TLS_KEY`. Agents then check the certificate against the system's certificate authorities instead of a pin. To add names such as `nas.home.lan` to BmhDrives' own certificate, set `TLS_NAMES`.
-
-## Keep agents up to date
-
-A host's **Settings** tab shows its agent:
-
-- its address
-- how long it has been running
-- what keeps it running: systemd, OpenRC, launchd, Docker or Task Scheduler
-- its memory use
-- its Node.js and smartctl versions
-- how long its last reading took
-
-**Update** sends the agent this server's version. The agent then:
-
-1. downloads each file
-2. checks each one against the checksum the server sent
-3. replaces its files only if all of them match
-4. restarts
-
-If the agent uses plain HTTP and BmhDrives uses your own trusted certificate, the same button moves it to HTTPS. The agent tries the new address first, and keeps the old one if that fails. With BmhDrives' own certificate, run the HTTPS install command on that machine once instead: a key pin sent over plain HTTP could come from anyone on the network, so agents refuse it, and they take new code only over HTTPS that the install command set up.
-
-**Update Agents** on the Hosts page updates every agent that needs it. Agents from 0.2.0 can't update themselves, so run the new install command on those hosts once. The Docker image (Docker, Unraid and TrueNAS) updates from here too from agent 1.0.4 on: the update is kept in its `/state` volume, and a newer image takes over again once it's pulled. Pull the image once to get 1.0.4. The Home Assistant agent app updates in Home Assistant.
 
 ## Ports and connections
 
@@ -970,6 +837,28 @@ No listening port. Each agent connects out to the server's port 8443 (or 8097 fo
 | The install commands | The server (8443), your package manager, `nodejs.org` | Installing: smartmontools comes from apt, dnf, Homebrew or winget, and Node.js from `nodejs.org` or winget when the machine has no Node.js 22 |
 
 The server makes no other connections: it sends no usage data.
+
+## Keeping agents up to date
+
+A host's **Settings** tab shows its agent:
+
+- its address
+- how long it has been running
+- what keeps it running: systemd, OpenRC, launchd, Docker or Task Scheduler
+- its memory use
+- its Node.js and smartctl versions
+- how long its last reading took
+
+**Update** sends the agent this server's version. The agent then:
+
+1. downloads each file
+2. checks each one against the checksum the server sent
+3. replaces its files only if all of them match
+4. restarts
+
+If the agent uses plain HTTP and BmhDrives uses your own trusted certificate, the same button moves it to HTTPS. The agent tries the new address first, and keeps the old one if that fails. With BmhDrives' own certificate, run the HTTPS install command on that machine once instead: a key pin sent over plain HTTP could come from anyone on the network, so agents refuse it, and they take new code only over HTTPS that the install command set up.
+
+**Update Agents** on the Hosts page updates every agent that needs it. Agents from 0.2.0 can't update themselves, so run the new install command on those hosts once. The Docker image (Docker, Unraid and TrueNAS) updates from here too from agent 1.0.4 on: the update is kept in its `/state` volume, and a newer image takes over again once it's pulled. Pull the image once to get 1.0.4. The Home Assistant agent app updates in Home Assistant.
 
 ## Security
 
@@ -1035,7 +924,7 @@ All of them are stored as hashes and can be revoked.
 | `BMHDRIVES_HOSTNAME` | the machine's name | The name this server's own host shows under Hosts. |
 | `OSV_URL`, `KEV_URL` | osv.dev, CISA | Where vulnerability data comes from, for a mirror. |
 | `RELEASES_URL` | GitHub | Where Check For Updates asks for the latest release. |
-| `HOST_UPDATES` | (not set) | `auto`: install the updates agent on this machine once, at first start, where BmhDrives can (see [The machine BmhDrives runs on](#the-machine-bmhdrives-runs-on)). `docker-compose.yml` sets it. |
+| `HOST_UPDATES` | (not set) | `auto`: install the updates agent on this machine once, at first start, where BmhDrives can (see [The machine BmhDrives runs on](#the-servers-own-machine)). `docker-compose.yml` sets it. |
 | `SMARTCTL` | `smartctl` | The path to smartctl. |
 | `TRUST_PROXY` | off | Reads the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
@@ -1101,7 +990,7 @@ Most of these are under **Settings → General**; the table says where the other
 
 **Windows: "'""' is not recognized as an internal or external command", or "Cannot index into a null array".**
 - Both came from installers before 0.5.0. Run the install command again: the agent now runs as `node.exe` directly, with its settings in `settings.json`, and a reinstall reads the old settings back safely.
-- If the agent still doesn't start, the installer shows the scheduled task's result and the end of the agent's log, and the command to run the agent by hand to see the error.
+- If the agent still doesn't start, the installer shows the scheduled task's result and the end of the agent's log, and the command to run the agent manually to see the error.
 
 **An agent shows Not Encrypted.**
 - Run the install command from **Add Host** again on that host.
@@ -1114,16 +1003,22 @@ Most of these are under **Settings → General**; the table says where the other
 - It's asleep. By default a sleeping hard drive is read only the next time it spins. Its page says *Asleep* and shows when it was last read. To check it on a schedule, set **Wake Sleeping Drives Every** on its host's Settings tab.
 
 **A scheduled self-test doesn't start.**
-- A schedule set to **Wait For It** (the default) waits for a sleeping hard drive to spin up, and the drive shows **Waits For Spin-Up**. Start a self-test by hand and choose **Wake And Continue** to run it right away, or set the schedule to **Wait, Then Wake**.
+- A schedule set to **Wait For It** (the default) waits for a sleeping hard drive to spin up, and the drive shows **Waits For Spin-Up**. Start a self-test manually and choose **Wake And Continue** to run it right away, or set the schedule to **Wait, Then Wake**.
 - Apple's internal SSDs can't run self-tests.
 
-## Remove an agent
+## Removing an agent
 
 Each host's page in BmhDrives has the command that removes its agent, under **Remove the agent**. It stops the agent and deletes its service, files, key and log. Then choose **Delete Host** on the same page to remove its drives and history from BmhDrives.
 
-## Support
+---
 
-BmhDrives is free. If it saved a drive, or your data, you can [buy me a coffee](https://buymeacoffee.com/richardbmh). The link is also at the bottom of the app's sidebar.
+## Support BmhDrives
+
+BmhDrives is free and open source,. If it caught a failing drive, saved your data or patched a host before it mattered, you can buy me a coffee:
+
+<p align="center"><a href="https://buymeacoffee.com/richardbmh"><img src="https://img.shields.io/badge/Buy%20Me%20A%20Coffee-support%20BmhDrives-FFDD00?logo=buymeacoffee&logoColor=000&style=for-the-badge" alt="Buy Me A Coffee"></a></p>
+
+The same link is at the bottom of the app's sidebar, under **Buy Me A Coffee**. Bug reports and ideas are welcome as [GitHub issues](https://github.com/richardbmh/bmhdrives/issues), and a star on the repository helps others find it.
 
 ## Credits
 

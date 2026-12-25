@@ -146,7 +146,7 @@ function QuietTimes({ f, setF, until }) {
         );
       })}
       {list.length < 6 && <button type="button" class="btn small" style={{ justifySelf: 'start' }} onClick={() => setList([...list, { days: DAY_SETS.every, from: '22:00', to: '07:00' }])}><Icon name="plus" size={14} />Add Quiet Time</button>}
-      <span class="help">{list.length ? 'Scheduled updates, and the rest of an Update All that tests one host first, wait until it ends. An install you start by hand still runs.' : 'Times when no host installs updates or restarts on its own, such as work hours or the evening.'}{until ? ` Quiet now, until ${dateTime(until)}.` : ''}</span>
+      <span class="help">{list.length ? 'Scheduled updates, and the rest of an Update All that tests one host first, wait until it ends. An install you start manually still runs.' : 'Times when no host installs updates or restarts on its own, such as work hours or the evening.'}{until ? ` Quiet now, until ${dateTime(until)}.` : ''}</span>
     </div>
   );
 }
