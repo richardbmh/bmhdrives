@@ -42,6 +42,8 @@ main.page > :not(.overlay):not(.drawer-over):not(.toasts):not(.test-notices) { m
 .section > .box > .btn, .section > .box > .pill { flex: 0 0 auto; }
 .section > .box > .field { flex: 1 1 260px; }
 .section > .box > .switch-row { flex: 1 1 380px; }
+/* A setting with choices of its own takes the whole row, so its choices never squeeze into a column. */
+.section > .box > .check-schedule, .section > .box > .quiet-times { flex: 1 1 100%; }
 .section .form-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 20px 24px; }
 .section .facts, .section .strip { margin-bottom: 8px; }
 .section .plain-list { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 8px 32px; }
@@ -409,3 +411,6 @@ details.skipped[open] summary .icon { transform: rotate(90deg); }
 .snapshot-note { display: grid; gap: 6px; margin: 4px 0 10px; }
 .snapshot-note p { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 table.plan .pill + .sub { display: block; margin-top: 4px; }
+.side-nav .side-support { color: var(--muted); }
+.side-nav .side-support:hover { color: var(--text); }
+.side-nav .side-support svg { color: var(--negative); opacity: .85; }

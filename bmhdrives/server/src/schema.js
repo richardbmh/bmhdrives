@@ -177,4 +177,12 @@ export const MIGRATIONS = [
     // Channels that send the defaults get the weekly summary too (it's sent only once turned on in Settings).
     "UPDATE channels SET events = json_insert(events, '$[#]', 'weekly_summary') WHERE json_valid(events) AND events NOT LIKE '%weekly_summary%'",
   ]],
+  // Finished updates in History read as the new ones do: "Installed. Restart it to finish."
+  ['0024-tidy-history-3', [
+    "UPDATE events SET message = REPLACE(message, 'Finished. A restart is needed to finish.', 'Installed. Restart it to finish.') WHERE kind = 'update_run'",
+    "UPDATE events SET message = REPLACE(message, 'Finished. Restarting to finish.', 'Installed. Restarting to finish.') WHERE kind = 'update_run'",
+    "UPDATE events SET message = 'Installed.' || substr(message, 10) WHERE kind = 'update_run' AND message LIKE 'Finished.%'",
+    "UPDATE update_runs SET message = REPLACE(REPLACE(message, 'Finished. A restart is needed to finish.', 'Installed. Restart it to finish.'), 'Finished. Restarting to finish.', 'Installed. Restarting to finish.') WHERE message LIKE 'Finished.%'",
+    "UPDATE update_runs SET message = 'Installed.' || substr(message, 10) WHERE message LIKE 'Finished.%'",
+  ]],
 ];

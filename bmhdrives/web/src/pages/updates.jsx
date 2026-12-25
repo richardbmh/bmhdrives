@@ -619,7 +619,7 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
   const test = pool.find((h) => h.id === firstHost) || [...pool].sort((a, b) => (a.pending ?? 0) - (b.pending ?? 0))[0];
   const testing = first && n > 1 && test;
   const waitWord = (w) => (w === '24' ? 'a day' : `${w} hour${w === '1' ? '' : 's'}`);
-  const what = n ? `${testing ? `${test.name} updates first. ${wait === '0' ? 'Once it installs and reports again' : `If it installs and is still reporting after ${waitWord(wait)}`}, the other ${n - 1} host${n - 1 === 1 ? '' : 's'} update` : `${mode === 'all' ? 'All waiting updates' : 'Security updates'} install on ${n} host${n === 1 ? '' : 's'}`}, ${at === 1 ? 'one at a time' : `${at} at a time`}, after a check of the new versions. ${reboot ? `Each restarts only if its updates need it${guests ? `, except ${guests} Proxmox host${guests === 1 ? '' : 's'} with running guests` : ''}.` : 'None restarts.'}` : '';
+  const what = n ? `${testing ? `${test.name} updates first. ${wait === '0' ? 'Once it installs and reports again' : `If it installs and is still reporting after ${waitWord(wait)}`}, the other ${n - 1} host${n - 1 === 1 ? '' : 's'} update` : `${mode === 'all' ? 'All waiting updates' : 'Security updates'} install on ${n} host${n === 1 ? '' : 's'}`}${n > 1 ? `, ${at === 1 ? 'one at a time' : `${at} at a time`}` : ''}, after a check of the new versions. ${reboot ? `Each restarts only if its updates need it${guests ? `, except ${guests} Proxmox host${guests === 1 ? '' : 's'} with running guests` : ''}.` : 'None restarts.'}` : '';
   return (
     <Modal title="Update All" onClose={onClose} wide
       foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={!n || confirm.trim() !== String(n) || !pw.ok} onClick={start}>{n ? `Install On ${n} Host${n === 1 ? '' : 's'} Now` : 'Choose Hosts'}</BusyButton></>}>
@@ -647,9 +647,9 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
             )}
           </>
         )}
-        <div class="form-grid">
+        {n > 1 && <div class="form-grid">
           <Field label="At A Time" help="One is safest">{(id) => <Select id={id} value={parallel} onChange={setParallel} options={[['1', 'One host at a time'], ['2', 'Two at a time'], ['3', 'Three at a time'], ['5', 'Five at a time']].map(([value, label]) => ({ value, label }))} />}</Field>
-        </div>
+        </div>}
         {n > 1 && <SwitchRow title="Test One Host First" desc="Update one host, wait, and do the rest only if it came back well." checked={first} onChange={setFirst} />}
         {testing && (
           <div class="form-grid">
@@ -657,7 +657,7 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
             <Field label="Then Wait" help="Quiet times can make it longer">{(id) => <Select id={id} value={wait} onChange={setWait} options={[['0', 'Until it reports again'], ['1', '1 hour'], ['2', '2 hours'], ['4', '4 hours'], ['8', '8 hours'], ['24', 'A day']].map(([value, label]) => ({ value, label }))} />}</Field>
           </div>
         )}
-        <SwitchRow title="Stop At The First Failure" checked={stop} onChange={setStop} />
+        {n > 1 && <SwitchRow title="Stop At The First Failure" checked={stop} onChange={setStop} />}
         <SwitchRow title="Restart If Needed" checked={reboot} onChange={setReboot} />
         {n > 0 && <div class="notice">{what}</div>}
         {n > 0 && <Field label={<>Type <strong>{n}</strong> to confirm</>}>{(id) => <Text id={id} value={confirm} onInput={setConfirm} autoComplete="off" inputMode="numeric" />}</Field>}

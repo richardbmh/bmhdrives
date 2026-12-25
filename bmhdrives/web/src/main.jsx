@@ -17,7 +17,7 @@ import { Drive } from './pages/drive.jsx';
 import { Hosts, Host } from './pages/hosts.jsx';
 import { Schedules } from './pages/schedules.jsx';
 import { Alerts } from './pages/alerts.jsx';
-import { About } from './pages/about.jsx';
+import { About, SUPPORT_URL } from './pages/about.jsx';
 import { Settings, SettingsFrame, Appearance } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
@@ -154,6 +154,8 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
         <nav class="side-nav" aria-label="Main" onClick={() => setMenu(false)}>
           {nav.map(link)}
           <div class="side-gap" />
+          {/* Support the developer: opens Buy Me A Coffee in a new tab, nothing else. */}
+          <a class="side-support" href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={18} /><span>Buy Me A Coffee</span></a>
           {link(['settings', 'Settings', 'cog'])}
         </nav>
         <div class="side-foot">
@@ -173,7 +175,9 @@ function titled(main) {
     const h1 = main.querySelector('h1');
     // The heading's own words, without the status pill beside them.
     const head = h1 ? [...h1.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() || h1.textContent.trim() : '';
-    const tab = main.querySelector('nav.tabs [aria-current="page"], .tabs [aria-selected="true"]')?.textContent.replace(/\d+$/, '').trim();
+    // The tab's own name: "Drives", not "Drives10, 1 needs attention" with its count and badge.
+    const el = main.querySelector('nav.tabs [aria-current="page"], .tabs [aria-selected="true"]');
+    const tab = el ? ([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() || el.textContent.replace(/\d.*$/, '').trim()) : null;
     const next = [head, tab && tab !== head && tab !== 'Overview' ? tab : null, 'BmhDrives'].filter(Boolean).join(' · ');
     if (document.title !== next) document.title = next;
   };
