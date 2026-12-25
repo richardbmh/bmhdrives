@@ -33,7 +33,7 @@ The server runs in Docker (recommended), with Node.js, or as a Home Assistant ap
 - [Grades](#grades) and [Trends](#trends): how BmhDrives judges a drive
 - [Self-tests and schedules](#self-tests-and-schedules)
 - [Drive care and recommended settings](#drive-care-and-recommended-settings)
-- [Bays](#bays) and [Warranty and drive details](#warranty-and-drive-details)
+- [Bays](#bays), the [Replacement plan](#replacement-plan) and [Warranty and drive details](#warranty-and-drive-details)
 - [Host updates and vulnerabilities](#host-updates-and-vulnerabilities): OS updates, CVEs, the security score and checks, Update All and Automatic Updates, and VMs, containers and VPSes
 - [Notification channels](#notification-channels)
 - [Home Assistant](#home-assistant)
@@ -219,6 +219,7 @@ Good to know:
 - **No duplicates.** Running a command again on the same host asks to join again, and approving it gives that host a new key.
 - **You can replace or turn off the Enrollment Token** on the Add Host page once your hosts are set up. Hosts already set up keep working.
 - **Hosts from before 0.5.0 stay connected.** Approval applies only to machines that join from now on. Agents older than 0.5.0 can't ask for approval, so a new machine needs the current install command.
+- **The Home Assistant agent updates in Home Assistant.** When Home Assistant has a newer BmhDrives Agent app ready, its row on Hosts says so (agent 1.0.8 and later). Install it in **Settings → Apps**, or turn on the app's **Auto update** there.
 - **A host's own key also works.** Use `BMHDRIVES_KEY=bda_…`, from the host's page, in place of the Enrollment Token.
 - **The agent only connects out.** It reads drives with `smartctl`, and starts or stops a self-test when asked. It never writes to a drive.
 - **Drives behind a RAID card** can be added on the host's page under **Extra Drives**, for example `/dev/sda:megaraid,0`.
@@ -629,6 +630,16 @@ Each bay's light shows its drive's health:
 
 Every host with bays appears on the Drives page, and a drive's page names its bay. Notifications about a drive end with its location, for example *Location: Bay 4 of garage-nas.* The Home Assistant Health sensor has a `bay` attribute, so a notification can say which tray to pull.
 
+## Replacement plan
+
+**Replacement Plan** on the Drives page lists every drive by when it will likely need replacing, soonest first: **Replace Now** (Unhealthy or Replace Soon), **Within A Year**, **Later**, and **No Estimate Yet**. The date comes from, in this order:
+
+1. The drive's grade now.
+2. A trend that reaches a worse grade at its current rate, such as reallocated sectors rising or an SSD's life used.
+3. For a hard drive, 5 years powered on, when failure rates start to climb (or the **Age Limit** you set in Settings).
+
+Each drive shows its warranty beside the date, and **Claim Under Warranty** when it's likely to need replacing before the warranty ends. The line at the top adds up the storage to buy.
+
 ## Warranty and drive details
 
 Each drive's **Details & Warranty** tab holds:
@@ -699,7 +710,11 @@ The host page above shows them: pve-01 scores 45 (F), and installing its waiting
 
 ### Checking the new versions before installing
 
-Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A scheduled run **holds back** when the new versions would bring in a known exploited vulnerability the host doesn't have yet, and sends a notification; installing by hand still works.
+Before any update installs, by hand, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** of the packages it would install (Debian, Ubuntu and Alpine), and compares them with what the host has now. The update dialog shows what the update fixes (with how many are exploited or critical) and whether the new versions still carry, or newly bring, a known vulnerability. Each run keeps what it found in its output. A run **holds back** (by hand, Update All or scheduled) when the new versions would bring in a vulnerability at the level set under **Hold Updates That Bring** in **Settings → General → Updates**: a known exploited one (the default), an exploited or critical one, or an exploited, critical or high one. Nothing installs: the run fails, names the vulnerabilities and packages, and sends a notification. **Also Hold For Ones Already Installed** also holds when the new versions still carry such a vulnerability (on Debian this can hold most updates, since many holes have no fix yet). **Install Anyway** in the install window goes ahead.
+
+### When hosts check, and Automatic Updates on many hosts
+
+Under **Settings → General → Updates**, **Check Every Host For Updates** sets when hosts check: Every Hour, Every 6 Hours, Twice A Day, Every Day, or Custom (every so many hours, or at up to 8 set times, server time). At set times BmhDrives asks every host to check, and each agent also checks once a day on its own. **Automatic Updates** on the Updates page sets one schedule on the hosts you choose, from a preset (security updates every night, with or without restarts; all updates every Sunday) or your own; each host keeps it on its own Updates tab afterwards.
 
 <p align="center"><img src="docs/screenshot-update-now.png" alt="Installing updates on a VPS: the new versions checked first, fixing three known vulnerabilities, with no known holes in the new versions" width="600"></p>
 
@@ -729,10 +744,16 @@ Only people can install updates: API keys can't, even with control access. The s
 
 <p align="center"><img src="docs/screenshot-update-all.png" alt="Update All: the hosts that can take security updates, by type, one at a time, stop at the first failure" width="700"></p>
 
-**Notifications for updates.** Send them anywhere a channel goes; under **Settings → Notifications**, **Telegram For Updates** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
+**Notifications for updates.** Send them anywhere a channel goes; under **Settings → Notifications**, **Set Up Telegram** opens a Telegram channel with every update notification on: updates finished or failed (or held back), new updates available, security updates waiting, a new critical or exploited vulnerability, and a restart needed. **Find My Chat** fills in the chat once you've messaged your bot.
 
 <p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel: three steps, Find My Chat, and the update notifications" width="600"></p>
 <p align="center"><img src="docs/screenshot-update-run.png" alt="An update run's output: an automatic run on a Proxmox container" width="900"></p>
+
+### Test one host first, snapshots and quiet times
+
+- **Test One Host First** in Update All updates one host you choose, then waits (1, 2, 4 or 8 hours, a day, or until it reports again). The rest start only if that host installed its updates and has reported since, so a bad update stops at one host. If it fails, or doesn't report within two hours of the wait, the rest don't start and you're notified.
+- **Snapshot Before Updating** (Settings → General → Updates, on by default) takes a ZFS snapshot of the system disk just before installing, on any host whose system disk is on ZFS, such as Proxmox installed on ZFS. It needs agent 1.0.9. The snapshot's name shows in the update's output, with the command to roll back: `zfs rollback -r rpool/ROOT/pve-1@bmhdrives-20261224-221000`, from a rescue shell, then restart. BmhDrives keeps its 3 newest snapshots of each system disk and removes older ones of its own; snapshots you made aren't touched. If the snapshot can't be taken, nothing installs. Hosts not on ZFS install as before.
+- **Quiet Times** (Settings → General → Updates) are hours, on days you choose, when no host installs or restarts on its own: every day, weekdays, weekends or days you pick, from one time to another (past midnight too). Scheduled updates that come due wait until the quiet time ends, and so does the rest of an Update All that tests one host first. An install you start by hand still runs. The Updates page says when a quiet time is on.
 
 ### VMs, containers and VPSes
 
@@ -791,6 +812,10 @@ Each notification has three parts:
 - **what to do**, plus the drive's location if its bays are set up
 
 Notifications that arrive together are sent as one message, so a host coming back with ten drives doesn't send ten. **Save And Send Test** checks a channel, and each channel shows when it last sent or why it failed. A host that stops reporting is noticed after three missed readings, or after **Host Not Reporting After** minutes if you set it.
+
+### The weekly summary
+
+Turn on **Send A Weekly Summary** under **Settings → General → Weekly Summary**, and pick the day and time. Once a week, one notification says how the drives are, the critical and exploited vulnerabilities, where updates installed, failed or were held back, and which drives to replace next. It goes to the channels that send **The weekly summary** (every channel that sends the defaults). **Send One Now** sends one straight away, to see how it reads.
 
 ## Home Assistant
 
@@ -1038,7 +1063,11 @@ Most of these are under **Settings → General**; the table says where the other
 | Keep Daily Backups | 7 | 0 turns daily backups off. |
 | Look Up Vulnerabilities On osv.dev | On | Sends installed package names and versions, never host names. |
 | Mark Exploited Vulnerabilities | On | CISA's list, once a day. |
-| Check For Updates Every | 6 hours | How often agents check for OS updates. |
+| Check Every Host For Updates | Every 6 hours | Every so many hours (1 to 168), or at set times of day. |
+| Hold Updates That Bring | A known exploited vulnerability | Or exploited or critical, or exploited, critical or high, or never. |
+| Snapshot Before Updating | On | A ZFS snapshot of the system disk before each install, where the disk is on ZFS. |
+| Quiet Times | None | When no host installs or restarts on its own. |
+| Send A Weekly Summary | Off | Monday at 9:00 AM when on. |
 | Flag A Check Older Than | 2 days | |
 | Security Updates Reminder | 7 days | 0 turns it off. |
 | Check For New Versions | On | Under **About**. Asks GitHub for the latest BmhDrives release twice a day. |

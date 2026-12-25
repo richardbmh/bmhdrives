@@ -24,6 +24,8 @@ import { newId } from './db.js';
 import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir } from './backup.js';
 import { readBody } from './http.js';
 import * as updates from './updates.js';
+import * as summary from './summary.js';
+import { replacementPlan } from './planner.js';
 import * as hostAgent from './host-agent.js';
 import fs from 'node:fs';
 
@@ -321,6 +323,14 @@ async function mustDrive(id) {
   return d;
 }
 
+// The replacement plan: when each drive will likely need replacing, beside its warranty.
+router.get('/api/plan', auth, async () => replacementPlan());
+// The weekly summary, sent now to the channels that send it (to see how it reads).
+router.post('/api/summary/send', role('admin'), async (req) => {
+  const s = await summary.sendWeekly();
+  await audit({ req, action: 'summary.send', summary: 'Sent the weekly summary' });
+  return { title: s.title };
+});
 router.get('/api/drives', auth, async (req) => ({ drives: await listDrives({ includeArchived: req.query.get('archived') === '1' }) }));
 router.get('/api/drives/:id', auth, async (req) => {
   const d = await mustDrive(req.params.id);
@@ -492,6 +502,22 @@ router.post('/api/hosts/:id/update', role('admin'), async (req) => {
   await audit({ req, action: 'host.agent_update', entity_type: 'host', entity_id: h.id, summary: `Asked the agent on ${h.name} to ${[out.version && `update to ${out.version}`, out.url && 'switch to HTTPS'].filter(Boolean).join(' and ')}` });
   return out;
 });
+// Update Agents: several hosts at once, with one line in Activity for the lot.
+router.post('/api/agents/update', role('admin'), async (req) => {
+  const b = await readJson(req).catch(() => ({}));
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].slice(0, 500) : [];
+  if (!ids.length) throw new HttpError(400, 'Choose the hosts to update.');
+  const sent = []; const failed = []; let version = null; let https = 0;
+  for (const id of ids) {
+    const h = await db.get('SELECT id, name FROM hosts WHERE id = ?', [id]);
+    if (!h) { failed.push({ id, error: 'That host wasn’t found.' }); continue; }
+    try { const out = await requestUpdate(h.id); version = out.version || version; if (out.url) https++; sent.push(h); } catch (e) { failed.push({ id: h.id, name: h.name, error: e.message }); }
+  }
+  const list = (n) => (n.length <= 1 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
+  const what = [version && `update to ${version}`, https && (version ? `move ${https === sent.length ? 'them' : https} to HTTPS` : 'switch to HTTPS')].filter(Boolean).join(' and ') || 'update';
+  if (sent.length) await audit({ req, action: 'host.agent_update', entity_type: 'host', entity_id: sent.length === 1 ? sent[0].id : null, summary: `Asked the agent${sent.length === 1 ? '' : 's'} on ${sent.length === 1 ? sent[0].name : `${sent.length} hosts`} to ${what}${sent.length > 1 ? `: ${list(sent.map((h) => h.name))}` : ''}${failed.length ? `. ${failed.length} couldn’t: ${list(failed.map((f) => f.name || f.id))}` : ''}` });
+  return { sent: sent.length, failed, version };
+});
 router.post('/api/enroll/new', role('admin'), async (req) => {
   const t = await newEnrollToken();
   await audit({ req, action: 'enroll.new', summary: 'Made a new agent setup token (the old one stops working; set-up agents keep working)' });
@@ -655,10 +681,9 @@ router.get('/api/updates', role('operator'), async (req) => {
 });
 router.post('/api/updates/check', role('operator'), async (req) => {
   if (overLimit('ucheck-all', 3, 60000)) throw new HttpError(429, 'Every host was just asked to check. Give it a minute.');
-  const ids = (await db.all("SELECT id FROM hosts WHERE local = 0 AND disabled = 0 AND offline = 0 AND json_extract(agent_info, '$.caps') LIKE '%packages%'")).map((r) => r.id);
-  for (const id of ids) await updates.requestCheck(id).catch(() => {});
-  await audit({ req, action: 'updates.check', summary: `Asked ${ids.length} host${ids.length === 1 ? '' : 's'} to check for updates` });
-  return { asked: ids.length };
+  const asked = await updates.checkAll();
+  await audit({ req, action: 'updates.check', summary: `Asked ${asked} host${asked === 1 ? '' : 's'} to check for updates` });
+  return { asked };
 });
 router.get('/api/updates/plan', role('admin'), async (req) => {
   const out = await updates.plan(req.query.get('mode') || 'security', req.query.get('hosts') ? req.query.get('hosts').split(',') : null);
@@ -700,7 +725,7 @@ router.post('/api/hosts/:id/os-update', role('admin'), async (req) => {
   const target = await db.get('SELECT id, update_policy FROM hosts WHERE id = ?', [req.params.id]);
   if (!target) throw new HttpError(404, 'That host wasn’t found.');
   await installStepUp(req);
-  const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username });
+  const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username, anyway: b.anyway === true });
   await markConfirmed([target.id], req.user);
   const h = await db.get('SELECT name FROM hosts WHERE id = ?', [req.params.id]);
   const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
@@ -736,6 +761,37 @@ router.put('/api/hosts/:id/update-policy', role('admin'), async (req) => {
   await audit({ req, action: 'host.update_policy', entity_type: 'host', entity_id: h.id, summary: `${h.name}: ${what.join('; ') || 'update settings saved'}`, changes: diff(old, next) });
   bus.emit('changed', { kinds: ['updates'], host: h.id });
   return { policy: updates.updatePolicy(await db.get('SELECT * FROM hosts WHERE id = ?', [h.id])) };
+});
+// Automatic Updates on many hosts at once: one schedule, set on each host that can take installs from here.
+// Hosts that can't are listed with why; turning schedules on or wider asks for the password once.
+router.put('/api/updates/automatic', role('admin'), async (req) => {
+  const b = await readJson(req);
+  const want = b.ids ? new Set((Array.isArray(b.ids) ? b.ids : []).map(String)) : null;
+  const rows = (await db.all('SELECT * FROM hosts WHERE local = 0 ORDER BY name')).filter((h) => !want || want.has(h.id));
+  const set = []; const skipped = []; let wider = false;
+  for (const h of rows) {
+    const why = updates.cannotUpdate(h, parseJson(h.updates, null), b.auto?.enabled ? b.auto.mode || 'security' : null);
+    if (why && b.auto?.enabled) { skipped.push({ id: h.id, name: h.name, reason: why }); continue; }
+    const old = updates.updatePolicy(h);
+    if (!old.allow && b.auto?.enabled) { skipped.push({ id: h.id, name: h.name, reason: 'Install From BmhDrives is off for this host.' }); continue; }
+    const next = updates.cleanPolicy({ auto: b.auto || {} }, old);
+    if (next.auto.enabled && (!old.auto.enabled || (next.auto.mode === 'all' && old.auto.mode !== 'all') || (next.auto.reboot === 'if-needed' && old.auto.reboot !== 'if-needed'))) wider = true;
+    set.push({ h, old, next });
+  }
+  if (!set.length) throw new HttpError(409, skipped.length ? `None of these hosts can take updates from BmhDrives: ${skipped[0].name}: ${skipped[0].reason}` : 'Choose the hosts to schedule.');
+  if (wider) await updatesStepUp(req, b.password);
+  else if (req.user?.isKey) throw new HttpError(403, 'API keys can’t change update settings. Sign in as an administrator.');
+  for (const { h, next } of set) {
+    const raw = parseJson(h.update_policy, {}) || {};
+    await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify({ ...raw, ...next, confirmed: raw.confirmed }), h.id]);
+  }
+  const a = set[0].next.auto;
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const when = a.frequency === 'daily' ? `every day at ${a.time}` : a.frequency === 'weekly' ? `every ${days[a.weekday]} at ${a.time}` : `monthly${a.monthday ? ` on the ${a.monthday}` : ''} at ${a.time}`;
+  const names = set.map((x) => x.h.name);
+  await audit({ req, action: 'host.update_policy', summary: a.enabled ? `Scheduled ${a.mode === 'all' ? 'all' : 'security'} updates ${when}${a.reboot === 'if-needed' ? ', restarting if needed' : ''} on ${names.length} host${names.length === 1 ? '' : 's'}: ${names.join(', ')}` : `Turned off automatic updates on ${names.length} host${names.length === 1 ? '' : 's'}: ${names.join(', ')}` });
+  bus.emit('changed', { kinds: ['updates'] });
+  return { set: names, skipped };
 });
 // Leave a host off the Updates page, or bring it back. Only what the page shows: nothing else changes.
 router.put('/api/hosts/:id/updates-hidden', role('admin'), async (req) => {
@@ -941,12 +997,16 @@ router.post('/api/restore', role('admin'), async (req) => {
 
 router.get('/api/settings', role('admin'), async () => {
   const ha = await settings.get('ha', {});
-  return { prefs: await prefs(), defaults: DEFAULT_PREFS, version: config.version, addon: config.isAddon, ha: { url: ha.url || config.ha.url || '', token_set: Boolean(ha.token || config.ha.token) } };
+  const p = await prefs();
+  return { prefs: p, defaults: DEFAULT_PREFS, next_check: updates.nextCheckAt(p.updatesCheckTimes), next_summary: summary.nextWeekly(p), quiet_until: await updates.quietNow(), version: config.version, addon: config.isAddon, ha: { url: ha.url || config.ha.url || '', token_set: Boolean(ha.token || config.ha.token) } };
 });
 const PREF_RULES = {
   tempUnit: (v) => (['C', 'F'].includes(v) ? v : null), tempLimitHdd: [30, 80], tempLimitSsd: [30, 100], maxAgeYears: [0, 20], nvmeWearPct: [50, 100],
   intervalMin: [1, 1440], standby: (v) => Boolean(v), scanHours: [1, 168], wakeHours: [0, 168], agentsHttpsOnly: (v) => Boolean(v), webHttpsOnly: (v) => Boolean(v), readingsDays: [0, 3650], tempsDays: [0, 3650], auditDays: [0, 3650], offlineAfterMin: [0, 10080], warrantyWarnDays: [0, 365], backupKeep: [0, 90],
-  osvLookups: (v) => Boolean(v), kevLookups: (v) => Boolean(v), updatesCheckHours: [1, 168], updatesStaleDays: [1, 30], securityWarnDays: [0, 90], releaseCheck: (v) => Boolean(v),
+  osvLookups: (v) => Boolean(v), kevLookups: (v) => Boolean(v), updatesCheckHours: [1, 168], updatesCheckTimes: (v) => (Array.isArray(v) && v.length <= 8 && v.every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ? [...new Set(v)].sort() : null),
+  updatesHold: (v) => (['off', 'exploited', 'critical', 'high'].includes(v) ? v : null), updatesHoldAll: (v) => Boolean(v), updatesStaleDays: [1, 30], securityWarnDays: [0, 90], releaseCheck: (v) => Boolean(v),
+  quietTimes: (v) => updates.cleanQuiet(v), updatesSnapshot: (v) => Boolean(v), weeklySummary: (v) => Boolean(v), weeklyDay: [0, 6],
+  weeklyTime: (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : null),
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

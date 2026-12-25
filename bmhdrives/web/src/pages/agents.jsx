@@ -215,6 +215,9 @@ export function agentState(h, latest) {
     // A Docker agent from 1.0.4 on updates itself from here (into its /state volume); older ones need the new image.
     viaApp: a.managed === 'homeassistant' || h.platform === 'homeassistant' || (a.managed === 'docker' && !a.caps?.includes('self-update')),
     viaImage: a.managed === 'docker' && !a.caps?.includes('self-update'),
+    // As a Home Assistant app (agent 1.0.8 on): the newer version Home Assistant has waiting, if any.
+    appWaiting: a.addon?.update_available && a.addon.latest && a.addon.latest !== a.addon.version ? a.addon.latest : null,
+    appAuto: Boolean(a.addon?.auto_update),
   };
 }
 
@@ -253,6 +256,9 @@ function AgentProgress({ step, version }) {
 // Why a Docker agent before 1.0.4 is left out of Update Agents: it can't take updates from BmhDrives.
 export const imageNote = (s) => `Agent ${s.version} can’t update from BmhDrives. Pull the new image once, and later updates come from here.`;
 
+// A newer version of the Home Assistant app is waiting: where to install it.
+export const appNote = (s) => `Home Assistant has version ${s.appWaiting} of the BmhDrives Agent app ready. Install it in Home Assistant: Settings, Add-ons, BmhDrives Agent.${s.appAuto ? ' Auto update is on, so Home Assistant installs it by itself.' : ''}`;
+
 export function UpdateCell({ h, s, latest, last, onChange, admin, quiet: hush }) {
   // Silent since the update was asked for (or since it said it was restarting): the agent stopped
   // instead of coming back, so "Updating" would never end.
@@ -271,6 +277,7 @@ export function UpdateCell({ h, s, latest, last, onChange, admin, quiet: hush })
   }
   const needs = (s.outdated && !s.viaApp) || s.secure === false;
   if (!needs || !admin || s.status === 'off') {
+    if (s.appWaiting) return <span class="warn-text" title={appNote(s)}>{s.appWaiting} Ready In Home Assistant</span>;
     if (s.outdated && s.viaApp) return s.viaImage ? <span class="muted" title={imageNote(s)}>Pull The Image Once</span> : <span class="muted">Update in Home Assistant</span>;
     return last?.status === 'error' && Date.now() - (last.done_at || 0) < 86400000 ? <span class="neg-text" title={last.result}>Last Update Failed</span> : hush ? null : <span class="faint">Up To Date</span>;
   }
@@ -319,7 +326,7 @@ export function AgentPanel({ h, latest, last, onChange, title = 'Agent', more = 
   const s = agentState(h, latest);
   const a = h.agent || {};
   const facts = [
-    ['Version', s.version ? `v${s.version}` : '—', s.outdated ? `v${latest} out` : latest ? 'Latest' : null],
+    ['Version', s.version ? `v${s.version}` : '—', s.appWaiting ? `App ${s.appWaiting} ready in Home Assistant` : s.outdated ? `v${latest} out` : latest ? 'Latest' : null],
     ['Connection', <Encryption s={s} />, a.url ? a.url.replace(/^https?:\/\//, '') : null],
     ['Last Contact', h.last_seen ? ago(h.last_seen) : 'Never', a.managed ? `Run by ${MANAGED[a.managed] || a.managed}` : null],
     ['Running For', a.started_at ? (Date.now() - a.started_at < 3600000 ? `${Math.max(1, Math.round((Date.now() - a.started_at) / 60000))} min` : age((Date.now() - a.started_at) / 3600000)) : '—', [a.rss && `${bytes(a.rss, 0)} memory`, a.report_ms && `reads in ${(a.report_ms / 1000).toFixed(1)} s`].filter(Boolean).join(', ') || null],
@@ -425,7 +432,7 @@ export function AddAgent() {
       </div>
 
       {t && (
-        <Section title="Enrollment Token" desc="In the commands above. A new host still needs your approval. Replacing it doesn’t affect hosts already added.">
+        <Section title="Enrollment Token" desc="Used by the install commands above. New hosts still need your approval, and replacing it leaves added hosts as they are.">
           <div class="toolbar">
             <Pill tone={t.enabled ? 'positive' : ''}>{t.enabled ? 'On' : 'Off'}</Pill>
             <span class="muted">Made {dateStr(new Date(t.created_at).toISOString().slice(0, 10))}</span>

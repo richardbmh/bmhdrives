@@ -6,7 +6,7 @@ import { Icon } from '../icons.jsx';
 import { HttpsSection } from './agents.jsx';
 import { THEMES, DEFAULT_THEME } from '../themes.js';
 import { chooseTheme, storedTheme, themeFor } from '../theme.js';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator } from '../ui.jsx';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator, clockStr } from '../ui.jsx';
 
 export function SettingsFrame({ at, children }) {
   const { can } = useApp();
@@ -63,6 +63,130 @@ export function Appearance() {
   );
 }
 
+// When every host checks for updates: a few presets, or every so many hours, or at set times (server time).
+const listOf = (x) => (x.length <= 1 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}`);
+const CHECK_PRESETS = [
+  { value: 'hourly', label: 'Every Hour', hours: 1, times: [] },
+  { value: 'six', label: 'Every 6 Hours', hours: 6, times: [] },
+  { value: 'twice', label: 'Twice A Day', hours: 12, times: ['06:00', '18:00'] },
+  { value: 'daily', label: 'Every Day', hours: 24, times: ['03:00'] },
+];
+const presetOf = (f) => CHECK_PRESETS.find((p) => (f.updatesCheckTimes?.length ? JSON.stringify(p.times) === JSON.stringify(f.updatesCheckTimes) : !p.times.length && p.hours === f.updatesCheckHours))?.value || 'custom';
+function CheckSchedule({ f, setF, next }) {
+  const [custom, setCustom] = useState(presetOf(f) === 'custom');
+  const preset = custom ? 'custom' : presetOf(f);
+  const times = f.updatesCheckTimes || [];
+  const pick = (v) => {
+    if (v === 'custom') { setCustom(true); return; }
+    setCustom(false);
+    const p = CHECK_PRESETS.find((x) => x.value === v);
+    setF({ ...f, updatesCheckHours: p.times.length ? f.updatesCheckHours : p.hours, updatesCheckTimes: p.times });
+  };
+  const setTimes = (list) => setF({ ...f, updatesCheckTimes: list });
+  return (
+    <div class="field check-schedule">
+      <span class="label">Check Every Host For Updates</span>
+      <Seg value={preset} onChange={pick} label="Check every host for updates" options={[...CHECK_PRESETS.map(({ value, label }) => ({ value, label })), { value: 'custom', label: 'Custom' }]} />
+      {preset === 'custom' && (
+        <>
+          <Seg value={times.length ? 'times' : 'every'} onChange={(v) => setTimes(v === 'times' ? ['03:00'] : [])} label="How" options={[{ value: 'every', label: 'Every Few Hours' }, { value: 'times', label: 'At Set Times' }]} />
+          {!times.length ? (
+            <div class="form-grid"><Field label="Every" help="1 to 168 hours">{(id) => <Num id={id} value={f.updatesCheckHours} onInput={(v) => setF({ ...f, updatesCheckHours: v })} unit="hours" />}</Field></div>
+          ) : (
+            <div class="time-list">
+              {times.map((t, i) => (
+                <span class="time-item" key={i}>
+                  <input class="input" type="time" aria-label={`Check time ${i + 1}`} value={t} onInput={(e) => { const v = e.currentTarget.value; if (v) setTimes(times.map((x, j) => (j === i ? v : x))); }} />
+                  {times.length > 1 && <button type="button" class="btn quiet small icon-only" aria-label={`Remove ${t}`} onClick={() => setTimes(times.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>}
+                </span>
+              ))}
+              {times.length < 8 && <button type="button" class="btn small" onClick={() => setTimes([...times, '12:00'])}><Icon name="plus" size={14} />Add Time</button>}
+            </div>
+          )}
+        </>
+      )}
+      <span class="help">{times.length ? `At ${listOf(times.map(clockStr))} server time, BmhDrives asks every host to check.${next ? ` Next: ${dateTime(next)}.` : ''}` : `Each host checks on its own every ${f.updatesCheckHours === 1 ? 'hour' : `${f.updatesCheckHours} hours`}.`} Check Again on Updates asks them all now.</span>
+    </div>
+  );
+}
+
+// Quiet Times: when no host installs updates or restarts on its own (server time).
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_SETS = { every: [0, 1, 2, 3, 4, 5, 6], weekdays: [1, 2, 3, 4, 5], weekends: [0, 6] };
+const daysOf = (days) => Object.keys(DAY_SETS).find((k) => DAY_SETS[k].join() === [...days].sort().join()) || 'custom';
+export const quietLine = (w) => {
+  const set = daysOf(w.days);
+  const when = set === 'every' ? 'Every day' : set === 'weekdays' ? 'Weekdays' : set === 'weekends' ? 'Weekends' : [1, 2, 3, 4, 5, 6, 0].filter((d) => w.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ');
+  return w.from === w.to ? `${when}, all day` : `${when}, ${clockStr(w.from)} to ${clockStr(w.to)}`;
+};
+function QuietTimes({ f, setF, until }) {
+  const list = f.quietTimes || [];
+  const setList = (l) => setF({ ...f, quietTimes: l });
+  const setOne = (i, w) => setList(list.map((x, j) => (j === i ? w : x)));
+  return (
+    <div class="field quiet-times">
+      <span class="label">Quiet Times</span>
+      {list.map((w, i) => {
+        const set = daysOf(w.days);
+        return (
+          <div class="quiet-row" key={i}>
+            <Seg value={set} onChange={(v) => setOne(i, { ...w, days: v === 'custom' ? w.days : DAY_SETS[v] })} label={`Quiet time ${i + 1} days`} options={[{ value: 'every', label: 'Every Day' }, { value: 'weekdays', label: 'Weekdays' }, { value: 'weekends', label: 'Weekends' }, { value: 'custom', label: 'Choose' }]} />
+            {set === 'custom' && (
+              <div class="day-picks" role="group" aria-label="Days">
+                {[1, 2, 3, 4, 5, 6, 0].map((d) => <button type="button" key={d} class="btn small" aria-pressed={w.days.includes(d)} onClick={() => { const days = w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d]; if (days.length) setOne(i, { ...w, days }); }}>{DAY_SHORT[d]}</button>)}
+              </div>
+            )}
+            <span class="time-span">
+              <input class="input" type="time" aria-label="From" value={w.from} onInput={(e) => e.currentTarget.value && setOne(i, { ...w, from: e.currentTarget.value })} />
+              <span class="muted">to</span>
+              <input class="input" type="time" aria-label="To" value={w.to} onInput={(e) => e.currentTarget.value && setOne(i, { ...w, to: e.currentTarget.value })} />
+              <button type="button" class="btn quiet small icon-only" aria-label="Remove this quiet time" onClick={() => setList(list.filter((_, j) => j !== i))}><Icon name="close" size={14} /></button>
+            </span>
+          </div>
+        );
+      })}
+      {list.length < 6 && <button type="button" class="btn small" style={{ justifySelf: 'start' }} onClick={() => setList([...list, { days: DAY_SETS.every, from: '22:00', to: '07:00' }])}><Icon name="plus" size={14} />Add Quiet Time</button>}
+      <span class="help">{list.length ? 'Scheduled updates, and the rest of an Update All that tests one host first, wait until it ends. An install you start by hand still runs.' : 'Times when no host installs updates or restarts on its own, such as work hours or the evening.'}{until ? ` Quiet now, until ${dateTime(until)}.` : ''}</span>
+    </div>
+  );
+}
+
+// The weekly summary: one notification on drive health, vulnerabilities, updates and what to replace.
+function WeeklySummary({ f, set, next }) {
+  const send = async () => { try { const r = await api('api/summary/send', { method: 'POST' }); toast(`Sent “${r.title}”`, 'positive'); } catch (e) { toast(e.message, 'negative'); } };
+  return (
+    <Section title="Weekly Summary" desc="One notification a week: drive health, vulnerabilities, what installed and which drives to replace.">
+      <SwitchRow title="Send A Weekly Summary" desc="To the channels in Notifications that send The Weekly Summary." checked={f.weeklySummary} onChange={set('weeklySummary')} />
+      {f.weeklySummary && (
+        <div class="form-grid">
+          <Field label="Day">{(id) => <Select id={id} value={String(f.weeklyDay)} onChange={(v) => set('weeklyDay')(Number(v))} options={['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => ({ value: String(i), label: d }))} />}</Field>
+          <Field label="Time" help={next ? `Next: ${dateTime(next)}` : 'Server time'}>{(id) => <input id={id} class="input" type="time" value={f.weeklyTime} onInput={(e) => e.currentTarget.value && set('weeklyTime')(e.currentTarget.value)} />}</Field>
+        </div>
+      )}
+      <BusyButton class="btn small" style={{ justifySelf: 'start' }} onClick={send}><Icon name="bell" size={15} />Send One Now</BusyButton>
+    </Section>
+  );
+}
+
+// Hold Updates: an install stops, and you're told, when the new versions carry vulnerabilities.
+function HoldUpdates({ f, set }) {
+  return (
+    <>
+      <div class="form-grid">
+        <Field label="Hold Updates That Bring" help="A held update doesn’t install, and you get a notification saying why. You can still choose Install Anyway.">{(id) => (
+          <Select id={id} value={f.updatesHold} onChange={(v) => set('updatesHold')(v || 'off')} options={[
+            { value: 'exploited', label: 'A known exploited vulnerability' },
+            { value: 'critical', label: 'An exploited or critical one' },
+            { value: 'high', label: 'An exploited, critical or high one' },
+            { value: 'off', label: 'Never hold' },
+          ]} />
+        )}</Field>
+      </div>
+      {f.updatesHold !== 'off' && <SwitchRow title="Also Hold For Ones Already Installed" desc={f.updatesHoldAll ? 'Holds even when the update doesn’t add the vulnerability. On Debian this can hold most updates, since many have no fix yet.' : 'Holds only for vulnerabilities that the update adds.'} checked={f.updatesHoldAll} onChange={set('updatesHoldAll')} />}
+    </>
+  );
+}
+
 function Prefs({ s, onSaved }) {
   const [f, setF] = useState({ ...s.prefs });
   const set = (k) => (v) => setF({ ...f, [k]: v });
@@ -91,7 +215,7 @@ function Prefs({ s, onSaved }) {
         </div>
         <SwitchRow title="Leave Sleeping Drives Asleep" desc="Read them when they next wake. Saves wear." checked={f.standby} onChange={set('standby')} />
         {f.standby && <>
-          <SwitchRow title="Wake Sleeping Drives" desc="Off: a sleeping drive is read only when it next spins. On: woken every few hours so it’s still read." checked={f.wakeHours !== 0} onChange={(v) => setF({ ...f, wakeHours: v ? 24 : 0 })} />
+          <SwitchRow title="Wake Sleeping Drives" desc="When off, a sleeping drive is read the next time it spins. When on, it’s woken every few hours to be read." checked={f.wakeHours !== 0} onChange={(v) => setF({ ...f, wakeHours: v ? 24 : 0 })} />
           <div class="form-grid">
             <Field label="Look For New Drives Every" help="Looking can wake drives">{(id) => <Num id={id} value={f.scanHours} onInput={set('scanHours')} unit="hours" />}</Field>
             {f.wakeHours !== 0 && <Field label="Wake Sleeping Drives Every">{(id) => <Num id={id} value={f.wakeHours} onInput={set('wakeHours')} unit="hours" />}</Field>}
@@ -101,12 +225,16 @@ function Prefs({ s, onSaved }) {
       <Section title="Updates">
         <SwitchRow title="Look Up Vulnerabilities On osv.dev" desc="Sends package names and versions, never host names, to Google’s open database." checked={f.osvLookups} onChange={set('osvLookups')} />
         <SwitchRow title="Mark Exploited Vulnerabilities" desc="From CISA’s daily list. Those hosts show as Vulnerable." checked={f.kevLookups} onChange={set('kevLookups')} />
+        <CheckSchedule f={f} setF={setF} next={dirty ? null : s.next_check} />
+        <HoldUpdates f={f} set={set} />
+        <SwitchRow title="Snapshot Before Updating" desc="On a host whose system disk is on ZFS, such as Proxmox, BmhDrives takes a snapshot just before installing, so a bad update can be rolled back. It keeps its 3 newest." checked={f.updatesSnapshot} onChange={set('updatesSnapshot')} />
+        <QuietTimes f={f} setF={setF} until={s.quiet_until} />
         <div class="form-grid">
-          <Field label="Check For Updates Every">{(id) => <Num id={id} value={f.updatesCheckHours} onInput={set('updatesCheckHours')} unit="hours" />}</Field>
           <Field label="Flag A Check Older Than">{(id) => <Num id={id} value={f.updatesStaleDays} onInput={set('updatesStaleDays')} unit="days" />}</Field>
           <Field label="Security Updates Reminder" help="After they wait this long. 0: off">{(id) => <Num id={id} value={f.securityWarnDays} onInput={set('securityWarnDays')} unit="days" />}</Field>
         </div>
       </Section>
+      <WeeklySummary f={f} set={set} next={dirty ? null : s.next_summary} />
       <Section title="Keep History" desc="0 keeps it forever.">
         <div class="form-grid">
           <Field label="Attribute History">{(id) => <Num id={id} value={f.readingsDays} onInput={set('readingsDays')} unit="days" />}</Field>
@@ -263,7 +391,7 @@ function Backups() {
           <p style={{ margin: 0 }}>BmhDrives now has the data from {dateTime(done.created_at)}{done.counts ? `: ${done.counts.hosts} hosts, ${done.counts.drives} drives` : ''}.</p>
           <p class="muted" style={{ margin: 0 }}>Sign in with an account from the backup if you’re asked to. The data from before the restore is saved as a Before Restore backup.</p>
           {done.key_restored && <div class="notice warning">The HTTPS key from the backup is back in use. Reinstall any agent set up after this backup.</div>}
-          {!done.secrets && <div class="notice warning">This backup had no password, so it held no saved tokens, passwords or channel secrets. Accounts that also exist on this server keep their current password, and so does yours. Others need a new password from an administrator. Enter the mail password, Telegram bot token, Discord webhook, and webhook addresses and secrets of your channels again under Settings → Notifications, and the Home Assistant token under Settings → Connections, and copy the install command again from Add Host (the setup token is new). Agents already set up keep working.</div>}
+          {!done.secrets && <div class="notice warning"><strong>This backup had no password, so its secrets weren’t in it.</strong><ul style={{ margin: '6px 0 0', paddingLeft: 18 }}><li>Accounts that already existed here keep their password. Others need a new one from an administrator.</li><li>Enter your channels’ tokens, passwords and webhooks again in Settings → Notifications, and the Home Assistant token in Settings → Connections.</li><li>Copy the install command again from Add Host: the setup token is new. Agents already set up keep working.</li></ul></div>}
         </Modal>
       )}
     </Section>

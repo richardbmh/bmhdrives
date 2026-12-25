@@ -21,6 +21,7 @@ import { About } from './pages/about.jsx';
 import { Settings, SettingsFrame, Appearance } from './pages/settings.jsx';
 import { Users } from './pages/users.jsx';
 import { Activity } from './pages/activity.jsx';
+import { Plan } from './pages/plan.jsx';
 import { AddAgent } from './pages/agents.jsx';
 import { Updates } from './pages/updates.jsx';
 import { Account } from './pages/account.jsx';
@@ -141,7 +142,7 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
   // Notifications, users and About are sections of Settings, so its link stays lit on them.
   const inSettings = ['settings', 'alerts', 'notifications', 'users', 'about'];
   const nav = [['', 'Drives', 'drive', attention], ...(sees ? [['updates', 'Updates', 'download', updatesAttention]] : []), ['hosts', 'Hosts', 'server'], ['schedules', 'Schedules', 'calendar'], ...(admin ? [['activity', 'Activity', 'activity']] : [])];
-  const current = route[0] === 'd' ? '' : ['h', 'agents'].includes(route[0]) ? 'hosts' : inSettings.includes(route[0]) ? 'settings' : route[0] || '';
+  const current = ['d', 'plan'].includes(route[0]) ? '' : ['h', 'agents'].includes(route[0]) ? 'hosts' : inSettings.includes(route[0]) ? 'settings' : route[0] || '';
   const link = ([p, label, icon, n]) => <a key={p} href={`#/${p}`} aria-current={current === p ? 'page' : undefined}><Icon name={icon} size={18} /><span>{label}</span>{n ? <span class="n" title={`${n} need${n === 1 ? 's' : ''} attention`}>{n}</span> : null}</a>;
   return (
     <div class={`app ${menu ? 'menu-open' : ''}`}>
@@ -159,9 +160,25 @@ function Shell({ user, setUser, route, onSignOut, children, attention, updatesAt
           <ProfileMenu user={user} onSignOut={onSignOut} />
         </div>
       </aside>
-      <main class="page">{children}</main>
+      <main class="page" ref={titled}>{children}</main>
     </div>
   );
+}
+
+// The browser tab names the page, as its heading does: "stanley · Updates · BmhDrives".
+function titled(main) {
+  if (!main || main.titled) return;
+  main.titled = true;
+  const name = () => {
+    const h1 = main.querySelector('h1');
+    // The heading's own words, without the status pill beside them.
+    const head = h1 ? [...h1.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() || h1.textContent.trim() : '';
+    const tab = main.querySelector('nav.tabs [aria-current="page"], .tabs [aria-selected="true"]')?.textContent.replace(/\d+$/, '').trim();
+    const next = [head, tab && tab !== head && tab !== 'Overview' ? tab : null, 'BmhDrives'].filter(Boolean).join(' · ');
+    if (document.title !== next) document.title = next;
+  };
+  new MutationObserver(name).observe(main, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-current', 'aria-selected'] });
+  name();
 }
 
 function App() {
@@ -229,6 +246,7 @@ function App() {
   else if (a === 'updates' && !can('operator')) page = <Overview />;
   else if (a === 'updates' && b) page = <Host id={b} tab="updates" from="updates" key={b} />;
   else if (a === 'updates') page = <Updates />;
+  else if (a === 'plan') page = <Plan />;
   else if (a === 'schedules') page = <Schedules />;
   else if (a === 'alerts' || a === 'notifications') page = <SettingsFrame at="alerts"><Alerts preset={b} key={b || ''} /></SettingsFrame>;
   else if (a === 'about') page = <SettingsFrame at="about"><About /></SettingsFrame>;
@@ -238,7 +256,7 @@ function App() {
   else if (a === 'settings' && b === 'about') page = <SettingsFrame at="about"><About /></SettingsFrame>;
   else if (a === 'settings' && b === 'users' && can('admin')) page = <SettingsFrame at="users"><Users /></SettingsFrame>;
   else if (a === 'settings' && ['general', 'connections', 'backups'].includes(b) && can('admin')) page = <SettingsFrame at={b}><Settings tab={b} key={b} /></SettingsFrame>;
-  else if (a === 'settings') page = <SettingsFrame at="appearance"><Appearance /></SettingsFrame>;
+  else if (a === 'settings' && (!b || b === 'appearance' || b === 'theme')) page = <SettingsFrame at="appearance"><Appearance /></SettingsFrame>;
   else if (a === 'activity' && can('admin')) page = <Activity />;
   else if (a === 'account') page = <Account />;
   else page = <div class="empty"><strong>Page Not Found</strong><span>Check the link, or go back to your drives.</span><a class="btn" href="#/">Go To Drives</a></div>;

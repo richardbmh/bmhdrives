@@ -9,7 +9,7 @@ import { HostLogo, HostIcon } from '../brands.jsx';
 import { ScoreLine, Grade, HostPosture, Precheck, GradeBadge } from './posture.jsx';
 import { useApp, useLoad, Empty, Pill, Field, Text, Select, Seg, SwitchRow, Section, Modal, toast, ago, dateTime, osLine, Skeleton, BusyButton, KindSeg, kindLabel, useConfirmPassword, CodeBlock, Popover, GroupHead, clockStr, timeStr } from '../ui.jsx';
 import { hostCommand, older } from './agents.jsx';
-import { groupHosts, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode, readRunLog, runStep, logHeading, cleanLogLine } from '../updates-logic.js';
+import { groupHosts, selfUpdating, headline, matches, isFiltering, readFilters, filtersHash, NO_FILTERS, readyCount, readyMode, readRunLog, runStep, logHeading, cleanLogLine } from '../updates-logic.js';
 
 export const UPDATE_STATE = {
   vulnerable: ['negative', 'shield', 'Vulnerable'],
@@ -23,7 +23,6 @@ export const UPDATE_STATE = {
   failed: ['warning', 'alert', 'Check Failed'],
 };
 // A host that installs its own updates (Home Assistant, TrueNAS with no way in) isn't unchecked: it updates itself.
-const selfUpdating = (s) => s.state === 'unsupported' && (s.manager === 'homeassistant' || ['homeassistant', 'truenas_api'].includes(s.reason));
 export const UpdateState = ({ s }) => { const [tone, icon, label] = selfUpdating(s) ? ['', 'lock', 'Updates Itself'] : UPDATE_STATE[s.state] || UPDATE_STATE.unsupported; return <Pill tone={tone} icon={icon}>{label}</Pill>; };
 const MANAGER = { apt: 'APT', dnf: 'DNF', yum: 'YUM', apk: 'APK', pacman: 'pacman', zypper: 'zypper', windows: 'Windows Update', softwareupdate: 'Software Update', truenas: 'TrueNAS', unraid: 'Unraid', homeassistant: 'Home Assistant' };
 const SEV = { critical: ['negative', 'Critical'], high: ['negative', 'High'], medium: ['warning', 'Medium'], low: ['', 'Low'] };
@@ -47,8 +46,10 @@ function waitingFor(h) {
   const restart = h.reboot?.required ? 'restart needed' : null;
   const join = (...x) => x.filter(Boolean).join(', ');
   if (h.state === 'failed') return ['The check failed', !h.error ? 'Check again' : /Pull the new agent image/.test(h.error) ? 'Pull the new agent image once' : h.error.replace(/^[^:]*:\s*/, '').slice(0, 80), true];
+  if (selfUpdating(h)) return ['Updates itself', `In ${h.manager === 'homeassistant' || h.reason === 'homeassistant' ? 'Home Assistant' : 'TrueNAS'}`];
   if (unchecked(h)) return [h.state === 'agent_old' ? 'Agent too old to check' : 'Not checked', h.state === 'agent_old' ? 'Update the agent first' : notChecked(h)];
-  if (h.state === 'vulnerable') return [urgentLine(h.vulns) || 'Vulnerable', join(h.vulns.kev && `${h.vulns.kev} exploited`, updatesLine(h), restart), h.vulns.kev > 0 || h.vulns.critical_fix > 0];
+  // The counts the order goes by: exploited, then critical.
+  if (h.state === 'vulnerable') return [urgentLine(h.vulns) || 'Vulnerable', join(h.vulns.kev && `${h.vulns.kev} exploited`, h.vulns.critical && `${h.vulns.critical} critical`, updatesLine(h), restart), h.vulns.kev > 0 || h.vulns.critical_fix > 0];
   if (h.pending) return [`${h.pending} update${h.pending === 1 ? '' : 's'}`, join(h.security ? `${h.security} for security` : 'None for security', restart)];
   return h.reboot?.required ? ['Restart needed', 'Updates are installed'] : ['Up to date', h.checked_at ? `Checked ${ago(h.checked_at)}` : null];
 }
@@ -86,9 +87,10 @@ export function Updates() {
   return (
     <>
       <div class="title-row">
-        <div><h1>Updates</h1><p class="lede">{headline(hosts)}</p></div>
+        <div><h1>Updates</h1><p class="lede">{headline(hosts)}{q.data.quiet_until ? <> <span class="quiet-note">Quiet until {timeStr(q.data.quiet_until)}: scheduled updates wait.</span></> : null}</p></div>
         <div class="actions">
-          {can('operator') && hosts.length > 0 && <BusyButton min={2000} class="btn quiet" onClick={checkAll}>Check Again</BusyButton>}
+          {can('operator') && hosts.length > 0 && <BusyButton min={2000} class="btn" onClick={checkAll}><Icon name="refresh" size={16} />Check Again</BusyButton>}
+          {can('admin') && hosts.some((h) => h.can_update) && <button class="btn" onClick={() => setDialog({ auto: true })}><Icon name="clock" size={16} />Automatic Updates</button>}
           {can('admin') && ready > 0 && <button class="btn primary" onClick={() => setDialog({ all: true })}>Install {readyMode(hosts) === 'security' ? 'Security Updates' : 'Updates'} On {ready} Host{ready === 1 ? '' : 's'}…</button>}
         </div>
       </div>
@@ -152,6 +154,7 @@ export function Updates() {
       {dialog?.host && <UpdateDialog host={dialog.host} onClose={() => setDialog(null)} onDone={q.reload} onStarted={setRun} />}
       {run && <RunLog id={run} onClose={() => setRun(null)} />}
       {dialog?.all && <UpdateAllDialog initialMode={readyMode(hosts)} onClose={() => setDialog(null)} onDone={q.reload} />}
+      {dialog?.auto && <AutoAllDialog hosts={hosts} onClose={() => setDialog(null)} onDone={q.reload} />}
       {dialog?.setup && <SetUpDialog host={dialog.setup} onClose={() => setDialog(null)} onDone={q.reload} />}
     </>
   );
@@ -173,7 +176,7 @@ export function HostUpdates({ id, host }) {
       <div class="section-row tab-head">
         <div class="tab-meta">
           {active ? <Pill tone="warning" icon="refresh">{active.status === 'running' ? 'Updating' : 'Update Queued'}</Pill> : <UpdateState s={s} />}
-          <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, selfUpdating(s) ? notChecked(s) : s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
+          <span class={s.stale ? 'warn-ink' : 'muted'}>{[s.manager && MANAGER[s.manager], d.packages?.count && `${d.packages.count.toLocaleString()} packages`, selfUpdating(s) ? null : s.checked_at ? `checked ${ago(s.checked_at)}${s.stale ? ': is the agent running?' : ''}` : notChecked(s)].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="actions">
           {can('operator') && s.state !== 'agent_old' && !localSetup(s) && <BusyButton min={2000} class="btn" onClick={check}><Icon name="refresh" size={16} />Check Now</BusyButton>}
@@ -232,7 +235,7 @@ function Pending({ d }) {
     <>
       <div class="section-row"><h2>Updates Waiting</h2>{d.summary.security > 0 && <Seg value={only ? 'sec' : 'all'} onChange={(v) => setOnly(v === 'sec')} label="Show" options={[{ value: 'all', label: `All ${d.pending.length}` }, { value: 'sec', label: `Security ${d.summary.security}` }]} />}</div>
       <div class="panel">
-        {!d.pending.length ? (selfUpdating(d.summary) ? <Empty icon="lock" title="Updates Itself">{d.summary.manager === 'homeassistant' || d.summary.reason === 'homeassistant' ? 'Home Assistant installs its own updates, so BmhDrives doesn’t see what’s waiting. They’re in Home Assistant’s Settings.' : 'TrueNAS installs its own updates, and this agent can’t ask it what’s waiting.'}</Empty> : d.summary.state === 'failed' ? <Empty icon="alert" title="Not Known">The last check failed, so what’s waiting isn’t known. Check Now tries again.</Empty> : <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty>) : (
+        {!d.pending.length ? (selfUpdating(d.summary) ? <Empty icon="lock" title={`Waiting Updates Are In ${d.summary.manager === 'homeassistant' || d.summary.reason === 'homeassistant' ? 'Home Assistant' : 'TrueNAS'}`}>{d.summary.manager === 'homeassistant' || d.summary.reason === 'homeassistant' ? 'BmhDrives can’t see them from here. Open Settings in Home Assistant to install them.' : 'This agent can’t ask TrueNAS what’s waiting. Open System → Update in TrueNAS to install them.'}</Empty> : d.summary.state === 'failed' ? <Empty icon="alert" title="Not Known">The last check failed, so what’s waiting isn’t known. Check Now tries again.</Empty> : <Empty icon="check" title={d.summary.checked_at ? 'Up To Date' : 'Not Checked'}>{d.summary.checked_at ? null : notChecked(d.summary)}</Empty>) : (
           <div class="table-wrap">
             <table class="rows">
               <thead><tr><th>Package</th><th>Installed</th><th>New</th><th class="hide-sm">From</th><th /></tr></thead>
@@ -420,6 +423,13 @@ export function RunLog({ id, onClose }) {
           )}
           <div class="run-summary">
             {r.message && <p>{r.message}</p>}
+            {r.snapshot && (
+              <div class="snapshot-note">
+                <p><Icon name="check" size={14} />Snapshot taken before installing: <span class="mono">{r.snapshot}</span></p>
+                <p class="muted">To roll back, run this on {r.host_name} from a rescue shell, then restart it:</p>
+                <CodeBlock code={`zfs rollback -r ${r.snapshot}`} />
+              </div>
+            )}
             {r.before_pending != null && r.after_pending != null && (
               <div class="run-figures">
                 <div><span class="muted">Waiting before</span><strong>{r.before_pending}</strong><span class="muted">{r.before_security} for security</span></div>
@@ -472,19 +482,24 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
   const guests = s.guests ? ` Its ${s.guests} VM${s.guests === 1 ? '' : 's'} and container${s.guests === 1 ? '' : 's'} stop for the restart and start again if they’re set to start at boot.` : '';
   const installsFirst = restartOnly && older(s.agent_version, '1.0.7');
   const why = s.reboot?.full || s.reboot?.reason;
-  const what = restartOnly ? `${s.name} has no updates waiting, but it needs a restart${why ? `: ${String(why).replace(/^./, (c) => c.toLowerCase()).replace(/\.?$/, '.')}` : '.'} It restarts a minute after you confirm.${guests}${installsFirst ? ` Its agent (${s.agent_version}) runs the package manager first and installs anything that has come out since the last check. From agent 1.0.7 a restart installs nothing.` : ' Nothing installs.'}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`} Once started, updates can’t be stopped.`;
+  const what = restartOnly ? `${s.name} has no updates waiting, but it needs a restart${why ? `: ${String(why).replace(/^./, (c) => c.toLowerCase()).replace(/\.?$/, '.')}` : '.'} It restarts a minute after you confirm.${guests}${installsFirst ? ` Its agent (${s.agent_version}) runs the package manager first and installs anything that has come out since the last check. From agent 1.0.7 a restart installs nothing.` : ' Nothing installs.'}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`}${s.snapshot ? ` A ZFS snapshot of ${s.snapshot} is taken first, so you can roll back.` : ''} Once started, updates can’t be stopped.`;
+  // Held back by Hold Updates: what holds it, and Install Anyway.
+  const [held, setHeld] = useState(null);
   const start = async () => {
     try {
-      const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, password: pw.password } });
+      const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, password: pw.password, anyway: Boolean(held) } });
       toast(restartOnly ? `Restarting ${s.name}` : `Updating ${s.name}`, 'positive');
       onDone?.(); onClose();
       // Its window opens at once, so the check and the host's output can be followed as they come.
       if (out?.run?.id) onStarted?.(out.run.id);
-    } catch (e) { pw.clear(); toast(e.message, 'negative'); }
+    } catch (e) {
+      if (e.data?.held) { setHeld(e.data.held); onDone?.(); return; }
+      pw.clear(); toast(e.message, 'negative');
+    }
   };
   return (
     <Modal title={restartOnly ? `Restart ${s.name}` : `Update ${s.name}`} onClose={onClose}
-      foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={confirm.trim() !== s.name || !pw.ok || (!count && !restartOnly && !(reboot && s.reboot?.required))} onClick={start}>{restartOnly ? 'Restart Now' : count ? `Install ${count} Update${count === 1 ? '' : 's'} Now` : reboot && s.reboot?.required ? 'Restart Now' : 'Nothing To Install'}</BusyButton></>}>
+      foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={confirm.trim() !== s.name || !pw.ok || (!count && !restartOnly && !(reboot && s.reboot?.required))} onClick={start}>{held ? 'Install Anyway' : restartOnly ? 'Restart Now' : count ? `Install ${count} Update${count === 1 ? '' : 's'} Now` : reboot && s.reboot?.required ? 'Restart Now' : 'Nothing To Install'}</BusyButton></>}>
       <div class="form-stack">
         {!restartOnly && modes.length > 1 && <div class="field"><span class="label">Install</span>
           <Seg value={mode} onChange={setMode} label="Install" options={[...(modes.includes('security') ? [{ value: 'security', label: `Security Updates${s.security != null ? ` (${s.security})` : ''}` }] : []), ...(modes.includes('all') ? [{ value: 'all', label: `All Updates${s.pending != null ? ` (${s.pending})` : ''}` }] : [])]} />
@@ -493,9 +508,78 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
         {list.length > 0 && <ul class="pkg-preview">{list.slice(0, 10).map((p) => <li key={p.name}><span class="mono">{p.name}</span> <span class="faint">{p.to}</span></li>)}{list.length > 10 && <li class="faint">and {list.length - 10} more</li>}</ul>}
         {restartOnly ? null : s.reboots === false ? <p class="muted" style={{ margin: 0 }}>This machine never restarts from BmhDrives{s.reboot?.required ? ': restart it yourself afterwards' : ''}.</p> : <SwitchRow title="Restart If Needed" desc={s.guests ? `Its ${s.guests} VM${s.guests === 1 ? '' : 's'} and container${s.guests === 1 ? '' : 's'} stop for the restart.` : null} checked={reboot} onChange={setReboot} />}
         {count > 0 && <Precheck hostId={s.id} mode={mode} />}
-        <div class="notice">{what}</div>
+        {held ? (
+          <div class="notice negative held-notice">
+            <strong>Held back: the new versions carry {held.length === 1 ? 'a vulnerability' : `${held.length} vulnerabilities`} that Hold Updates stops for.</strong>
+            <ul>{held.map((v) => <li key={`${v.id}${v.package}`}>{v.id} in {v.package}{v.kev ? ', exploited' : v.severity ? `, ${v.severity}` : ''}</li>)}</ul>
+            Nothing was installed. Install Anyway installs them all the same.
+          </div>
+        ) : <div class="notice">{what}</div>}
         <Field label={<>Type <strong>{s.name}</strong> to confirm</>}>{(id) => <Text id={id} value={confirm} onInput={setConfirm} autoComplete="off" />}</Field>
         {pw.field}
+      </div>
+    </Modal>
+  );
+}
+
+// ---- Automatic Updates on many hosts ------------------------------------------------------------------------
+// One schedule for the chosen hosts, from a preset or set by hand. Each host keeps its own afterwards.
+const AUTO_PRESETS = [
+  { value: 'nightly', label: 'Security, Every Night', auto: { mode: 'security', frequency: 'daily', time: '03:00', reboot: 'never' } },
+  { value: 'nightly-restart', label: 'Security, Every Night, Restart If Needed', auto: { mode: 'security', frequency: 'daily', time: '03:00', reboot: 'if-needed' } },
+  { value: 'weekly', label: 'All, Every Sunday, Restart If Needed', auto: { mode: 'all', frequency: 'weekly', weekday: 0, time: '03:00', reboot: 'if-needed' } },
+  { value: 'custom', label: 'Custom' },
+  { value: 'off', label: 'Turn Off' },
+];
+export function AutoAllDialog({ hosts, onClose, onDone }) {
+  const able = hosts.filter((h) => h.can_update);
+  const unable = hosts.filter((h) => !h.can_update && !h.local);
+  const [preset, setPreset] = useState('nightly');
+  const [a, setA] = useState({ mode: 'security', frequency: 'daily', weekday: 0, monthday: null, time: '03:00', reboot: 'never' });
+  const [picked, setPicked] = useState(() => new Set(able.map((h) => h.id)));
+  const on = preset !== 'off';
+  const auto = preset === 'custom' ? a : preset === 'off' ? null : { weekday: 0, monthday: null, ...AUTO_PRESETS.find((p) => p.value === preset).auto };
+  const pw = usePassword(on);
+  const set = (k) => (v) => setA({ ...a, [k]: v });
+  const flip = (id) => { const x = new Set(picked); if (x.has(id)) x.delete(id); else x.add(id); setPicked(x); };
+  const ids = able.filter((h) => picked.has(h.id)).map((h) => h.id);
+  const when = auto ? `${auto.mode === 'all' ? 'All updates' : 'Security updates'} install ${auto.frequency === 'daily' ? 'every day' : auto.frequency === 'weekly' ? `every ${WEEKDAYS[auto.weekday]}` : `every month${auto.monthday ? ` on the ${auto.monthday}` : ' on the first weekday'}`} at ${clockStr(auto.time)} server time${auto.reboot === 'if-needed' ? ', restarting a host only if its updates need it' : ', with no restarts'}. Hold Updates in Settings still stops an install whose new versions carry vulnerabilities.` : 'Automatic updates turn off on the chosen hosts. Nothing else changes.';
+  const save = async () => {
+    try {
+      const r = await api('api/updates/automatic', { method: 'PUT', body: { ids, auto: on ? { ...auto, enabled: true } : { enabled: false }, password: pw.password } });
+      toast(`${on ? 'Scheduled' : 'Turned off'} automatic updates on ${r.set.length} host${r.set.length === 1 ? '' : 's'}${r.skipped.length ? `. ${r.skipped.length} couldn’t: ${r.skipped.map((x) => x.name).join(', ')}` : ''}`, r.skipped.length ? 'warning' : 'positive');
+      onDone?.(); onClose();
+    } catch (e) { pw.clear(); toast(e.message, 'negative'); }
+  };
+  return (
+    <Modal title="Automatic Updates" onClose={onClose} wide
+      foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={!ids.length || !pw.ok} onClick={save}>{on ? `Schedule On ${ids.length} Host${ids.length === 1 ? '' : 's'}` : `Turn Off On ${ids.length} Host${ids.length === 1 ? '' : 's'}`}</BusyButton></>}>
+      <div class="form-stack">
+        <div class="field"><span class="label">Schedule</span>
+          <div class="preset-list" role="radiogroup" aria-label="Schedule">
+            {AUTO_PRESETS.map((p) => <label key={p.value} class={`preset ${preset === p.value ? 'on' : ''}`}><input type="radio" name="auto-preset" checked={preset === p.value} onChange={() => setPreset(p.value)} />{p.label}</label>)}
+          </div>
+        </div>
+        {preset === 'custom' && (
+          <>
+            <div class="field"><span class="label">Install</span><Seg value={a.mode} onChange={set('mode')} label="Install" options={[{ value: 'security', label: 'Security Updates' }, { value: 'all', label: 'All Updates' }]} /></div>
+            <div class="form-grid">
+              <Field label="How Often">{(id) => <Select id={id} value={a.frequency} onChange={set('frequency')} options={[{ value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }]} />}</Field>
+              {a.frequency === 'weekly' && <Field label="On">{(id) => <Select id={id} value={String(a.weekday)} onChange={(v) => set('weekday')(Number(v))} options={WEEKDAYS.map((w, i) => ({ value: String(i), label: w }))} />}</Field>}
+              {a.frequency === 'monthly' && <Field label="Day Of The Month">{(id) => <Select id={id} value={a.monthday ? String(a.monthday) : ''} onChange={(v) => set('monthday')(v ? Number(v) : null)} options={[{ value: '', label: 'First weekday' }, ...Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))]} />}</Field>}
+              <Field label="At (Server Time)">{(id) => <Text id={id} type="time" value={a.time} onInput={(v) => v && set('time')(v)} />}</Field>
+            </div>
+            <SwitchRow title="Restart If Needed" desc="VMs and containers on a host stop for its restart." checked={a.reboot === 'if-needed'} onChange={(v) => set('reboot')(v ? 'if-needed' : 'never')} />
+          </>
+        )}
+        <div class="notice">{when}</div>
+        <div class="field"><span class="label">Hosts ({ids.length} of {able.length})</span>
+          <div class="host-picks">
+            {able.map((h) => <label key={h.id} class="pick-row"><input type="checkbox" checked={picked.has(h.id)} onChange={() => flip(h.id)} /><span><span>{h.name}</span>{h.auto?.enabled && <span class="faint">Now: {autoLine(h.auto)}</span>}</span></label>)}
+          </div>
+          {unable.length > 0 && <details class="muted"><summary>{unable.length} host{unable.length === 1 ? '' : 's'} can’t take updates from here</summary><ul>{unable.map((h) => <li key={h.id}>{h.name}: {h.why_not || 'Not checked yet.'}</li>)}</ul></details>}
+        </div>
+        {on && pw.field}
       </div>
     </Modal>
   );
@@ -508,6 +592,9 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
   const [reboot, setReboot] = useState(false);
   const [parallel, setParallel] = useState('1');
   const [stop, setStop] = useState(true);
+  const [first, setFirst] = useState(false);
+  const [firstHost, setFirstHost] = useState('');
+  const [wait, setWait] = useState('2');
   const [picked, setPicked] = useState(null);
   const [confirm, setConfirm] = useState('');
   const plan = useLoad(() => api(`api/updates/plan?mode=${mode}`), [mode]);
@@ -520,14 +607,19 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
   const flip = (id) => { const s = new Set(chosen); if (s.has(id)) s.delete(id); else s.add(id); setPicked(s); setConfirm(''); };
   const start = async () => {
     try {
-      const r = await api('api/updates/run', { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', hosts: ready.filter((h) => chosen.has(h.id)).map((h) => h.id), parallel: Number(parallel), stop_on_failure: stop, confirm, password: pw.password } });
-      toast(`Updating ${r.hosts.length} host${r.hosts.length === 1 ? '' : 's'}, ${r.started} at a time`, 'positive');
+      const r = await api('api/updates/run', { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', hosts: ready.filter((h) => chosen.has(h.id)).map((h) => h.id), parallel: Number(parallel), stop_on_failure: stop, confirm, password: pw.password, ...(testing ? { first: test.id, wait_hours: Number(wait) } : {}) } });
+      toast(r.first ? `Updating ${r.first} first` : `Updating ${r.hosts.length} host${r.hosts.length === 1 ? '' : 's'}, ${r.started} at a time`, 'positive');
       onDone?.(); onClose();
     } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const guests = ready.filter((h) => chosen.has(h.id) && h.guests).length;
   const at = Number(parallel);
-  const what = n ? `${mode === 'all' ? 'All waiting updates' : 'Security updates'} install on ${n} host${n === 1 ? '' : 's'}, ${at === 1 ? 'one at a time' : `${at} at a time`}, after a check of the new versions. ${reboot ? `Each restarts only if its updates need it${guests ? `, except ${guests} Proxmox host${guests === 1 ? '' : 's'} with running guests` : ''}.` : 'None restarts.'}` : '';
+  // Test One Host First: the host chosen, or the one with the fewest updates waiting.
+  const pool = ready.filter((h) => chosen.has(h.id));
+  const test = pool.find((h) => h.id === firstHost) || [...pool].sort((a, b) => (a.pending ?? 0) - (b.pending ?? 0))[0];
+  const testing = first && n > 1 && test;
+  const waitWord = (w) => (w === '24' ? 'a day' : `${w} hour${w === '1' ? '' : 's'}`);
+  const what = n ? `${testing ? `${test.name} updates first. ${wait === '0' ? 'Once it installs and reports again' : `If it installs and is still reporting after ${waitWord(wait)}`}, the other ${n - 1} host${n - 1 === 1 ? '' : 's'} update` : `${mode === 'all' ? 'All waiting updates' : 'Security updates'} install on ${n} host${n === 1 ? '' : 's'}`}, ${at === 1 ? 'one at a time' : `${at} at a time`}, after a check of the new versions. ${reboot ? `Each restarts only if its updates need it${guests ? `, except ${guests} Proxmox host${guests === 1 ? '' : 's'} with running guests` : ''}.` : 'None restarts.'}` : '';
   return (
     <Modal title="Update All" onClose={onClose} wide
       foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={!n || confirm.trim() !== String(n) || !pw.ok} onClick={start}>{n ? `Install On ${n} Host${n === 1 ? '' : 's'} Now` : 'Choose Hosts'}</BusyButton></>}>
@@ -558,6 +650,13 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
         <div class="form-grid">
           <Field label="At A Time" help="One is safest">{(id) => <Select id={id} value={parallel} onChange={setParallel} options={[['1', 'One host at a time'], ['2', 'Two at a time'], ['3', 'Three at a time'], ['5', 'Five at a time']].map(([value, label]) => ({ value, label }))} />}</Field>
         </div>
+        {n > 1 && <SwitchRow title="Test One Host First" desc="Update one host, wait, and do the rest only if it came back well." checked={first} onChange={setFirst} />}
+        {testing && (
+          <div class="form-grid">
+            <Field label="Test On">{(id) => <Select id={id} value={test.id} onChange={setFirstHost} options={pool.map((h) => ({ value: h.id, label: h.name }))} />}</Field>
+            <Field label="Then Wait" help="Quiet times can make it longer">{(id) => <Select id={id} value={wait} onChange={setWait} options={[['0', 'Until it reports again'], ['1', '1 hour'], ['2', '2 hours'], ['4', '4 hours'], ['8', '8 hours'], ['24', 'A day']].map(([value, label]) => ({ value, label }))} />}</Field>
+          </div>
+        )}
         <SwitchRow title="Stop At The First Failure" checked={stop} onChange={setStop} />
         <SwitchRow title="Restart If Needed" checked={reboot} onChange={setReboot} />
         {n > 0 && <div class="notice">{what}</div>}
@@ -607,7 +706,9 @@ function Policy({ s, host, policy, onChange }) {
     try { await api(`api/hosts/${s.id}/update-policy`, { method: 'PUT', body: { allow, auto: { ...a, enabled: on }, password: wider ? pw.password : undefined } }); pw.clear(); toast('Saved', 'positive'); onChange(); } catch (e) { pw.clear(); toast(e.message, 'negative'); }
   };
   const monthly = a.frequency === 'monthly';
-  if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or as a service here, so its updates come through the updates agent on this machine. BmhDrives installs it for you: its updates then show here in place of this row.</p><button class="btn" style={{ justifySelf: 'start' }} onClick={() => setSetup(true)}><Icon name="download" size={16} />Set Up Updates</button>{setup && <SetUpDialog host={s} onClose={() => setSetup(false)} onDone={onChange} />}</Block>;
+  if (localSetup(s)) return <Block title="Updates For This Machine"><p class="muted" style={{ margin: 0 }}>BmhDrives runs in a container or service here, so this machine needs the updates agent. BmhDrives can install it for you.</p><button class="btn" style={{ justifySelf: 'start' }} onClick={() => setSetup(true)}><Icon name="download" size={16} />Set Up Updates</button>{setup && <SetUpDialog host={s} onClose={() => setSetup(false)} onDone={onChange} />}</Block>;
+  // A host that updates itself already says so in the box above: once is enough.
+  if (selfUpdating(s)) return null;
   if (s.manager && !s.installs) return <Block title="Remote Updates"><p class="muted" style={{ margin: 0 }}>{s.why_not || 'This system can’t take updates from BmhDrives.'}</p></Block>;
   return (
     <Block title="Remote Updates" id="remote-updates">

@@ -76,7 +76,11 @@ export function Hosts() {
     if (!(await confirmAsk(`Update the agent on ${names(updatable.map(([h]) => h.name))} to ${latest}? Each downloads it from this server, checks it and restarts.${left ? ` Not included: ${left}.` : ''}`, { title: `Update ${updatable.length} Agent${updatable.length === 1 ? '' : 's'}?`, yes: 'Update' }))) return;
     let sent = 0;
     setSending(true);
-    try { for (const [h] of updatable) if (await sendUpdate(h, null, { quiet: true })) sent++; } finally { setSending(false); }
+    try {
+      const out = await api('api/agents/update', { method: 'POST', body: { ids: updatable.map(([h]) => h.id) } });
+      sent = out.sent;
+      for (const f of out.failed) toast(`${f.name || 'A host'}: ${f.error}`, 'negative');
+    } catch (e) { toast(e.message, 'negative'); } finally { setSending(false); }
     if (sent) toast(`Updating ${sent} agent${sent === 1 ? '' : 's'}. Each row shows how it’s going.`, 'positive');
     q.reload();
   };
@@ -113,7 +117,7 @@ export function Hosts() {
                       const s = agentState(tw || h, latest);
                       return (
                         <tr key={h.id} class="link" tabIndex={0} onClick={() => go(h)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && go(h)}>
-                          <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span></span></span></td>
+                          <td><span class="drive-cell"><HostIcon h={h} /><span><span class="main">{h.name}{h.local ? <span class="faint"> · This Server</span> : ''}</span><span class="sub">{[osLine(h), h.system?.docker && 'in Docker'].filter(Boolean).join(' · ') || 'Not reported yet'}</span>{/* On a phone the Agent column is hidden: say here what needs a hand. */}{!h.local && !h.disabled && (s.outdated || s.secure === false) && <span class="sub warn-ink show-sm">{[s.outdated && `Agent ${s.version} is out of date`, s.secure === false && 'Not encrypted'].filter(Boolean).join(' · ')}</span>}</span></span></td>
                           <td><HostStatus h={h} />{(h.offline || !h.last_seen) && !h.disabled && <span class="sub cell-sub">{h.last_seen ? `Seen ${ago(h.last_seen)}` : 'Never seen'}</span>}</td>
                           <td><DrivesCell h={h} /></td>
                           <td class="hide-md muted">{kindLabel(h.kind, virtType(h)) || <span class="faint">—</span>}</td>
@@ -178,7 +182,7 @@ export function Host({ id, tab, from }) {
         <div class="reason unhealthy reasons" key={p.name}><Icon name="alert" /><span>{poolTitle(p)} is {String(p.health).toLowerCase()}. {poolProblem(p, drives)} <a href={`#/h/${id}#pools`} onClick={(e) => { e.preventDefault(); if (t !== 'drives') location.hash = `#/h/${id}`; setTimeout(() => document.getElementById('pools')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>See Pools</a></span></div>
       ))}
       {poolsOf(h.storage).filter((p) => poolFull(p) && !poolBad(p)).map((p) => (
-        <div class="reason replace_soon reasons" key={`full-${p.name}`}><Icon name="alert" /><span>{poolTitle(p)} is {Math.round((p.used / p.size) * 100)}% full ({bytes(p.used, 1)} of {bytes(p.size, 0)}). A pool slows down as it fills and stops writing when it’s full: free some space or add drives.</span></div>
+        <div class="reason replace_soon reasons" key={`full-${p.name}`}><Icon name="alert" /><span>{poolTitle(p)} is {Math.round((p.used / p.size) * 100)}% full ({bytes(p.used, 1)} of {bytes(p.size, 0)}). Free some space or add drives before it fills.</span></div>
       ))}
       {!h.last_seen && !h.local && <div class="notice" style={{ marginBottom: 'var(--gap)' }}>Waiting for the agent’s first report. The install command is on <a href="#/hosts/add">Add Host</a>.</div>}
       {s.outdated && can('admin') && t !== 'settings' && <div class="notice row-notice" style={{ marginBottom: 'var(--gap)' }}><span class="grow">Agent v{s.version} is out of date: v{latest} is out.{s.viaImage ? <span class="muted"> {imageNote(s)}</span> : null}</span><UpdateCell h={h} s={s} latest={latest} last={list.data?.updates?.[h.id]} onChange={reload} admin /></div>}
@@ -245,7 +249,7 @@ function Storage({ st, drives = [], agentOld = false }) {
               </div>
             );
           })}
-          {unnamed && <p class="faint" style={{ margin: '10px 0 0' }}>{agentOld ? 'Update this host’s agent to see which drive each partition is on.' : 'Which drive each partition is on isn’t visible to the agent here.'}</p>}
+          {unnamed && <p class="faint" style={{ margin: '10px 0 0' }}>{agentOld ? 'Update this host’s agent to see which drive each partition is on.' : 'The agent here can’t see which drive each partition is on.'}</p>}
         </div>
       </>}
       {vols.length > 0 && <>

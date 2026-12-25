@@ -11,10 +11,10 @@ export const SUPPORT_URL = 'https://buymeacoffee.com/richardbmh';
 // What each action costs the drive.
 const EFFECTS = [
   ['Reading SMART data', 'None', '', 'Asks the drive for its own health report. Nothing is written.'],
-  ['Listing drives', 'Can wake a drive', 'info', 'Some drives spin up when listed, so it runs only as often as Look For New Drives Every.'],
-  ['Waking a sleeping drive', 'One spin-up', 'info', 'Each spin-up is wear on a hard drive. By default BmhDrives never wakes a drive: it reads it the next time it spins.'],
+  ['Listing drives', 'Can wake a drive', 'info', 'Some drives spin up when listed, so it happens only as often as Look For New Drives Every.'],
+  ['Waking a sleeping drive', 'One spin-up', 'info', 'Each spin-up wears a hard drive. By default a sleeping drive is read the next time it spins.'],
   ['Short self-test', 'Light', '', 'About 2 minutes of reading inside the drive.'],
-  ['Long self-test', 'Heavy', 'warning', 'Reads the whole drive for hours: heat and wear. Every 3 to 4 months is enough.'],
+  ['Long self-test', 'Heavy', 'warning', 'Reads the whole drive for hours, adding heat and wear. Every 3 to 4 months is enough.'],
 ];
 
 const NEVER = [
@@ -22,7 +22,7 @@ const NEVER = [
   'Change drive settings: power, cache or firmware',
   'Run a self-test unless you start one or a schedule does',
   'Start a long self-test on an Unhealthy drive without asking first',
-  'Wake a sleeping hard drive for a scheduled self-test, unless you set that schedule to wake drives',
+  'Wake a sleeping hard drive for a schedule, unless that schedule is set to',
 ];
 
 export function About() {
@@ -53,9 +53,10 @@ export function About() {
   const loaded = Boolean(sch.data);
   if (!loaded) for (const r of rows) if (/Self-Test$/.test(r[0])) { r[2] = 'Checking…'; r[3] = null; }
   const good = rows.filter((r) => r[3]).length;
+  const [showAll, setShowAll] = useState(false);
   return (
     <>
-      <Section title="Effect On Your Drives" desc="It watches drives; it doesn’t work them. This is all it asks of one.">
+      <Section title="Effect On Your Drives" desc="BmhDrives watches your drives and adds as little wear as it can.">
         <div class="table-wrap">
           <table class="rows">
             <thead><tr><th>Action</th><th>Wear</th><th class="hide-sm">Why</th></tr></thead>
@@ -70,23 +71,25 @@ export function About() {
         </div>
       </Section>
 
-      <Section title="Recommended Settings" desc={loaded ? `${good} of ${rows.length} match the recommendation.` : 'Checking your settings…'}>
-        <div class="table-wrap">
+      <Section title="Recommended Settings" desc={loaded ? (good === rows.length ? `All ${rows.length} of your settings match the recommendations.` : `${rows.length - good} of ${rows.length} settings differ from the recommendations.`) : 'Checking your settings…'}>
+        {/* All matching: one line, with the table a click away. Some differ: only those show, the rest a click away. */}
+        {loaded && !showAll && good > 0 && <button type="button" class="btn small quiet" style={{ justifySelf: 'start' }} onClick={() => setShowAll(true)}>{good === rows.length ? 'Show All' : `Show All ${rows.length}`}</button>}
+        {(showAll || !loaded || good < rows.length) && <div class="table-wrap">
           <table class="rows rec">
             <thead><tr><th>Setting</th><th>Recommended</th><th>Yours</th><th class="right">Status</th></tr></thead>
-            <tbody>{rows.map(([k, rec, yours, ok]) => (
+            <tbody>{rows.filter((r) => showAll || !loaded || !r[3]).map(([k, rec, yours, ok]) => (
               <tr key={k}><td class="wrap"><span class="main">{k}</span></td><td class="muted wrap">{rec}</td><td class="wrap">{yours}</td>
                 <td class="right">{ok == null ? null : ok ? <Pill tone="positive" icon="check">Recommended</Pill> : <Pill tone="warning" icon="alert">Review</Pill>}</td></tr>
             ))}</tbody>
           </table>
-        </div>
+        </div>}
         {loaded && !on('short') && can('operator') && <a class="btn small" style={{ justifySelf: 'start' }} href="#/schedules">Add Recommended Schedules</a>}
         {can('admin') && <a class="btn small" href="#/settings/general"><Icon name="cog" size={16} />Open Settings</a>}
       </Section>
 
       <Section title="BmhDrives" desc={`Version ${meta?.version || __VERSION__}`}>
         {can('admin') && <Release />}
-        <p class="muted" style={{ margin: 0 }}>Attribute meanings and failure rates build on Scrutiny and Backblaze’s public drive data. System logos are from Simple Icons.</p>
+        <p class="muted" style={{ margin: 0 }}>Attribute meanings and failure rates come from Scrutiny and Backblaze’s public drive data. Logos are from Simple Icons.</p>
         {SUPPORT_URL && <a class="btn primary" style={{ justifySelf: 'start' }} href={SUPPORT_URL} target="_blank" rel="noopener noreferrer"><Icon name="heart" size={16} />Buy Me A Coffee</a>}
       </Section>
     </>

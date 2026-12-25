@@ -110,9 +110,17 @@ export const DEFAULT_PREFS = {
   osvLookups: true,       // look up the vulnerabilities of installed packages on osv.dev (package names and versions only)
   kevLookups: true,       // mark vulnerabilities on CISA's known exploited list (fetched once a day)
   updatesCheckHours: 6,   // agents check for OS updates this often
+  updatesCheckTimes: [],  // or at these times of day, on every host (server time, "HH:MM"); empty: every updatesCheckHours
+  updatesHold: 'exploited', // hold an install when the new versions bring a vulnerability: off, exploited, critical or high (and up)
+  updatesHoldAll: false,  // hold for any such vulnerability in the new versions, not only ones the host doesn't have now
   updatesStaleDays: 2,    // a check older than this shows as out of date
   securityWarnDays: 7,    // remind when security updates have waited this long (0: never)
   releaseCheck: true,     // ask GitHub twice a day whether a newer BmhDrives is out (read-only)
+  quietTimes: [],         // when no host installs or restarts on its own: [{ days: [0-6], from: 'HH:MM', to: 'HH:MM' }] (server time)
+  updatesSnapshot: true,  // on a host whose system disk is on ZFS, take a snapshot just before installing
+  weeklySummary: false,   // one notification a week: drive health, vulnerabilities, updates and the replacement plan
+  weeklyDay: 1,           // 0 Sunday to 6 Saturday
+  weeklyTime: '09:00',    // server time
 };
 
 export async function prefs() {

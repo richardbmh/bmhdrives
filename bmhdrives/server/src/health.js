@@ -239,7 +239,7 @@ export function assess(info, { rules = {}, baseline = {}, ignored = [] } = {}) {
       }
       if (a.id === 5 && raw > 0) {
         const before = baseline['5'];
-        if (before != null && raw > before) set('warn', 'replace_soon', `${raw - before} more replaced sectors in 30 days (${raw} total)`);
+        if (before != null && raw > before) set('warn', 'replace_soon', `${raw - before} more in 30 days (now ${raw})`);
       }
       if (!meta?.thresholds?.length) {
         if (meta?.critical && meta.display !== 'normalized' && meta.ideal === 'low' && raw > 0 && row.status === 'ok') set('warn', 'replace_soon', `${raw} (should be 0)`);

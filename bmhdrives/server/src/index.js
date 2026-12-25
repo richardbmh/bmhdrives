@@ -132,6 +132,8 @@ resumeLocalRuns().catch((e) => log.warn(`update run after restart: ${e.message}`
 // HOST_UPDATES=auto (new Docker deployments): set up updates on this machine once, after start-up.
 setTimeout(() => import('./host-agent.js').then((m) => m.autoSetUp()).catch((e) => log.warn(`host updates: ${e.message}`)), 20000).unref();
 every(Number(process.env.UPDATES_TICK_MS) || 60000, () => updatesTick().catch((e) => log.warn(`updates: ${e.message}`)), 30000);
+const { weeklyTick } = await import('./summary.js');
+every(60000, () => weeklyTick().catch((e) => log.warn(`weekly summary: ${e.message}`)), 45000);
 const { checkRelease } = await import('./release.js');
 every(12 * 3600000, () => checkRelease().catch((e) => log.warn(`release check: ${e.message}`)), lastVersion !== config.version ? 15000 : 2 * 60000);
 regradeAll().catch((e) => log.warn(`grading again: ${e.message}`));

@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.0.12 (2026-12-24)
+
+Update checks on a schedule, Hold Updates, Test One Host First, snapshots before updating, Quiet Times, a weekly summary, a Replacement Plan, Automatic Updates for many hosts at once, and fixes from a full review of 1.0.11. Agent 1.0.9: update it from Hosts, and in Home Assistant.
+
+**New**
+
+- **Test One Host First.** Update All can update one host first, wait (1 hour to a day, or until it reports again), and update the rest only if that host installed and is still reporting. If it fails or goes quiet, the rest don't start and you're told.
+- **Snapshot Before Updating.** On a host whose system disk is on ZFS, such as Proxmox on ZFS, BmhDrives takes a snapshot just before installing, and the update's output gives the command to roll back. It keeps its own 3 newest and never touches yours. On by default under Settings → General → Updates; needs agent 1.0.9.
+- **Quiet Times.** Hours on the days you choose when no host installs or restarts on its own. Scheduled updates wait until the quiet time ends. An install you start by hand still runs.
+- **Weekly summary.** One notification a week on drive health, vulnerabilities, what installed and which drives to replace next. Turn it on under Settings → General → Weekly Summary, or Send One Now.
+- **Replacement Plan.** A page from Drives that lists when each drive will likely need replacing, why, and its warranty, with Claim Under Warranty where it's likely to fail first.
+- **Check every host on a schedule.** Settings → General → Updates offers Every Hour, Every 6 Hours, Twice A Day (6 AM and 6 PM), Every Day (3 AM), or Custom: every so many hours, or at up to 8 set times. At set times BmhDrives asks every host to check, and says when it next will.
+- **Hold Updates.** Before anything installs, BmhDrives looks up the new versions on osv.dev. When they bring in a vulnerability at the level you choose (known exploited, the default; exploited or critical; or exploited, critical or high), nothing installs: the run fails, says which vulnerabilities and in which packages, and the channels that want update results are told. This now covers installs by hand and Update All too, not only scheduled ones. Also Hold For Ones Already Installed also holds when the new versions still carry such a vulnerability. Install Anyway, in the install window, goes ahead.
+- **Notifications that read well.** Each one opens with how serious it is in a word (Critical, Warning, Resolved, Done or Info) and what it's about, then the title, a quoted block with the host, the drive and where it sits, the message, and what to do next. Telegram adds an Open In BmhDrives button and tags such as #truenas; Discord shows the same as an embed with fields; email and Home Assistant get the same parts as plain text. The coloured dots are gone.
+- **Automatic Updates on many hosts at once.** Automatic Updates on the Updates page sets one schedule on the hosts you choose: security updates every night, the same with restarts if needed, all updates every Sunday, your own, or off. Hosts that can't take updates from here are listed with why.
+
+- **A newer Home Assistant app shows on Hosts.** When Home Assistant has a newer version of the BmhDrives Agent app ready, its row on Hosts reads "1.0.13 Ready In Home Assistant", and the host's Settings tab says the same under Version. Installing it stays in Home Assistant, which needs no new permission for the app. This needs agent 1.0.8, which asks Home Assistant at most once an hour.
+- **One line in Activity for Update Agents.** Updating several agents at once writes one line that names them, and any that couldn't update, in place of one line for each host.
+
+**Fixes**
+
+- **Clearer, shorter wording across the app.** Drives no longer repeats the pool warning that sits right under it. Trends read "At this rate it's Unhealthy in about 5 weeks". Self-Tests drops "Found in the drive's log" and "Completed without error" from every row. Update History says "Installed. Restart it to finish.", and About folds Recommended Settings to one line when they all match. Notifications end with one next step, not two.
+- **Bays cards fit the machine.** On Drives, each machine's card is as big as its bays, so a host with two M.2 slots gets a small card, and the cards sit side by side next to Recent Notifications. Recent Notifications shows one line under each title.
+- **Agent updates read plainly.** "truenas agent updated to 1.0.8" in place of "Agent on truenas: Updated to 1.0.8; restarting".
+- **Updates lists the riskiest host first.** Among vulnerable hosts, the one with the most critical vulnerabilities comes first, whatever else is on the list. Before, up-to-date hosts in the list could change the order, so a host with 42 critical vulnerabilities could show fourth.
+- **Chart labels name the day.** When a chart's hours cross midnight, as on a drive with two days of readings, the midnight label shows the date, such as Dec 24, so each 8 PM says which day it is.
+- **A drive's numbers stay even.** When they don't all fit on one row, they split into two even rows, so a drive with eight numbers never leaves the last one alone on a row.
+- **Updates lists Home Assistant under Updates Itself**, not Not Checked, and each vulnerable host's line gives its critical count, the second thing the order goes by.
+- **The browser tab names the page**, such as "stanley · Updates · BmhDrives".
+- **The Drives search and filter stay in the address**, so Back and bookmarks keep them.
+- **On a phone, Hosts says why a host needs a hand** when the Agent column is hidden: an out-of-date or unencrypted agent.
+- **An address that doesn't exist says so** instead of showing Appearance.
+- On a phone, a schedule's On label sits beside its switch, a drive's icon beside its name, and Check Again looks like the button it is.
+- A channel's row says what it sends as "18 Notifications". Notifications' Telegram shortcut reads Set Up Telegram, and Activity shows IP addresses in the app's own font.
+- **Home Assistant's Updates tab says it once.** The line at the top no longer repeats "Updated by Home Assistant", the box says the waiting updates are in Home Assistant, and the Remote Updates section, which had only the same sentence, is gone. TrueNAS without its middleware gets the same.
+
 ## 1.0.11 (2026-12-23)
 
 Restarts from BmhDrives say what they do and only restart, and fixes from testing every page in all 11 themes. Agent 1.0.7: update it from Hosts.

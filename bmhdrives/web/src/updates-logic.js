@@ -11,15 +11,21 @@ export function intoGroups(rows, groups) {
 
 // Ties go by name, so hosts keep their order whichever filter is on.
 export const byRisk = (a, b) => (b.vulns.kev - a.vulns.kev) || (b.vulns.critical - a.vulns.critical) || ((a.posture?.score ?? 101) - (b.posture?.score ?? 101)) || a.name.localeCompare(b.name);
+// A host that installs its own updates (Home Assistant, TrueNAS with no way in): not unchecked, it updates itself.
+export const selfUpdating = (s) => s.state === 'unsupported' && (s.manager === 'homeassistant' || ['homeassistant', 'truenas_api'].includes(s.reason));
 export const GROUPS = [
   ['vulnerable', 'Vulnerable', (h) => h.state === 'vulnerable'],
   ['waiting', 'Updates Waiting', (h) => h.pending > 0],
   ['hand', 'Needs A Hand', (h) => h.reboot?.required || h.state === 'agent_old' || h.state === 'waiting'],
+  ['self', 'Updates Itself', selfUpdating],
   ['unchecked', 'Not Checked', (h) => h.state === 'unsupported' || h.state === 'failed'],
   ['current', 'Up To Date', () => true],
 ];
 // Worst first: vulnerable hosts by risk, the rest by security updates, then all updates, then name.
-const order = (a, b) => (a.state === 'vulnerable' && b.state === 'vulnerable' ? byRisk(a, b) : (b.security || 0) - (a.security || 0) || (b.pending || 0) - (a.pending || 0) || a.name.localeCompare(b.name));
+// Vulnerable hosts come before the rest in the sort itself: comparing one with an up-to-date host by
+// updates waiting made the order depend on which hosts the sort happened to compare.
+const vulnerable = (h) => h.state === 'vulnerable';
+export const order = (a, b) => (vulnerable(b) - vulnerable(a)) || (vulnerable(a) ? byRisk(a, b) : (b.security || 0) - (a.security || 0) || (b.pending || 0) - (a.pending || 0) || a.name.localeCompare(b.name));
 export const groupHosts = (hosts) => intoGroups([...hosts].sort(order), GROUPS);
 
 // The page's first sentence: the most urgent thing, and where to start.

@@ -175,8 +175,11 @@ test('What’s New: the releases someone hasn’t seen, from the changelog', asy
   assert.deepEqual(W.unseen('1.0.7', '1.0.7', null, list), []);
   const s = W.sections(list[0].lines);
   assert.ok(s[0].intro.length && !s[0].title, 'an opening paragraph');
-  assert.ok(s.some((x) => x.title === 'New' && x.items.length >= 2));
+  assert.ok(s.some((x) => x.title && x.items.length), 'a titled section with items');
   assert.ok(s.every((x) => x.items.every((i) => !i.startsWith('- '))));
+  // A release with features has its New section; a fixes-only release, like 1.0.12, doesn't need one.
+  const withNew = list.find((r) => r.version === '1.0.11');
+  assert.ok(W.sections(withNew.lines).some((x) => x.title === 'New' && x.items.length >= 2));
 });
 
 test('update output: progress redrawn on one line keeps only its last state', async () => {
@@ -192,4 +195,24 @@ test('hosts with the same risk keep one order, by name', () => {
   const sorted = [h('stanley'), h('Dwight'), h('creed')].sort(U.byRisk).map((x) => x.name);
   assert.deepEqual(sorted, [h('creed'), h('Dwight'), h('stanley')].sort(U.byRisk).map((x) => x.name));
   assert.deepEqual(sorted, ['creed', 'Dwight', 'stanley']);
+});
+
+test('the Updates list puts the riskiest vulnerable host first, whatever else is on the list', () => {
+  const vuln = (name, critical, score) => ({ name, state: 'vulnerable', pending: 0, vulns: { kev: 1, critical }, posture: { score } });
+  const ok = (name, pending = 0) => ({ name, state: 'current', pending, security: 0, vulns: { kev: 0, critical: 0 }, posture: { score: 100 } });
+  const live = [vuln('DockerII', 15, 59), vuln('Dwight', 38, 55), ok('Home Assistant'), vuln('PBS', 15, 59), vuln('creed', 38, 55),
+    vuln('pdm', 15, 69), vuln('stanley', 42, 55), ok('truenas', 3), ok('truenas II')];
+  const want = ['stanley', 'creed', 'Dwight', 'DockerII', 'PBS', 'pdm'];
+  for (let i = 0; i < 20; i++) {
+    const shuffled = [...live].sort(() => Math.random() - 0.5);
+    const g = U.groupHosts(shuffled).find((x) => x.rows.some((h) => h.state === 'vulnerable'));
+    assert.deepEqual(g.rows.map((h) => h.name), want);
+  }
+});
+
+test('a host that updates itself has its own group on Updates, not Not Checked', () => {
+  const ha = { name: 'Home Assistant', state: 'unsupported', manager: 'homeassistant', reason: 'homeassistant', pending: null, vulns: { kev: 0, critical: 0 } };
+  const odd = { name: 'odd', state: 'unsupported', reason: 'container', pending: null, vulns: { kev: 0, critical: 0 } };
+  const g = U.groupHosts([odd, ha]);
+  assert.deepEqual(g.map((x) => [x.id, x.rows.map((h) => h.name)]), [['self', ['Home Assistant']], ['unchecked', ['odd']]]);
 });

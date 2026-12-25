@@ -45,8 +45,10 @@ main.page > :not(.overlay):not(.drawer-over):not(.toasts):not(.test-notices) { m
 .section .form-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 20px 24px; }
 .section .facts, .section .strip { margin-bottom: 8px; }
 .section .plain-list { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 8px 32px; }
-.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; align-items: start; }
-.duo .enclosures { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+/* Bays beside Recent Notifications: each machine's card is as big as the machine, and the notifications take the rest. */
+.duo { display: grid; grid-template-columns: fit-content(62%) minmax(0, 1fr); gap: 0 56px; align-items: start; }
+.duo .enclosures { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: flex-start; }
+.duo .chassis.small.card .bay.stick { width: 18px; height: 72px; }
 .duo .chassis.small.card { padding: 20px; } .duo .chassis.small.card .bay-grid { gap: 8px; }
 .duo .chassis.small.card.desk { --bay-w: 46px; --bay-h: 116px; } .duo .chassis.small.card.rack { --bay-w: 104px; --bay-h: 26px; }
 .section > .box > .field ~ .btn { align-self: flex-end; }
@@ -242,11 +244,22 @@ tr.group button[aria-expanded='true'] .icon { transform: rotate(180deg); }
 .bay.unhealthy .led, .bay-legend .led.unhealthy { background: var(--grade-f); box-shadow: none; } .bay.testing .led, .bay-legend .led.testing { background: var(--accent); box-shadow: none; }
 .bay.unhealthy { border-color: var(--grade-f); } .bay.replace_soon { border-color: var(--grade-c); }
 .enclosure-card { background: none; box-shadow: none; padding: 0; } .enclosure-card:hover { box-shadow: none; transform: none; }
-.enclosure-card .chassis { width: 100%; }
+.enclosure-card .chassis { width: auto; }
+.enclosures { display: flex; flex-wrap: wrap; align-items: flex-start; } .enclosure-card { align-content: start; width: fit-content; min-width: 200px; max-width: 100%; box-sizing: border-box; }
 .event-row { padding: 14px 0; } .event-row .dot.positive, .event-row .dot.info { background: var(--control); }
 .log-row { padding: 14px 0; grid-template-columns: 150px 130px minmax(0, 1fr) auto; }
 .join { background: var(--surface); }
 .arrival { background: var(--surface); color: var(--text); }
+
+/* A drive's numbers: one row when about 150px each fits, else two even rows. */
+@media (min-width: 761px) {
+  .facts.even { grid-template-columns: repeat(var(--half), minmax(0, 1fr)); }
+  .facts.even.half-2 > div:nth-child(2n+1), .facts.even.half-3 > div:nth-child(3n+1), .facts.even.half-4 > div:nth-child(4n+1) { border-left: 0; padding-left: 0; }
+}
+@media (min-width: 1500px) {
+  .facts.even { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+  .facts.even > div:nth-child(n+2) { border-left: 1px solid var(--border); padding-left: 20px; }
+}
 
 /* ---- phone */
 @media (max-width: 980px) { .strip > div:nth-child(n+4) { border-top: 0; } }
@@ -350,3 +363,49 @@ details.skipped[open] summary .icon { transform: rotate(90deg); }
 .os-pick button[aria-pressed='true'] small { color: var(--text); opacity: .82; }
 /* On a phone, a heading with just one small button beside it keeps them on one line. */
 @media (max-width: 640px) { .section-row:has(> h2 + .btn.small:last-child) h2 { flex: 1 1 auto; } }
+
+/* Settings → Updates: when hosts check. */
+.check-schedule { display: grid; gap: 10px; justify-items: start; }
+.check-schedule .form-grid { width: 100%; }
+.time-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.time-item { display: inline-flex; align-items: center; gap: 4px; }
+.time-item .input { width: 128px; }
+.held-notice { display: grid; gap: 6px; }
+.held-notice ul { margin: 0; padding-left: 18px; }
+.notice.negative { background: var(--pill-negative-bg); color: var(--text); }
+.preset-list { display: grid; gap: 6px; }
+.preset { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-inner); background: var(--surface); cursor: pointer; }
+.preset.on { background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+.preset input { accent-color: var(--accent); margin: 0; }
+.host-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 16px; }
+.pick-row { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.pick-row input { accent-color: var(--accent); margin: 0; }
+.pick-row .faint { font-size: 12px; }
+/* Shown only where the column that says it is hidden (≤760px). */
+.show-sm { display: none !important; }
+@media (max-width: 760px) { .show-sm { display: block !important; } }
+/* Schedules on a phone: Run Now, then "On" right beside its switch. */
+@media (max-width: 640px) {
+  table.rows:not(.cal) td.row-actions { display: flex; align-items: center; gap: 10px; grid-column: 1 / -1; }
+  table.rows:not(.cal) td.row-actions[data-label]::before { display: inline; order: 1; margin: 0 0 0 auto; font-size: 13px; color: var(--muted); }
+  table.rows:not(.cal) td.row-actions > .btn { order: 0; }
+  table.rows:not(.cal) td.row-actions > :not(.btn) { order: 2; }
+}
+/* A long name wraps on a phone: the icon stays beside the name, not the middle of the block. */
+@media (max-width: 640px) { .hero { align-items: start; } }
+.log-row .ip { font-family: inherit; font-variant-numeric: tabular-nums; }
+.pick-row { align-items: flex-start; padding: 4px 0; }
+.pick-row input { margin-top: 3px; }
+.pick-row > span { display: grid; min-width: 0; }
+
+/* Quiet Times, Weekly Summary, Snapshot, Replacement Plan (1.0.12) */
+.quiet-times { display: grid; gap: 10px; }
+.quiet-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 10px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border); }
+.quiet-row .time-span { display: inline-flex; gap: 8px; align-items: center; }
+.quiet-row .time-span .input { width: auto; }
+.day-picks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.day-picks .btn[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
+.quiet-note { color: var(--muted); white-space: nowrap; }
+.snapshot-note { display: grid; gap: 6px; margin: 4px 0 10px; }
+.snapshot-note p { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+table.plan .pill + .sub { display: block; margin-top: 4px; }

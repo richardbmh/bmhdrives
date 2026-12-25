@@ -215,7 +215,7 @@ export function HostBays({ host, drives, onChange }) {
       ) : (
         <div class="panel empty-bays">
           <span class="drive-ico"><Icon name="bays" size={18} /></span>
-          <div><strong>See the drives where they really are</strong><p class="muted">Draw this host’s bays and M.2 slots and put each drive in its place. Each bay lights up with its drive’s health, so a failing drive is easy to find in the real machine. Optional.</p></div>
+          <div><strong>Show where each drive sits</strong><p class="muted">Lay out this host’s bays and M.2 slots, and each one shows its drive’s health. A failing drive is then easy to find.</p></div>
         </div>
       )}
       {edit && <EditBays host={host} drives={drives} onClose={() => setEdit(false)} onSaved={onChange} />}

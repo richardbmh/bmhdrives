@@ -146,8 +146,11 @@ function timeTicks(from, to, max) {
     out.push(t);
     if (step >= 30 * 864e5) { const n = new Date(t); n.setMonth(n.getMonth() + Math.round(step / (30 * 864e5))); t = n.getTime(); } else t += step;
   }
-  const fmtT = span <= 2 * 864e5 ? (t) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric' })
-    : span <= 120 * 864e5 ? (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  // Hour labels that cross midnight name the day at midnight, so "8 PM … 8 PM" says which day each is.
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const days = new Date(from).toDateString() !== new Date(to).toDateString();
+  const fmtT = span <= 2 * 864e5 ? (t) => (days && new Date(t).getHours() === 0 ? day(t) : new Date(t).toLocaleTimeString(undefined, { hour: 'numeric' }))
+    : span <= 120 * 864e5 ? day
       : (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
   return { ticks: out, fmtT };
 }

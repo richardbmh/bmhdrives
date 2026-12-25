@@ -167,11 +167,13 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
   );
 }
 
-export function EventRow({ e }) {
+export function EventRow({ e, brief }) {
+  // On the dashboard, one line under the title: the first thing the message says, without where or what to do.
+  const msg = brief ? String(e.message || '').split('\n').find((l) => l && !/^Location: /.test(l)) : e.message;
   return (
-    <div class="event-row">
+    <div class={`event-row${brief ? ' brief' : ''}`}>
       <span class={`dot ${e.level}`} />
-      <div><strong>{e.title}</strong>{e.message && <p>{e.message}</p>}</div>
+      <div><strong>{e.title}</strong>{msg && <p>{msg}</p>}</div>
       <time>{ago(e.ts)}</time>
     </div>
   );
@@ -194,11 +196,18 @@ function HealthLine({ c, stuck = 0 }) {
   );
 }
 
+const DRIVE_FILTERS = ['all', 'attention', 'hdd', 'ssd', 'nvme'];
+const driveParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
+
 export function Overview() {
   const { can } = useApp();
   const q = useLoad(() => api('api/overview'), [], { every: 60000, live: ['drives', 'tests', 'events', 'schedules'] });
-  const [filter, setFilter] = useState('all');
-  const [search, setSearch] = useState('');
+  // In the address, so Back and a bookmark keep them: #/?show=ssd&q=patriot
+  const [filter, setFilterState] = useState(() => DRIVE_FILTERS.includes(driveParams().get('show')) ? driveParams().get('show') : 'all');
+  const [search, setSearchState] = useState(() => driveParams().get('q') || '');
+  const keep = (f, q) => { const p = new URLSearchParams(); if (f !== 'all') p.set('show', f); if (q.trim()) p.set('q', q.trim()); const x = p.toString(); try { history.replaceState(null, '', x ? `#/?${x}` : '#/'); } catch { /* sandboxed */ } };
+  const setFilter = (f) => { setFilterState(f); keep(f, search); };
+  const setSearch = (v) => { setSearchState(v); keep(filter, v); };
   const searchRef = useRef();
   // Press / anywhere on the page to jump to the drive search (as on many sites), unless you're typing.
   useEffect(() => {
@@ -232,14 +241,15 @@ export function Overview() {
   const types = ['hdd', 'ssd', 'nvme'];
   const KIND = { hdd: 'hard drives', ssd: 'SSDs', nvme: 'NVMe drives', attention: 'drives that need attention' };
   const reason = (d) => (d.missing ? 'Not in its host’s last report' : d.grade === 'healthy' ? trending(d)?.title && `Trending worse: ${trending(d).title.toLowerCase()}` : (d.reasons?.find((r) => r.level === d.grade) || d.reasons?.[0])?.text);
-  const why = (d) => { if (!attention.includes(d)) return null; const n = !d.missing && nextStep(d); return [reason(d), n && `${n.eta_grade === 'unhealthy' ? 'Unhealthy' : 'Replace Soon'} in ${n.eta_text} at this pace`].filter(Boolean).join('. '); };
+  const why = (d) => { if (!attention.includes(d)) return null; const n = !d.missing && nextStep(d); return [reason(d), n && `${n.eta_grade === 'unhealthy' ? 'Unhealthy' : 'Replace Soon'} in ${n.eta_text} at this rate`].filter(Boolean).join('. '); };
   const worst = attention[0];
   // A degraded pool or array comes first: it's a drive problem the drives' own grades can miss.
   const pools = badPools(o.hosts);
   const poolNote = pools.length ? `${poolTitle(pools[0].pool)} on ${pools[0].host.name} is ${String(pools[0].pool.health).toLowerCase()}${pools.length > 1 ? `, and ${countOf(pools.length - 1, 'other pool')} ${pools.length === 2 ? 'isn’t' : 'aren’t'} healthy` : ''}. ` : '';
   const full = fullPools(o.hosts).filter(({ pool }) => !pools.some((x) => x.pool === pool));
   const fullNote = full.length ? `${poolTitle(full[0].pool)} on ${full[0].host.name} is ${Math.round((full[0].pool.used / full[0].pool.size) * 100)}% full${full.length > 1 ? `, and ${countOf(full.length - 1, 'other pool')} ${full.length === 2 ? 'is' : 'are'} nearly full` : ''}. ` : '';
-  const lede = !c.total ? poolNote + fullNote : poolNote + fullNote + (worst ? `${countOf(attention.length, 'drive')} need${attention.length === 1 ? 's' : ''} attention. Start with ${worst.label || worst.model} on ${worst.host_name}.` : pools.length || full.length ? 'The drives themselves are healthy.' : 'Every drive is healthy.');
+  // The pools have their own banners just below, so the first line is about the drives.
+  const lede = !c.total ? poolNote + fullNote : (worst ? `${countOf(attention.length, 'drive')} need${attention.length === 1 ? 's' : ''} attention. Start with ${worst.label || worst.model} on ${worst.host_name}.` : pools.length || full.length ? 'The drives themselves are healthy.' : 'Every drive is healthy.');
   const rank = new Map(attention.map((d, i) => [d.id, i]));
   const ordered = [...list].sort((x, y) => (rank.get(x.id) ?? 999) - (rank.get(y.id) ?? 999));
   const refresh = async () => {
@@ -255,7 +265,7 @@ export function Overview() {
           <h1>Drives</h1>
           <p class="lede">{lede}{online < o.hosts.length && <span class="neg-text"> {countOf(o.hosts.length - online, 'host')} {o.hosts.length - online === 1 ? 'isn’t' : 'aren’t'} reporting.</span>}</p>
         </div>
-        {can('operator') && o.drives.length > 0 && <div class="actions"><BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton></div>}
+        {o.drives.length > 0 && <div class="actions"><a class="btn" href="#/plan"><Icon name="calendar" size={16} />Replacement Plan</a>{can('operator') && <BusyButton class="btn" onClick={refresh}><Icon name="refresh" size={16} />Read All Now</BusyButton>}</div>}
       </div>
       {pools.map(({ host, pool }) => (
         <div class="reason unhealthy reasons" key={host.id + pool.name}><Icon name="alert" /><span>{poolTitle(pool)} on {host.name} is {String(pool.health).toLowerCase()}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
@@ -303,7 +313,7 @@ export function Overview() {
       {o.recent.length > 0 && (
         <section>
           <div class="section-row"><h2>Recent Notifications</h2><a class="btn small quiet" href="#/alerts">See All</a></div>
-          <div class="panel">{o.recent.slice(0, 6).map((e) => <EventRow key={e.id} e={e} />)}</div>
+          <div class="panel">{o.recent.slice(0, 6).map((e) => <EventRow key={e.id} e={e} brief />)}</div>
         </section>
       )}
       </div>
