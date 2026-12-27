@@ -23,6 +23,9 @@ const OSV_URL = () => (process.env.OSV_URL || 'https://api.osv.dev').replace(/\/
 const KEV_URL = () => process.env.KEV_URL || 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
 const MAX_LOG = 512 * 1024; // kept per run: the end of the output
 const ACTIVE = ['waiting', 'queued', 'running'];
+// How long a run may go without word from its host before it ends (an hour; the tests make it shorter).
+const QUIET_MS = () => Number(process.env.UPDATE_QUIET_MS) || 60 * 60000;
+const QUIET_MESSAGE = 'No word from the host for an hour. Check the host, then look at its package manager’s log.';
 const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 const clip = (v, n) => (v == null ? null : String(v).slice(0, n));
 
@@ -522,7 +525,11 @@ export async function precheck(h, mode) {
       for (const { id } of ids.get(`${u.ecosystem}|${x.name}|${x.version}`) || []) {
         const d = details.get(id);
         const aliases = d?.aliases || [];
-        const row = { id, package: x.name, version: x.version, severity: d?.severity || null, score: d?.score ?? null, summary: d?.summary || null, kev: aliases.some((a) => k.set.has(a)) || k.set.has(id), aliases };
+        const kevHit = aliases.some((a) => k.set.has(a)) || k.set.has(id);
+        // As on the host's own list: Debian rates it unimportant for this release, so it holds nothing
+        // (unless it's on CISA's exploited list). Left in, it read as brought in, since the list hides it.
+        if (affectedFor(d, x.name, u.ecosystem)?.urgency === 'unimportant' && !kevHit) continue;
+        const row = { id, package: x.name, version: x.version, severity: d?.severity || null, score: d?.score ?? null, summary: d?.summary || null, kev: kevHit, aliases };
         out.remaining.push(row);
         if (!have.has(`${id}|${x.name}`)) out.introduced.push(row);
       }
@@ -552,13 +559,38 @@ const cveOf = (v) => v.aliases?.find((a) => /^CVE-/.test(a)) || v.id;
 export function heldMessage(held, p, name) {
   const kind = p.updatesHold === 'exploited' ? 'known exploited' : p.updatesHold === 'critical' ? 'exploited or critical' : 'exploited, critical or high';
   const list = held.slice(0, 3).map((v) => `${cveOf(v)} in ${v.package}`).join(', ') + (held.length > 3 ? ` and ${held.length - 3} more` : '');
-  return `Held back: the new versions ${p.updatesHoldAll ? 'still carry' : 'bring in'} ${held.length === 1 ? `a ${kind} vulnerability` : `${held.length} ${kind} vulnerabilities`}${p.updatesHoldAll ? '' : ` that ${name} doesn’t have now`} (${list}). Nothing was installed. Install Anyway from the host’s Updates tab, or change Hold Updates in Settings.`;
+  return `Held back: the new versions ${p.updatesHoldAll ? 'still carry' : 'bring in'} ${held.length === 1 ? `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} vulnerability` : `${held.length} ${kind} vulnerabilities`}${p.updatesHoldAll ? '' : ` that ${name} doesn’t have now`} (${list}). Nothing was installed. Install Anyway from the host’s Updates tab, or change Hold Updates in Settings.`;
+}
+
+// The hold check reads the versions of the host's last update check, while the agent installs what's
+// newest when it runs. When that check is over an hour old, the host checks again first (up to 90 seconds,
+// then the run goes on with what it has), so the versions checked are the ones that install.
+const FRESH_MS = () => Number(process.env.UPDATE_FRESH_MS) || 60 * 60000;
+export async function freshCheck(h, { wait = 90000, every = 3000 } = {}) {
+  if (!h || h.local || h.offline || Date.now() - (h.updates_at || 0) < FRESH_MS()) return h;
+  if (!(parseJson(h.agent_info, null) || {}).caps?.includes('packages')) return h;
+  const before = h.updates_at || 0;
+  try { await queueCommand(h.id, { action: 'updates_check' }); } catch { return h; }
+  for (let waited = 0; waited < wait; waited += every) {
+    await new Promise((r) => setTimeout(r, every));
+    const x = await db.get('SELECT * FROM hosts WHERE id = ?', [h.id]);
+    if (!x) return null;
+    if ((x.updates_at || 0) > before) return x;
+  }
+  return h;
 }
 
 async function sendRun(run, { anyway = false } = {}) {
+  // Only one caller sends a run: Update All's loop and a batch that goes on after a finished run can both
+  // reach the same waiting run, and one that was cancelled meanwhile must stay cancelled.
+  if (run.status === 'waiting') {
+    const claimed = await db.run("UPDATE update_runs SET status = 'queued', last_activity = ? WHERE id = ? AND status = 'waiting' AND command_id IS NULL", [Date.now(), run.id]);
+    if (!claimed.changes) return false;
+    run.status = 'queued';
+  }
   // Before anything installs, the new versions are checked; a run holds back when they'd bring in a
   // vulnerability that Hold Updates names (by default, a known exploited one the host doesn't have now).
-  const h = await db.get('SELECT * FROM hosts WHERE id = ?', [run.host_id]);
+  const h = await freshCheck(await db.get('SELECT * FROM hosts WHERE id = ?', [run.host_id]));
   const pre = h ? await withTimeout(precheck(h, run.mode).catch(() => null), 25000) : null;
   // A run with nothing to install (a restart) has nothing to check.
   if (pre && pre.packages > 0) await db.run('UPDATE update_runs SET precheck = ? WHERE id = ?', [JSON.stringify(pre), run.id]);
@@ -575,6 +607,9 @@ async function sendRun(run, { anyway = false } = {}) {
   const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
   // Snapshot Before Updating: where the agent reported a system disk on ZFS (agent 1.0.9 on).
   const snapshot = !restartOnly && p.updatesSnapshot && Boolean(parseJson(h?.updates, null)?.snapshot) && hostKind(h || {}).kind !== 'container';
+  // Cancelled or ended while the new versions were checked: nothing goes to the host.
+  const cur = await db.get('SELECT status, command_id FROM update_runs WHERE id = ?', [run.id]);
+  if (cur?.status !== 'queued' || cur.command_id) return false;
   const c = await queueCommand(run.host_id, { action: 'os_update', args: { run: run.id, mode: run.mode, reboot: run.reboot, ...(restartOnly ? { restart_only: true } : {}), ...(snapshot ? { snapshot: true } : {}) } });
   await db.run("UPDATE update_runs SET status = 'queued', command_id = ?, last_activity = ? WHERE id = ?", [c.id, Date.now(), run.id]);
   bus.emit('changed', { kinds: ['updates'], host: run.host_id });
@@ -779,6 +814,9 @@ export async function runProgress(host, b) {
   const run = await db.get('SELECT * FROM update_runs WHERE id = ? AND host_id = ?', [String(b.run || ''), host.id]);
   if (!run) throw new HttpError(404, 'That update run wasn’t found.');
   const chunk = typeof b.log === 'string' ? b.log.slice(0, 512 * 1024) : '';
+  // Still installing with nothing to show (Windows Update prints nothing while it downloads and installs):
+  // agent 1.0.11 says so every few minutes, so the run isn't taken for one that went quiet.
+  if (!chunk && !b.done && ['queued', 'running'].includes(run.status)) await db.run("UPDATE update_runs SET last_activity = ?, status = CASE WHEN status = 'queued' THEN 'running' ELSE status END, started_at = COALESCE(started_at, ?) WHERE id = ?", [Date.now(), Date.now(), run.id]);
   if (chunk) {
     // Kept once per offset: a resend after a dropped answer doesn't double the output.
     const have = run.log_offset || 0;
@@ -792,7 +830,9 @@ export async function runProgress(host, b) {
   }
   if (typeof b.snapshot === 'string' && /^[\w.:/-]+@bmhdrives-[\w-]+$/.test(b.snapshot) && b.snapshot.length <= 200) await db.run('UPDATE update_runs SET snapshot = ? WHERE id = ?', [b.snapshot, run.id]);
   let reboot = false;
-  if (b.done && ['queued', 'running'].includes(run.status)) {
+  // A run failed only for going quiet takes its real result when that comes after all.
+  const late = run.status === 'failed' && run.message === QUIET_MESSAGE;
+  if (b.done && (['queued', 'running'].includes(run.status) || late)) {
     const exit = Number.isFinite(Number(b.exit)) ? Number(b.exit) : null;
     const ok = Boolean(b.ok) && exit === 0;
     const rebootNote = typeof b.reboot === 'string' ? b.reboot.slice(0, 120) : null;
@@ -812,6 +852,7 @@ export async function cancelRun(id) {
   if (!run) throw new HttpError(404, 'That update run wasn’t found.');
   if (run.status === 'running') throw new HttpError(409, 'It’s already running on the host. Stopping a package manager midway can break the system, so it runs to the end.');
   if (!['waiting', 'queued'].includes(run.status)) throw new HttpError(409, 'It already finished.');
+  if (run.status === 'queued' && !run.command_id) throw new HttpError(409, 'It’s being sent to the host right now. Try again in a moment.');
   if (run.status === 'queued') {
     const c = await db.run("UPDATE commands SET status = 'error', result = 'Cancelled' WHERE id = ? AND status = 'pending'", [run.command_id]);
     if (!c.changes) throw new HttpError(409, 'The host already picked it up, so it runs to the end.');
@@ -861,12 +902,14 @@ export async function updatesTick() {
   // The day's posture, for the trend and the streak: at most once an hour.
   if (now - lastDay > 3600000) { lastDay = now; try { await recordDay((await overview()).posture); } catch (e) { log.warn(`posture: ${e.message}`); } }
   // A run that stopped reporting: the host may have gone down mid-update.
-  for (const r of await db.all("SELECT * FROM update_runs WHERE status = 'running' AND last_activity < ?", [now - 60 * 60000])) {
-    await finishRun(r, { status: 'failed', message: 'No word from the host for an hour. Check the host, then look at its package manager’s log.' });
+  for (const r of await db.all("SELECT * FROM update_runs WHERE status = 'running' AND last_activity < ?", [now - QUIET_MS()])) {
+    await finishRun(r, { status: 'failed', message: QUIET_MESSAGE });
   }
-  for (const r of await db.all("SELECT ur.* FROM update_runs ur JOIN commands c ON c.id = ur.command_id WHERE ur.status = 'queued' AND c.status = 'pending' AND ur.created_at < ?", [now - 60 * 60000])) {
-    await db.run("UPDATE commands SET status = 'error', result = 'Not picked up in time' WHERE id = ? AND status = 'pending'", [r.command_id]);
-    await finishRun(r, { status: 'failed', message: 'The host didn’t pick up the update within an hour.' });
+  // Queued for an hour with no word: not picked up, or picked up by an agent that never answered (it
+  // restarted while it took the snapshot or checked). Either way it ends, so the host can be updated again.
+  for (const r of await db.all("SELECT ur.*, c.status AS command_status FROM update_runs ur LEFT JOIN commands c ON c.id = ur.command_id WHERE ur.status = 'queued' AND COALESCE(ur.last_activity, ur.created_at) < ?", [now - QUIET_MS()])) {
+    if (r.command_id) await db.run("UPDATE commands SET status = 'error', result = 'No answer in time' WHERE id = ? AND status IN ('pending','sent')", [r.command_id]);
+    await finishRun(r, { status: 'failed', message: r.command_status === 'sent' ? 'The host took the update but never said it started. Check that its agent is running, then try again.' : 'The host didn’t pick up the update within an hour.' });
   }
   // Quiet Times: scheduled updates that come due wait for the end (they run then, once).
   const quiet = await quietNow(now);

@@ -44,10 +44,11 @@ export function setupWay() {
   return { way: 'direct' };
 }
 
-// The address the machine reaches BmhDrives at, from itself: HTTPS with BmhDrives' own pinned key where
-// it can (updates install only over HTTPS that the install command set up).
+// The address the machine reaches BmhDrives at, from itself: HTTPS with the served key pinned whenever
+// HTTPS is on, your own certificate too (the pin replaces the name check, so 127.0.0.1 is fine). Updates
+// install only over HTTPS that the install command set up, so plain HTTP would leave it report-only.
 function serverUrl() {
-  if (tlsState.enabled && !tlsState.own) return { url: `https://127.0.0.1:${config.httpsPublicPort || tlsState.port}`, pin: tlsState.pin };
+  if (tlsState.enabled && tlsState.pin) return { url: `https://127.0.0.1:${config.httpsPublicPort || tlsState.port}`, pin: tlsState.pin };
   return { url: `http://127.0.0.1:${config.httpPort}`, pin: null };
 }
 
@@ -59,8 +60,13 @@ function installCommand(key) {
   return `${curl} ${url}/agent/install.sh | ${vars.join(' ')} sh`;
 }
 
+// "running" kept from before BmhDrives restarted: the installer went with it (it runs in BmhDrives'
+// container or service), so it ended there, and setting up again is allowed.
+const INTERRUPTED = 'BmhDrives restarted before the install finished. Set up updates again.';
+const current = (s) => (s?.status === 'running' && !running ? { ...s, status: 'error', log: `${s.log || ''}\n${INTERRUPTED}`.trim() } : s);
+
 export async function setupState() {
-  const s = await settings.get(KEY, null);
+  const s = current(await settings.get(KEY, null));
   const w = setupWay();
   return { can: Boolean(w.way), reason: w.reason || null, status: s?.status || null, log: s?.log || '', started_at: s?.started_at || null, finished_at: s?.finished_at || null, by: s?.by || null };
 }
@@ -77,7 +83,7 @@ async function agentHost() {
 let running = false;
 export async function setUpUpdates({ by = 'an administrator', auto = false } = {}) {
   if (config.localUpdates) throw new HttpError(409, 'Home Assistant’s own updates are on this host already.');
-  const prev = await settings.get(KEY, null);
+  const prev = current(await settings.get(KEY, null));
   if (running || prev?.status === 'running') throw new HttpError(409, 'The updates agent is being installed on this machine already.');
   const w = setupWay();
   const h = await agentHost();

@@ -622,14 +622,11 @@ test('installing takes the host’s name typed to confirm, with no password; all
   const h = await newHost('once-vm');
   await call('/api/agent/updates', { method: 'POST', token: h.key, body: CHECK });
   const go = (body) => call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { mode: 'security', confirm: 'once-vm', ...body } });
-  const asks = async () => (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.needs_password;
   const finish = async (run) => {
     const c = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
     await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: c.id, ok: true, message: 'Started' } });
     await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run, offset: 0, log: 'ok\n', done: true, exit: 0, ok: true, pending: 1, security: 1 } });
   };
-  assert.equal(await asks(), false);
-  assert.equal((await call('/api/updates', { token: admin })).data.hosts.find((x) => x.id === h.id).needs_password, false);
   const first = await go({});
   assert.equal(first.status, 200, JSON.stringify(first.data));
   await finish(first.data.run.id);
