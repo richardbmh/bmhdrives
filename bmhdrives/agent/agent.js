@@ -39,7 +39,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
 
-export const VERSION = '1.0.10';
+export const VERSION = '1.0.11';
 // In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
 // volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
 const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
@@ -1216,7 +1216,7 @@ async function snapshotRoot(logFile) {
   const name = snapshotName(ds);
   const r = await sh('zfs', ['snapshot', name], { timeout: 120000 });
   if (r.code !== 0) throw new Error(`Couldn’t take a snapshot before updating, so nothing was installed: ${(r.stderr || r.stdout).trim().split('\n').pop().slice(0, 200)}. To install without one, turn off Snapshot Before Updating in BmhDrives.`);
-  fs.appendFileSync(logFile, `Snapshot taken: ${name}\nTo roll back: zfs rollback -r ${name}\n`);
+  fs.appendFileSync(logFile, `Snapshot taken: ${name}\nTo roll back, don’t roll back the running system: start a rescue system (or the installer’s debug shell), import the pool, and run zfs rollback -r ${name}. On Proxmox this also takes /etc/pve back to that time, and a kernel installed since stays on the boot partition: run proxmox-boot-tool refresh after you start again.\n`);
   const l = await sh('zfs', ['list', '-H', '-t', 'snapshot', '-o', 'name', '-s', 'creation', '-d', '1', ds], { timeout: 60000 });
   if (l.code === 0) {
     for (const old of oldSnapshots(l.stdout.split('\n').map((x) => x.trim()).filter(Boolean), ds)) {
@@ -1225,6 +1225,24 @@ async function snapshotRoot(logFile) {
     }
   }
   return name;
+}
+
+// A run that never wrote its exit code (the machine lost power mid-install, say) and whose output hasn't
+// grown for hours is over: it mustn't stop every later update. BmhDrives has marked it failed by then.
+const STALE_RUN_H = 6;
+export function staleRun(cur, now = Date.now(), stat = (f) => fs.statSync(f, { throwIfNoEntry: false })) {
+  if (!cur || cur.sent_done) return false;
+  if (cur.exit && stat(cur.exit)) return false; // finished: its result is still being sent
+  const since = Math.max(Number(cur.started_at) || 0, stat(cur.log)?.mtimeMs || 0);
+  return now - since > STALE_RUN_H * 3600000;
+}
+
+// Snapshot Before Updating, just before the package manager runs and only when something waits to install:
+// a run that installs nothing would otherwise push out the snapshot taken before a real update.
+export async function snapshotFirst(a, run, logFile, waiting) {
+  if (a.snapshot !== true || a.restart_only === true) return;
+  if (!waiting) { fs.appendFileSync(logFile, 'No snapshot: nothing is waiting to install.\n'); return; }
+  run.snapshot = await snapshotRoot(logFile);
 }
 
 async function startRun(a) {
@@ -1237,14 +1255,15 @@ async function startRun(a) {
   if (!mode || !/^[A-Za-z0-9_-]{4,60}$/.test(id)) throw new Error('The update request isn’t valid.');
   if (!ALLOWED_MODES.includes(mode)) throw new Error('This machine allows only security updates from BmhDrives (BMHDRIVES_UPDATES=security).');
   let cur = null; try { cur = JSON.parse(fs.readFileSync(runFile(), 'utf8')); } catch { /* none */ }
-  if (cur && !cur.sent_done) throw new Error('An update is already running on this machine.');
+  if (cur && !cur.sent_done && !staleRun(cur)) throw new Error('An update is already running on this machine.');
+  if (cur && !cur.sent_done) log.warn(`the update ${cur.id} never finished (no exit code, nothing new in its output for ${STALE_RUN_H} hours): starting a new one`);
   fs.mkdirSync(updatesDir(), { recursive: true, mode: 0o700 });
   const logFile = path.join(updatesDir(), `${id}.log`); const exitFile = path.join(updatesDir(), `${id}.exit`);
   fs.rmSync(exitFile, { force: true }); fs.writeFileSync(logFile, '', { mode: 0o600 });
   const run = { id, mode, reboot, log: logFile, exit: exitFile, started_at: Date.now(), offset: 0, sent_done: false };
-  if (a.snapshot === true && a.restart_only !== true) run.snapshot = await snapshotRoot(logFile);
   if (FAKE_PACKAGES) {
     const f = fakeData() || {};
+    await snapshotFirst(a, run, logFile, (f.check?.pending || []).some((p) => mode === 'all' || p.security));
     const lines = f.log || ['Reading package lists...', 'Setting up openssl ...', 'Done'];
     lines.forEach((l, i) => setTimeout(() => fs.appendFileSync(logFile, `${l}\n`), 200 * (i + 1)));
     setTimeout(() => {
@@ -1266,6 +1285,7 @@ async function startRun(a) {
   if (!result.supported || !result.installs) throw new Error(result.manager === 'truenas' ? 'TrueNAS updates itself: update it in TrueNAS (System → Update).' : result.manager === 'unraid' ? 'Unraid updates itself: update it in Unraid (Tools → Update OS).' : 'BmhDrives can’t install updates on this system; it only reports them.');
   if (!result.modes.includes(mode)) throw new Error(`This system has no separate security updates: choose all updates.`);
   const pkgs = mode === 'security' ? result.pending.filter((p) => p.security).map((p) => p.name) : result.manager === 'softwareupdate' ? result.pending.filter((p) => !p.restart).map((p) => p.label) : [];
+  // Windows and macOS have no ZFS system disk, so only the commands below take one.
   if (result.manager === 'windows') {
     const script = path.join(updatesDir(), 'install.ps1');
     fs.writeFileSync(script, WIN_INSTALL, { mode: 0o600 });
@@ -1282,6 +1302,7 @@ async function startRun(a) {
       return 'Nothing to install';
     }
     if (!cmd) throw new Error('Nothing here can be installed from BmhDrives.');
+    await snapshotFirst(a, run, logFile, mode === 'security' ? pkgs.length > 0 : result.pending.length > 0);
     const env = ['DEBIAN_FRONTEND=noninteractive', 'NEEDRESTART_MODE=a', 'APT_LISTCHANGES_FRONTEND=none', 'LC_ALL=C'];
     if (has('/run/systemd/system') && hasCmd('systemd-run')) {
       // Its own transient unit: outside the agent's service (and its sandbox), so nothing it restarts can stop it.
@@ -1303,6 +1324,7 @@ function watchRun(run) {
   watching = run.id;
   (async () => {
     let quietSince = Date.now();
+    let saidAt = Date.now();
     for (;;) {
       await sleep(FAKE_PACKAGES ? 300 : 3000);
       let chunk = '';
@@ -1316,7 +1338,10 @@ function watchRun(run) {
       } catch { /* not there yet */ }
       const exitText = read(run.exit);
       const done = exitText !== '' && run.offset + Buffer.byteLength(chunk) >= (fs.statSync(run.log, { throwIfNoEntry: false })?.size || 0);
-      if (chunk || done) {
+      // Still going with nothing new to show (Windows Update is silent while it downloads and installs):
+      // say so every 5 minutes, so BmhDrives doesn't take the run for one that went quiet.
+      const alive = !chunk && !done && Date.now() - saidAt > 5 * 60000;
+      if (chunk || done || alive) {
         try {
           const body = { run: run.id, offset: run.offset, log: chunk, ...(run.snapshot ? { snapshot: run.snapshot } : {}) };
           if (done) {
@@ -1328,6 +1353,7 @@ function watchRun(run) {
             if (run.reboot === 'if-needed' && after?.reboot?.required) body.reboot = 'in a minute';
           }
           const out = await call('/api/agent/os-update', { method: 'POST', body, timeout: 60000 });
+          saidAt = Date.now();
           run.offset += Buffer.byteLength(chunk);
           if (done) {
             run.sent_done = true;
@@ -1341,7 +1367,7 @@ function watchRun(run) {
         } catch (e) { log.warn(`sending update progress failed: ${e.message}`); }
       }
       // Some systems never write the exit code (killed by a reboot): after six quiet hours, give up watching.
-      if (Date.now() - quietSince > 6 * 3600000) { watching = null; return; }
+      if (Date.now() - quietSince > STALE_RUN_H * 3600000 && staleRun(run)) { watching = null; return; }
     }
   })();
 }

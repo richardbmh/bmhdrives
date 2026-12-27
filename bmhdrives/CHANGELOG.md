@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.14 (2026-12-27)
+
+Fixes from a review of 1.0.13, mostly in how updates start, wait and end. Agent 1.0.11: update it from Hosts, and in Home Assistant.
+
+**Fixes**
+- **Update All two or more at a time starts each host once.** When a host was held back by Hold Updates, the next hosts could be sent the update twice, and with Stop At The First Failure on, a host marked Not Started still installed.
+- **An update the agent took and never answered ends after an hour**, as one that was never picked up does, so the host can be updated again. Before, it waited forever and couldn't be cancelled.
+- **Windows updates aren't marked failed while they install.** Windows Update shows nothing while it downloads and installs, so after an hour BmhDrives called the run failed. Agent 1.0.11 says it's still going every few minutes, and a result that comes after an hour still counts.
+- **A machine that lost power mid-update takes updates again.** The agent waited for that update's result for good and turned every later one away. Agent 1.0.11 lets it go after 6 quiet hours.
+- **Hold Updates leaves out what Debian rates unimportant** for the host's release, as the host's own vulnerability list does. At Critical or High it held updates for them. Its message now says "an exploited or critical vulnerability".
+- **The versions checked are the ones that install.** When a host's last update check is over an hour old, it checks again before the new versions are checked against osv.dev.
+- **Snapshot Before Updating takes a snapshot only when something installs.** A run with nothing to install took one and pushed out an older one, so the snapshot before a real update could be gone. The rollback advice now says to roll back from a rescue shell, and what a rollback means on Proxmox.
+- **Updates on BmhDrives' own machine work with your own certificate.** Set Up Updates used plain HTTP with TLS_CERT and TLS_KEY, and the agent only installs over HTTPS. It uses HTTPS with the key pinned now. After a restart during Set Up Updates, setting up again is allowed.
+- **No password field that's never asked for** in Install and Update All. The code for it is gone.
+
 ## 1.0.13 (2026-12-25)
 
 Fixes from using 1.0.12 on a live setup. Agent 1.0.10: update it from Hosts, and in Home Assistant.

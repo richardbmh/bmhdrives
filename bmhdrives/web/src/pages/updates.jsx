@@ -59,7 +59,7 @@ const whyNot = (h) => (h.state === 'agent_old' ? 'Update Agent' : unchecked(h) |
   : h.manager && h.installs === false ? `Install In ${MANAGER[h.manager] || 'Its Own App'}` : h.allowed_here && !h.allowed_there ? 'Allow On Host' : 'Remote Updates Off');
 const remoteLine = (h) => (h.auto?.enabled ? autoLine(h.auto) : h.manager && h.installs === false ? `Report only: install in ${MANAGER[h.manager] || 'its own app'}` : h.allowed_here && h.allowed_there ? `Manual${h.allowed_modes?.length === 1 ? ', security only' : ''}` : h.allowed_here ? 'Off until the host allows it' : 'Off');
 
-const usePassword = (on = true) => useConfirmPassword('Updates install as root, so BmhDrives asks the first time you install here', on);
+const usePassword = (on = true) => useConfirmPassword('Updates install as root, so BmhDrives asks for your password to allow them or schedule more', on);
 
 export function Updates() {
   const { can } = useApp();
@@ -426,7 +426,7 @@ export function RunLog({ id, onClose }) {
             {r.snapshot && (
               <div class="snapshot-note">
                 <p><Icon name="check" size={14} />Snapshot taken before installing: <span class="mono">{r.snapshot}</span></p>
-                <p class="muted">To roll back, run this on {r.host_name} from a rescue shell, then restart it:</p>
+                <p class="muted">To roll back, start {r.host_name} into a rescue shell (never roll back the running system), import the pool, run this, then restart it. On Proxmox this also takes /etc/pve back, and after a kernel update run proxmox-boot-tool refresh once it’s up.</p>
                 <CodeBlock code={`zfs rollback -r ${r.snapshot}`} />
               </div>
             )}
@@ -473,7 +473,6 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
   const [mode, setMode] = useState(restartOnly ? (s.modes.includes('all') && (!s.allowed_modes || s.allowed_modes.includes('all')) ? 'all' : 'security') : s.modes.includes('security') && s.security ? 'security' : s.modes.includes('all') ? 'all' : 'security');
   const [reboot, setReboot] = useState(restartOnly);
   const [confirm, setConfirm] = useState('');
-  const pw = usePassword(s.needs_password !== false);
   // Security Updates (0) isn't a choice when other updates are waiting.
   const modes = s.modes.filter((m) => (!s.allowed_modes || s.allowed_modes.includes(m)) && !(m === 'security' && s.security === 0 && s.pending > 0 && s.modes.includes('all')));
   const list = (pending || []).filter((p) => mode === 'all' || p.security);
@@ -487,19 +486,19 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
   const [held, setHeld] = useState(null);
   const start = async () => {
     try {
-      const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, password: pw.password, anyway: Boolean(held) } });
+      const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, anyway: Boolean(held) } });
       toast(restartOnly ? `Restarting ${s.name}` : `Updating ${s.name}`, 'positive');
       onDone?.(); onClose();
       // Its window opens at once, so the check and the host's output can be followed as they come.
       if (out?.run?.id) onStarted?.(out.run.id);
     } catch (e) {
       if (e.data?.held) { setHeld(e.data.held); onDone?.(); return; }
-      pw.clear(); toast(e.message, 'negative');
+      toast(e.message, 'negative');
     }
   };
   return (
     <Modal title={restartOnly ? `Restart ${s.name}` : `Update ${s.name}`} onClose={onClose}
-      foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={confirm.trim() !== s.name || !pw.ok || (!count && !restartOnly && !(reboot && s.reboot?.required))} onClick={start}>{held ? 'Install Anyway' : restartOnly ? 'Restart Now' : count ? `Install ${count} Update${count === 1 ? '' : 's'} Now` : reboot && s.reboot?.required ? 'Restart Now' : 'Nothing To Install'}</BusyButton></>}>
+      foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={confirm.trim() !== s.name || (!count && !restartOnly && !(reboot && s.reboot?.required))} onClick={start}>{held ? 'Install Anyway' : restartOnly ? 'Restart Now' : count ? `Install ${count} Update${count === 1 ? '' : 's'} Now` : reboot && s.reboot?.required ? 'Restart Now' : 'Nothing To Install'}</BusyButton></>}>
       <div class="form-stack">
         {!restartOnly && modes.length > 1 && <div class="field"><span class="label">Install</span>
           <Seg value={mode} onChange={setMode} label="Install" options={[...(modes.includes('security') ? [{ value: 'security', label: `Security Updates${s.security != null ? ` (${s.security})` : ''}` }] : []), ...(modes.includes('all') ? [{ value: 'all', label: `All Updates${s.pending != null ? ` (${s.pending})` : ''}` }] : [])]} />
@@ -516,7 +515,6 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
           </div>
         ) : <div class="notice">{what}</div>}
         <Field label={<>Type <strong>{s.name}</strong> to confirm</>}>{(id) => <Text id={id} value={confirm} onInput={setConfirm} autoComplete="off" />}</Field>
-        {pw.field}
       </div>
     </Modal>
   );
@@ -602,15 +600,13 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
   const ready = plan.data?.ready || [];
   const chosen = picked || new Set(ready.map((h) => h.id));
   const n = ready.filter((h) => chosen.has(h.id)).length;
-  // The password is asked only when one of the chosen hosts hasn't had an install confirmed by you yet.
-  const pw = usePassword(!plan.data || ready.some((h) => chosen.has(h.id) && h.needs_password !== false));
   const flip = (id) => { const s = new Set(chosen); if (s.has(id)) s.delete(id); else s.add(id); setPicked(s); setConfirm(''); };
   const start = async () => {
     try {
-      const r = await api('api/updates/run', { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', hosts: ready.filter((h) => chosen.has(h.id)).map((h) => h.id), parallel: Number(parallel), stop_on_failure: stop, confirm, password: pw.password, ...(testing ? { first: test.id, wait_hours: Number(wait) } : {}) } });
+      const r = await api('api/updates/run', { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', hosts: ready.filter((h) => chosen.has(h.id)).map((h) => h.id), parallel: Number(parallel), stop_on_failure: stop, confirm, ...(testing ? { first: test.id, wait_hours: Number(wait) } : {}) } });
       toast(r.first ? `Updating ${r.first} first` : `Updating ${r.hosts.length} host${r.hosts.length === 1 ? '' : 's'}, ${r.started} at a time`, 'positive');
       onDone?.(); onClose();
-    } catch (e) { pw.clear(); toast(e.message, 'negative'); }
+    } catch (e) { toast(e.message, 'negative'); }
   };
   const guests = ready.filter((h) => chosen.has(h.id) && h.guests).length;
   const at = Number(parallel);
@@ -622,7 +618,7 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
   const what = n ? `${testing ? `${test.name} updates first. ${wait === '0' ? 'Once it installs and reports again' : `If it installs and is still reporting after ${waitWord(wait)}`}, the other ${n - 1} host${n - 1 === 1 ? '' : 's'} update` : `${mode === 'all' ? 'All waiting updates' : 'Security updates'} install on ${n} host${n === 1 ? '' : 's'}`}${n > 1 ? `, ${at === 1 ? 'one at a time' : `${at} at a time`}` : ''}, after a check of the new versions. ${reboot ? `Each restarts only if its updates need it${guests ? `, except ${guests} Proxmox host${guests === 1 ? '' : 's'} with running guests` : ''}.` : 'None restarts.'}` : '';
   return (
     <Modal title="Update All" onClose={onClose} wide
-      foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={!n || confirm.trim() !== String(n) || !pw.ok} onClick={start}>{n ? `Install On ${n} Host${n === 1 ? '' : 's'} Now` : 'Choose Hosts'}</BusyButton></>}>
+      foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class="btn primary" disabled={!n || confirm.trim() !== String(n)} onClick={start}>{n ? `Install On ${n} Host${n === 1 ? '' : 's'} Now` : 'Choose Hosts'}</BusyButton></>}>
       <div class="form-stack">
         <div class="field"><span class="label">Install</span><Seg value={mode} onChange={setMode} label="Install" options={[{ value: 'security', label: 'Security Updates' }, { value: 'all', label: 'All Updates' }]} /></div>
         {!plan.data ? <Skeleton tiles={0} rows={3} title={false} /> : (
@@ -661,7 +657,6 @@ export function UpdateAllDialog({ initialMode = 'security', onClose, onDone }) {
         <SwitchRow title="Restart If Needed" checked={reboot} onChange={setReboot} />
         {n > 0 && <div class="notice">{what}</div>}
         {n > 0 && <Field label={<>Type <strong>{n}</strong> to confirm</>}>{(id) => <Text id={id} value={confirm} onInput={setConfirm} autoComplete="off" inputMode="numeric" />}</Field>}
-        {n > 0 && pw.field}
       </div>
     </Modal>
   );
