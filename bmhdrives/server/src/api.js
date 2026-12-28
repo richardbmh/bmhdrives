@@ -21,7 +21,7 @@ import { EVENT_KINDS, bus } from './events.js';
 import { releaseState, checkRelease } from './release.js';
 import { integrationState } from './integration.js';
 import { newId } from './db.js';
-import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir } from './backup.js';
+import { manualBackup, restoreBackup, listBackups, backupPath, save as saveBackup, makeBackup, backupDir, readUpload } from './backup.js';
 import { readBody } from './http.js';
 import * as updates from './updates.js';
 import * as summary from './summary.js';
@@ -964,7 +964,7 @@ router.post('/api/restore', role('admin'), async (req) => {
   let confirm = '';
   try { confirm = req.headers['x-confirm-password'] ? decodeURIComponent(String(req.headers['x-confirm-password'])) : ''; } catch { throw new HttpError(400, 'That password couldn’t be read.'); }
   await stepUp(req, confirm, 'restore');
-  const buf = await readBody(req, 1024 ** 3);
+  const buf = await readUpload(req, 1024 ** 3);
   if (!buf.length) throw new HttpError(400, 'Choose a backup file.');
   const out = await restoreBackup(buf, req.headers['x-backup-password'] ? decodeURIComponent(String(req.headers['x-backup-password'])) : '', req.user);
   return afterRestore(req, out, 'an uploaded file');

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.15 (2026-12-28)
+
+Agent 1.0.11, unchanged. Released with BmhDrives 1.0.15: see the BmhDrives app's changelog.
+
 ## 1.0.14 (2026-12-27)
 
 Agent 1.0.11. While an update installs with nothing to show, such as Windows Update, it tells BmhDrives every few minutes that it's still going. An update that never finished, after a power cut, no longer stops later ones once it has been quiet for 6 hours. Snapshot Before Updating takes a snapshot only when something waits to install. Released with BmhDrives 1.0.14: see the BmhDrives app's changelog.

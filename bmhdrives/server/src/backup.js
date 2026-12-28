@@ -141,6 +141,37 @@ async function stage(sqlite) {
 }
 
 let busy = false;
+
+// An uploaded backup to restore, written to a file as it arrives rather than kept in memory twice (the
+// parts and then the whole), and one at a time: a second upload, or one during a restore, is refused
+// before it's read. Returns the file's bytes; the file is removed.
+let uploading = false;
+export async function readUpload(req, limit = 1024 ** 3) {
+  if (busy || uploading) throw new HttpError(409, 'A backup or restore is already running. Try again in a minute.');
+  uploading = true;
+  const file = tmpFile('upload');
+  try {
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(file, { mode: 0o600 });
+      let size = 0; let failed = false;
+      const fail = (e) => { if (failed) return; failed = true; out.destroy(); reject(e); };
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > limit) { fail(new HttpError(413, 'This file is too large to upload.')); req.destroy(); return; }
+        if (!out.write(c)) { req.pause(); out.once('drain', () => req.resume()); }
+      });
+      req.on('end', () => { if (!failed) out.end(); });
+      req.on('error', fail);
+      req.on('close', () => { if (!req.complete) fail(new HttpError(400, 'The upload didn’t finish. Try again.')); });
+      out.on('error', fail);
+      out.on('finish', () => { if (!failed) resolve(); });
+    });
+    return fs.readFileSync(file);
+  } finally {
+    uploading = false;
+    fs.rmSync(file, { force: true });
+  }
+}
 // A backup without a password has no password hashes or two-factor secrets. Accounts with the same username
 // on this server keep their current password and two-factor sign-in, and the administrator restoring it keeps theirs (and their admin role), so
 // someone can always sign in afterwards.

@@ -52,11 +52,13 @@ function serverUrl() {
   return { url: `http://127.0.0.1:${config.httpPort}`, pin: null };
 }
 
+// The command to run on the machine. With `key` null the key isn't written into it: BmhDrives passes it in
+// the installer's environment instead, which only root reads, where a command line shows in the process list.
 function installCommand(key) {
   const { url, pin } = serverUrl();
   const curl = pin ? `curl -fsSLk --pinnedpubkey ${pin}` : 'curl -fsSL';
   const q = (v) => (/^[A-Za-z0-9._-]+$/.test(v) ? v : `'${String(v).replace(/'/g, "'\\''")}'`);
-  const vars = [`BMHDRIVES_URL=${url}`, pin && `BMHDRIVES_PIN=${pin}`, `BMHDRIVES_KEY=${key}`, `BMHDRIVES_NAME=${q(machineName())}`, 'BMHDRIVES_DRIVES=off', 'BMHDRIVES_UPDATES=allow'].filter(Boolean);
+  const vars = [`BMHDRIVES_URL=${url}`, pin && `BMHDRIVES_PIN=${pin}`, key && `BMHDRIVES_KEY=${key}`, `BMHDRIVES_NAME=${q(machineName())}`, 'BMHDRIVES_DRIVES=off', 'BMHDRIVES_UPDATES=allow'].filter(Boolean);
   return `${curl} ${url}/agent/install.sh | ${vars.join(' ')} sh`;
 }
 
@@ -94,12 +96,13 @@ export async function setUpUpdates({ by = 'an administrator', auto = false } = {
     await settings.set(KEY, { host_id: h.id, status: null, by, started_at: Date.now(), log: '' });
     return { started: false, command, reason: w.reason };
   }
-  const argv = w.way === 'nsenter' ? [nsenter(), '-t', '1', '-m', '-u', '-i', '-n', '-p', '--', '/bin/sh', '-c', command] : ['/bin/sh', '-c', command];
+  const own = installCommand(null);
+  const argv = w.way === 'nsenter' ? [nsenter(), '-t', '1', '-m', '-u', '-i', '-n', '-p', '--', '/bin/sh', '-c', own] : ['/bin/sh', '-c', own];
   const state = { host_id: h.id, status: 'running', by, auto, started_at: Date.now(), log: '' };
   await settings.set(KEY, state);
   running = true;
   log.info(`installing the updates agent on this machine (${w.way}), asked by ${by}`);
-  const p = spawn(argv[0], argv.slice(1), { env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(argv[0], argv.slice(1), { env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', LC_ALL: 'C', BMHDRIVES_KEY: h.key }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   // The key is in the command; it never goes into the log.
   const add = (b) => { out = (out + String(b).split(h.key).join('bda_…')).slice(-20000); };

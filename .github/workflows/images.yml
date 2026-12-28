@@ -1,8 +1,8 @@
 # Builds the BmhDrives and BmhDrives Agent images for amd64 and arm64.
 # - A version tag (v0.6.0) publishes them to GitHub Container Registry as 0.6.0 and latest.
 # - Run by hand (Actions -> Images -> Run workflow) on main, it publishes latest.
-# - A pull request that touches an image only builds it (amd64, nothing published), so a broken
-#   Dockerfile shows up before the next release.
+# - A pull request that touches an image only builds it (amd64 and arm64, nothing published), so a broken
+#   Dockerfile, or a step that fails only on arm64, shows up before the next release.
 name: Images
 on:
   push:
@@ -18,6 +18,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # A build takes a few minutes; a hung one fails after 30 instead of GitHub's 6 hours.
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -30,7 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
-        if: env.PUBLISH == 'true'
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         if: env.PUBLISH == 'true'
@@ -50,7 +51,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
-          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          platforms: linux/amd64,linux/arm64
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -1,7 +1,10 @@
 # BmhDrives: one image for the Home Assistant app and for plain Docker.
 ARG NODE_IMAGE=node:22-alpine
 
-FROM ${NODE_IMAGE} AS web
+# The web app is the same files on every machine, so it's built once, natively, on the machine that builds the
+# image (BUILDPLATFORM). Built under arm64 emulation, npm ci crashed QEMU (illegal instruction) and the
+# release build hung until GitHub stopped it after 6 hours, so the 1.0.13 and 1.0.14 images never published.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -10,7 +13,9 @@ COPY web/ ./
 COPY CHANGELOG.md /CHANGELOG.md
 RUN npx vite build
 
-FROM ${NODE_IMAGE} AS deps
+# The server's packages are plain JavaScript (nodemailer), so they install natively too, and no Node.js runs
+# under emulation at all. A package with native code would need this stage on the target platform again.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS deps
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
