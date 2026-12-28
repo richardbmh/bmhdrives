@@ -1,19 +1,11 @@
 # Changelog
 
-## 1.0.18 (2026-12-28)
+## 1.0.19 (2026-12-28)
 
-Five things for looking after drives over time: Prometheus metrics, spares and warranty returns, a rebuild watch, failure rates by model, and power and spin-down, plus a condition report for selling a drive and fixes from a review. Agent 1.0.14: update it from Hosts, and in Home Assistant, for the host's own estimate of when a rebuild ends and the right rebuild times across time zones.
+A condition report for selling a drive, and fixes from a review of 1.0.18. Agent 1.0.14: update it from Hosts, and in Home Assistant, for the right rebuild times across time zones.
 
 **New**
-- **Prometheus metrics for Grafana.** `/api/metrics` serves drive health, temperatures, damage counters, SSD wear, hosts, pools, rebuilds, spares and power in Prometheus's format. Scrape it with a View Only API key as the bearer token, like the rest of the API. The README has a scrape config and the list of metrics.
-- **Spares and warranty returns.** A new Spares page keeps the drives on the shelf and the drives sent back to their maker. A return moves from To Send through Sent, Received By Maker and Replacement Shipped to Replaced (or Refused), with each step's date, the return number, tracking numbers and the replacement's serial number. Start one from a drive's Details & Warranty tab and its model, serial number and why come with it. A spare whose host puts it in a pool or array, or mounts it, is marked In Use by itself, and a return whose replacement a host reports is marked Replaced, and the Replacement Plan names the spare that fits each drive to replace now.
-- **Rebuild watch.** While a ZFS pool resilvers or a Linux RAID array rebuilds, the Drives page and the host's page say how far it has got and about how long is left, with a bar. You're told when it ends: how long it took, its errors, and whether the pool is healthy again. A pool or array finishes rebuilding is turned on for every channel. Scrubs and RAID checks show their progress too.
-- **Failure rates by model.** Each hard drive is compared with its model in Backblaze's published Drive Stats (their lifetime table, through September 30, 2026). A model that failed twice as often as their average is marked Model fails often, and the drive's page gives the figures. It never changes a drive's grade.
-- **Power and spin-down.** A hard drive's page shows how much of the last 7 days it slept, its spin-ups a day, and its estimated draw and cost a month; the Drives page adds them up. Set the watts and your electricity price in Settings → General → Power. Tell Me When A Hard Drive Stays Spinning For, off until you set it, sends a notification for a hard drive that never spins down.
 - **Condition report for selling a drive.** Condition Report on a drive's page makes a one-page summary for a buyer: its model and size, hours, temperature, grade and SMART health check, the last self-test and whether it passed, a burn-in, sector and error counts, SSD life used, firmware and warranty. Download it as an image (PNG) to post with a listing, or as a PDF. It leaves out the machine it's in, the device name, pools and arrays, and your label, location and notes, and shows only the serial number's last four characters unless you turn on Show Full Serial Number.
-
-**Changes**
-- **A degraded pool's notification** names the resilver under way, rather than calling it the last scrub.
 
 **Fixes**
 - **Write scans on BmhDrives' own machine need that machine's say-so too.** Until now only an agent's host had to allow them. Set WRITE_SCANS=allow (write_scans in the Home Assistant app) and restart BmhDrives to run a write scan on its own drives. Read-only scans need nothing set. If you used write scans on this machine, set it before the next one.
@@ -23,6 +15,20 @@ Five things for looking after drives over time: Prometheus metrics, spares and w
 - **Serial numbers match without case or spaces** for spares and warranty replacements, so one typed off a label is still recognised.
 - **A rebuild's time taken is right across time zones.** zpool gives its start in the host's own time; with agent 1.0.14 BmhDrives reads it that way. A start time in the future is no longer trusted.
 - **An ntfy topic's own address works as the server.** https://ntfy.sh/your-topic pasted as the server now sends to that topic, rather than posting to the wrong address.
+
+## 1.0.18 (2026-12-28)
+
+Five things for looking after drives over time: Prometheus metrics, spares and warranty returns, a rebuild watch, failure rates by model, and power and spin-down. Agent 1.0.13: update it from Hosts, and in Home Assistant, for the host's own estimate of when a rebuild ends.
+
+**New**
+- **Prometheus metrics for Grafana.** `/api/metrics` serves drive health, temperatures, damage counters, SSD wear, hosts, pools, rebuilds, spares and power in Prometheus's format. Scrape it with a View Only API key as the bearer token, like the rest of the API. The README has a scrape config and the list of metrics.
+- **Spares and warranty returns.** A new Spares page keeps the drives on the shelf and the drives sent back to their maker. A return moves from To Send through Sent, Received By Maker and Replacement Shipped to Replaced (or Refused), with each step's date, the return number, tracking numbers and the replacement's serial number. Start one from a drive's Details & Warranty tab and its model, serial number and why come with it. A spare, or a replacement, whose serial number a host reports is marked In Use or Replaced by itself, and the Replacement Plan names the spare that fits each drive to replace now.
+- **Rebuild watch.** While a ZFS pool resilvers or a Linux RAID array rebuilds, the Drives page and the host's page say how far it has got and about how long is left, with a bar. You're told when it ends: how long it took, its errors, and whether the pool is healthy again. A pool or array finishes rebuilding is turned on for every channel. Scrubs and RAID checks show their progress too.
+- **Failure rates by model.** Each hard drive is compared with its model in Backblaze's published Drive Stats (their lifetime table, through September 30, 2026). A model that failed twice as often as their average is marked Model fails often, and the drive's page gives the figures. It never changes a drive's grade.
+- **Power and spin-down.** A hard drive's page shows how much of the last 7 days it slept, its spin-ups a day, and its estimated draw and cost a month; the Drives page adds them up. Set the watts and your electricity price in Settings → General → Power. Tell Me When A Hard Drive Stays Spinning For, off until you set it, sends a notification for a hard drive that never spins down.
+
+**Changes**
+- **A degraded pool's notification** names the resilver under way, rather than calling it the last scrub.
 
 ## 1.0.17 (2026-12-28)
 
