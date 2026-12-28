@@ -253,3 +253,49 @@ test('a drive of a model Backblaze sees failing often says so; its power is esti
   assert.ok(mine.cost_month > 1.2 && mine.cost_month < 1.4, `6 W for a month at 0.30 is about 1.31 (${mine.cost_month})`);
   assert.ok(all.watts >= 6);
 });
+
+// ---- the condition report ----------------------------------------------------------------------------
+test('a condition report has the drive’s own facts only, with the serial number shortened unless asked for', async () => {
+  const ag = await newAgent('Private Box Name');
+  await report(ag.key, { drives: [hdd('WDC WD140EDFZ-11A0VA0', 'SELLME1234', '/dev/sdq')], scan_ok: true, storage: { volumes: [], arrays: [], pools: [{ name: 'secret-pool', kind: 'zfs', health: 'online', members: [{ path: '/dev/sdq1', state: 'ONLINE', disk: '/dev/sdq' }] }] } });
+  const d = (await call('/api/drives', { token: admin })).data.drives.find((x) => x.serial === 'SELLME1234');
+  await call(`/api/drives/${d.id}`, { method: 'PUT', token: admin, body: { label: 'Bay 3 in the attic', location: 'Attic rack', notes: 'My home server', purchased_on: '2025-01-10', warranty_months: 36 } });
+  const made = await call('/api/drives/' + d.id + '/report', { token: admin });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const r = made.data.report;
+  assert.equal(r.drive.model, 'WDC WD140EDFZ-11A0VA0');
+  assert.equal(r.drive.serial, '••••••1234', 'shortened by default');
+  assert.equal(r.drive.serial_full, false);
+  assert.equal(r.drive.grade, d.grade);
+  assert.ok(r.drive.power_on_hours > 0);
+  assert.ok(r.counters.some((c) => c.name === 'Reallocated sectors' && c.value === 0));
+  assert.deepEqual(r.warranty, { until: '2028-01-10', active: true });
+  const text = JSON.stringify(r);
+  for (const leak of ['Private Box Name', 'secret-pool', '/dev/sdq', 'attic', 'Attic rack', 'My home server', ag.host.id]) assert.ok(!text.includes(leak), `leaves out ${leak}`);
+  const whole = (await call(`/api/drives/${d.id}/report?serial=full`, { token: admin })).data.report;
+  assert.deepEqual([whole.drive.serial, whole.drive.serial_full], ['SELLME1234', true]);
+  // A viewer can make one too: it only reads.
+  const v = (await call('/api/auth/login', { method: 'POST', body: { username: 'watcher', password: 'shelf-looker-pw-26' } })).data.token;
+  assert.equal((await call(`/api/drives/${d.id}/report`, { token: v })).status, 200);
+  assert.equal((await call(`/api/drives/${d.id}/report`)).status, 401);
+});
+
+test('the condition report’s PDF: one page holding the picture, with a cross-reference table that adds up', async () => {
+  const { jpegToPdf, pageFor } = await import(path.join(root, 'bmhdrives/web/src/report-pdf.js'));
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
+  const pdf = jpegToPdf(jpeg, 2400, 3200, { title: 'WD (14 TB): report', page: 'a4' });
+  const s = Buffer.from(pdf).toString('latin1');
+  assert.match(s, /^%PDF-1\.4\n/);
+  assert.match(s, /\/Width 2400 \/Height 3200 .*\/Filter \/DCTDecode \/Length 10 >>/);
+  assert.match(s, /\/Title \(WD \\\(14 TB\\\): report\)/);
+  assert.match(s, /\/MediaBox \[0 0 595.28 841.89\]/);
+  assert.ok(Buffer.from(pdf).includes(Buffer.from(jpeg)), 'the picture’s bytes as they are');
+  const start = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(s)[1]);
+  assert.equal(s.slice(start, start + 4), 'xref');
+  const offs = [...s.slice(start).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
+  assert.equal(offs.length, 6);
+  offs.forEach((o, i) => assert.equal(s.slice(o, o + `${i + 1} 0 obj`.length), `${i + 1} 0 obj`, `object ${i + 1} is where the table says`));
+  assert.throws(() => jpegToPdf(new Uint8Array([1, 2, 3]), 1, 1), /Not a JPEG/);
+  assert.equal(pageFor('en-US'), 'letter');
+  assert.equal(pageFor('en-GB'), 'a4');
+});

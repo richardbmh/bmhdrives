@@ -403,6 +403,12 @@ Each row shows why, and the warranty, with **Claim Under Warranty** when a drive
 
 Each drive's **Details & Warranty** tab holds a **name** (such as *Tank A*, shown instead of the model everywhere), a **location**, the **purchase date**, **seller** and **price**, the **warranty** in months or as an end date, and **notes**. When a warranty ends within the **Warranty Reminder** (30 days by default), the drive gets a badge with the days left and a **Warranty** notification goes out once.
 
+## Condition report for selling a drive
+
+**Condition Report** at the top of a drive's page makes a one-page summary for a buyer: the model and size, power-on time and power cycles, temperature, the grade and the drive's own SMART health check, the last self-test and whether it passed, a burn-in if it had one, the sector and error counts (reallocated, pending and uncorrectable sectors, or an NVMe drive's media errors), an SSD's life used, the firmware, the warranty, and when the drive was read. **Download Image** saves it as a PNG to post with a listing; **Download PDF** saves it as a one-page PDF (A4, or US Letter where that's the usual paper).
+
+It's meant to be shared, so it leaves out the machine the drive is in, its device name, its pools and arrays, and your label, location, notes and price. The serial number shows only its last four characters unless you turn on **Show Full Serial Number**, which a buyer may want to check the warranty. Anyone who can see the drive can make one. The report shows the drive as it read then: run a long self-test first if you want it to show a recent one.
+
 ## Spares and warranty returns
 
 **Spares**, in the sidebar, keeps two lists. Operators and administrators can change them; viewers see them.

@@ -2,7 +2,10 @@
 
 ## 1.0.19 (2026-12-28)
 
-Fixes from a review of 1.0.18. Agent 1.0.14: update it from Hosts, and in Home Assistant, for the right rebuild times across time zones.
+A condition report for selling a drive, and fixes from a review of 1.0.18. Agent 1.0.14: update it from Hosts, and in Home Assistant, for the right rebuild times across time zones.
+
+**New**
+- **Condition report for selling a drive.** Condition Report on a drive's page makes a one-page summary for a buyer: its model and size, hours, temperature, grade and SMART health check, the last self-test and whether it passed, a burn-in, sector and error counts, SSD life used, firmware and warranty. Download it as an image (PNG) to post with a listing, or as a PDF. It leaves out the machine it's in, the device name, pools and arrays, and your label, location and notes, and shows only the serial number's last four characters unless you turn on Show Full Serial Number.
 
 **Fixes**
 - **Write scans on BmhDrives' own machine need that machine's say-so too.** Until now only an agent's host had to allow them. Set WRITE_SCANS=allow (write_scans in the Home Assistant app) and restart BmhDrives to run a write scan on its own drives. Read-only scans need nothing set. If you used write scans on this machine, set it before the next one.
