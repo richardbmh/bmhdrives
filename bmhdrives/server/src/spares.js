@@ -1,7 +1,7 @@
 // Spares and warranty returns: the drives on the shelf, ready to go in, and the drives sent back to their
-// maker, from To Send to Replaced. A spare whose serial number shows up in a host is marked In Use by
-// itself, and so is a return whose replacement does. Nothing here touches a drive.
-import { db, newId } from './db.js';
+// maker, from To Send to Replaced. A spare whose serial number shows up in a host's pool, array or mounted
+// volume is marked In Use by itself, and a return whose replacement shows up in a host is Replaced. Nothing here touches a drive.
+import { db, newId, parseJson } from './db.js';
 import { HttpError } from './http.js';
 import { bus } from './events.js';
 
@@ -11,6 +11,9 @@ export const RMA_STATUS = {
 // The date each step was reached, filled with today when it's chosen without one.
 const STEP_DATE = { sent: 'sent_on', received: 'received_on', shipped: 'shipped_on', replaced: 'replaced_on', refused: 'replaced_on' };
 const TYPES = ['hdd', 'ssd', 'nvme'];
+// Serial numbers compare without case or spaces: typed off a label, they rarely match a drive's own exactly.
+export const normSerial = (v) => String(v ?? '').toUpperCase().replace(/\s+/g, '');
+const SQL_SERIAL = (col) => `UPPER(REPLACE(REPLACE(REPLACE(${col}, ' ', ''), char(9), ''), char(10), ''))`;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -46,8 +49,9 @@ const COLS_SPARE = ['model', 'serial', 'type', 'capacity', 'location', 'purchase
 export async function addSpare(f, extra = {}) {
   const id = newId('sp_');
   const now = Date.now();
-  if (f.serial && (await db.get("SELECT id FROM spares WHERE serial = ? AND status = 'shelf'", [f.serial]))) throw new HttpError(409, `A spare with serial number ${f.serial} is already on the shelf.`);
-  const inUse = f.serial ? await db.get('SELECT id FROM drives WHERE serial = ? AND archived = 0 AND missing = 0', [f.serial]) : null;
+  if (f.serial && (await db.get(`SELECT id FROM spares WHERE ${SQL_SERIAL('serial')} = ? AND status = 'shelf'`, [normSerial(f.serial)]))) throw new HttpError(409, `A spare with serial number ${f.serial} is already on the shelf.`);
+  // Already in a host and in use there (in a pool or array, or mounted): it goes on the list as In Use.
+  const inUse = f.serial ? await driveInUse(normSerial(f.serial)) : null;
   await db.run(`INSERT INTO spares(id, ${COLS_SPARE.join(', ')}, status, drive_id, used_at, rma_id, created_at, updated_at) VALUES(?, ${COLS_SPARE.map(() => '?').join(', ')}, ?, ?, ?, ?, ?, ?)`,
     [id, ...COLS_SPARE.map((k) => f[k] ?? null), inUse ? 'used' : 'shelf', inUse?.id || null, inUse ? now : null, extra.rma_id || null, now, now]);
   bus.emit('changed', { kinds: ['spares'] });
@@ -96,22 +100,49 @@ export async function saveRma(id, f) {
   return db.get('SELECT * FROM rmas WHERE id = ?', [id]);
 }
 
-// A new drive in a host: a spare with its serial number is In Use now, and a return whose replacement it
-// is has been replaced. Returns a line for the new drive's notification, or null.
+// A drive with this serial number that its host uses: in a pool or array, or with a volume mounted from it.
+// A drive that's only plugged in (for a burn-in, say) isn't in use yet.
+async function driveInUse(serial) {
+  const { storageUse } = await import('./burnin.js');
+  for (const d of await db.all(`SELECT * FROM drives WHERE ${SQL_SERIAL('serial')} = ? AND archived = 0 AND missing = 0`, [serial])) {
+    const host = await db.get('SELECT storage FROM hosts WHERE id = ?', [d.host_id]);
+    const all = await db.all('SELECT id, device, serial FROM drives WHERE host_id = ? AND archived = 0', [d.host_id]);
+    if (storageUse(d, parseJson(host?.storage, null), all).length) return d;
+  }
+  return null;
+}
+
+// After each report: a spare on the shelf whose drive this host now uses (in a pool or array, or mounted) is In Use.
+export async function linkInUse(hostId, now = Date.now()) {
+  const shelf = await db.all("SELECT id, serial FROM spares WHERE status = 'shelf' AND serial IS NOT NULL");
+  if (!shelf.length) return;
+  const here = await db.all('SELECT id, serial FROM drives WHERE host_id = ? AND archived = 0 AND missing = 0 AND serial IS NOT NULL', [hostId]);
+  const bySerial = new Map(here.map((d) => [normSerial(d.serial), d]));
+  let changed = false;
+  for (const s of shelf) {
+    if (!bySerial.has(normSerial(s.serial))) continue;
+    const d = await driveInUse(normSerial(s.serial));
+    if (!d) continue;
+    await db.run("UPDATE spares SET status = 'used', drive_id = ?, used_at = ?, updated_at = ? WHERE id = ? AND status = 'shelf'", [d.id, now, now, s.id]);
+    changed = true;
+  }
+  if (changed) bus.emit('changed', { kinds: ['spares'] });
+}
+
+// A new drive in a host: a return whose replacement it is has been replaced, and a spare with its serial number
+// is named (it's marked In Use once the host uses it, so a burn-in first leaves it on the shelf). Returns a
+// line for the new drive's notification, or null.
 export async function linkNewDrive(d, now = Date.now()) {
   if (!d?.serial) return null;
   const notes = [];
-  const spare = await db.get("SELECT * FROM spares WHERE serial = ? AND status = 'shelf'", [d.serial]);
-  if (spare) {
-    await db.run("UPDATE spares SET status = 'used', drive_id = ?, used_at = ?, updated_at = ? WHERE id = ?", [d.id, now, now, spare.id]);
-    notes.push(`It was a spare on the shelf${spare.location ? ` (${spare.location})` : ''}: marked In Use.`);
-  }
-  const rma = await db.get("SELECT * FROM rmas WHERE replacement_serial = ? AND status IN ('preparing','sent','received','shipped')", [d.serial]);
+  const spare = await db.get(`SELECT * FROM spares WHERE ${SQL_SERIAL('serial')} = ? AND status = 'shelf'`, [normSerial(d.serial)]);
+  if (spare) notes.push(`It’s a spare from the shelf${spare.location ? ` (${spare.location})` : ''}: it’s marked In Use once it’s in a pool or array, or mounted.`);
+  const rma = await db.get(`SELECT * FROM rmas WHERE ${SQL_SERIAL('replacement_serial')} = ? AND status IN ('preparing','sent','received','shipped')`, [normSerial(d.serial)]);
   if (rma) {
     await db.run("UPDATE rmas SET status = 'replaced', replaced_on = COALESCE(replaced_on, ?), updated_at = ? WHERE id = ?", [today(), now, rma.id]);
     notes.push(`It replaces ${rma.model || 'the drive'}${rma.rma_number ? ` from return ${rma.rma_number}` : ''}: marked Replaced.`);
   }
-  if (spare || rma) bus.emit('changed', { kinds: ['spares'] });
+  if (rma) bus.emit('changed', { kinds: ['spares'] });
   return notes.length ? notes.join(' ') : null;
 }
 

@@ -316,7 +316,7 @@ The burn-in **fails** if a step fails or a block reads back wrong, or if the dri
 
 **The write scan erases everything on the drive.** Only an administrator can start one, with their password and the drive's serial number typed in. BmhDrives refuses it on a drive its host's last report shows in a pool or array or mounted, and the host checks again just before it writes: it refuses a drive with anything mounted, part of a ZFS pool, RAID array, LVM or an encrypted volume, used as swap, or held by the system, and a drive whose serial number isn't the one you chose (a name like `/dev/sdb` can move to another drive after a restart). If an old drive still carries an earlier pool's label, clear it with `wipefs` first.
 
-Surface scans use `badblocks` (part of e2fsprogs, on almost every Linux system) and run on Linux: on BmhDrives' own machine, or on a host with agent 1.0.12 or newer. **An agent's host must allow write scans itself**, so a BmhDrives server someone took over can't wipe your drives: add `BMHDRIVES_WRITE_SCANS=allow` to `/etc/bmhdrives-agent.env` (or the container's environment) and restart the agent, or turn on `write_scans` in the Home Assistant agent app. Read-only scans need nothing set. They need a drive the host reads directly, not one behind a RAID card. A hard drive's scan takes about a day per 12 TB per pass, so a four-pattern write scan of a large drive takes over a week. If the agent or the machine restarts during a scan, the burn-in stops and says so.
+Surface scans use `badblocks` (part of e2fsprogs, on almost every Linux system) and run on Linux: on BmhDrives' own machine, or on a host with agent 1.0.12 or newer. **A machine must allow write scans itself**, so a BmhDrives server someone took over can't wipe your drives: on an agent's host, add `BMHDRIVES_WRITE_SCANS=allow` to `/etc/bmhdrives-agent.env` (or the container's environment) and restart the agent, or turn on `write_scans` in the Home Assistant agent app. On BmhDrives' own machine, set `WRITE_SCANS=allow` (or turn on `write_scans` in the Home Assistant app) and restart it. Read-only scans need nothing set. They need a drive the host reads directly, not one behind a RAID card. A hard drive's scan takes about a day per 12 TB per pass, so a four-pattern write scan of a large drive takes over a week. If the agent or the machine restarts during a scan, the burn-in stops and says so.
 
 
 ## Grades
@@ -407,7 +407,7 @@ Each drive's **Details & Warranty** tab holds a **name** (such as *Tank A*, show
 
 **Spares**, in the sidebar, keeps two lists. Operators and administrators can change them; viewers see them.
 
-- **On The Shelf**: the drives you keep ready, with their model, serial number, kind, size, where they are, and when and where you bought them. **Add Spare** adds one. When a host reports a drive with a spare's serial number, the spare moves to **In Use** by itself, with a link to the drive, and the **New Drive** notification says it was a spare. **Back On The Shelf** undoes that.
+- **On The Shelf**: the drives you keep ready, with their model, serial number, kind, size, where they are, and when and where you bought them. **Add Spare** adds one. When a host puts a drive with a spare's serial number in a pool or array, or mounts it, the spare moves to **In Use** by itself, with a link to the drive. Plugged in only (for a burn-in, say), it stays on the shelf, and the **New Drive** notification says it's a spare. Serial numbers match whatever their case and spaces. **Back On The Shelf** undoes that.
 - **Warranty Returns**: a drive on its way back to its maker. Start one with **Start A Return** here, or from a drive's **Details & Warranty** tab, which fills in its model, serial number and why. Each return moves through **To Send**, **Sent**, **Received By Maker**, **Replacement Shipped** and **Replaced** (or **Refused**), and keeps each step's date, the return number, both tracking numbers and the replacement's serial number. When a host reports the replacement, the return is marked **Replaced** by itself. Marking it Replaced yourself can put the replacement on the shelf as a spare.
 
 The **Replacement Plan** names the spare that fits each drive to replace now: the same kind, at least as large, the smallest such first, each spare offered once. Removing a spare or a return only removes the record: BmhDrives never touches a drive here.
@@ -669,6 +669,8 @@ scrape_configs:
     static_configs:
       - targets: ['YOUR-SERVER:8443']
 ```
+
+The numbers change only with each host's report, so scrapes within 20 seconds of each other get the same answer.
 
 A read key can't change anything, and over plain HTTP (`scheme: http`, port 8097) the key still works, as for scripts. What's there:
 
@@ -1025,6 +1027,7 @@ All of them are stored as hashes and can be revoked.
 | `WEB_HTTPS_ONLY` | on | `off` keeps the web app on plain HTTP whatever Settings say: a way back in when HTTPS can't be reached. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | The database, the HTTPS key and daily backups. |
 | `LOCAL_DRIVES` | `on` | `off` if this server shouldn't read its own drives. |
+| `WRITE_SCANS` | off | `allow` lets a burn-in run a write scan on this server's own drives, which erases the drive it scans. |
 | `EXTRA_DEVICES` | | Drives the scan can't find, separated by `;`, such as `/dev/sda:megaraid,0; /dev/sda:megaraid,1`. |
 | `ADMIN_PASSWORD` | | Creates the first administrator at the first start (it must change its password when it first signs in). |
 | `ADMIN_USERNAME` | `admin` | The username of the administrator `ADMIN_PASSWORD` creates. |

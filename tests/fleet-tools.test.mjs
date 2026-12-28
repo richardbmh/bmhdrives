@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { findModel, modelRate } from '../bmhdrives/server/src/failure-rates.js';
-import { parseProgress } from '../bmhdrives/server/src/rebuild.js';
+import { parseProgress, zpoolDate } from '../bmhdrives/server/src/rebuild.js';
 import { mdProgress } from '../bmhdrives/server/src/collector.js';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -35,7 +35,7 @@ before(async () => {
     cwd: path.join(root, 'bmhdrives/server'),
     env: {
       ...process.env, BMHDRIVES_IMPORT_ONLY: '', HTTP_PORT: String(port), HTTPS_PORT: String(port + 1600), DATA_DIR: path.join(tmp, 'data'),
-      SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_DRIVES: '/dev/sda,/dev/sdb', LSBLK: path.join(root, 'tools/fake-lsblk.mjs'),
+      SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_DRIVES: '/dev/sda,/dev/sdb', LSBLK: path.join(root, 'tools/fake-lsblk.mjs'), METRICS_CACHE_MS: '0',
       LOG_LEVEL: 'warn', ADMIN_PASSWORD: 'start-secret-pw', SUPERVISOR_TOKEN: '', HOST_AGENT_INSTALL: 'off', RELEASES_URL: 'http://127.0.0.1:9/none',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -77,6 +77,10 @@ test('rebuild progress is read from zpool and mdstat, with the host’s own esti
   assert.deepEqual(mdProgress('\nmd1 : active raid1 sdc1[0]\n resync = 50%'), { progress: null }, 'the next array’s resync isn’t this one’s');
   assert.equal(parseProgress({ name: 'md0', health: 'healthy', progress: '40' }).kind, 'check', 'an older agent on a healthy array: the monthly check');
   assert.equal(parseProgress({ name: 'md0', health: 'degraded', progress: '40' }).kind, 'rebuild');
+  // zpool writes the host's local time: with the host's offset from UTC (agent 1.0.14), read as the host's.
+  assert.equal(zpoolDate('Sun Dec 28 10:00:01 2026', -360), Date.UTC(2026, 11, 28, 16, 0, 1), 'a host six hours behind UTC');
+  assert.equal(zpoolDate('Sun Dec 28 10:00:01 2026', 60), Date.UTC(2026, 11, 28, 9, 0, 1));
+  assert.equal(parseProgress({ kind: 'zfs', scan: 'resilver in progress since Sun Dec 28 10:00:01 2026\n22.10% done' }, 0).since, Date.UTC(2026, 11, 28, 10, 0, 1));
 });
 
 // ---- Prometheus --------------------------------------------------------------------------------------
@@ -108,13 +112,13 @@ test('metrics: a label with quotes and a backslash is escaped', async () => {
 });
 
 // ---- spares and warranty returns ---------------------------------------------------------------------
-test('spares: added, checked, offered for a failing drive, and marked In Use when a host reports one', async () => {
+test('spares: added, checked, offered for a failing drive, and marked In Use once a host uses it, not while it’s only plugged in', async () => {
   assert.equal((await call('/api/spares', { method: 'POST', token: admin, body: { notes: 'nothing' } })).status, 400, 'needs a model or a serial');
   assert.equal((await call('/api/spares', { method: 'POST', token: admin, body: { model: 'x', purchased_on: '28/12/2026' } })).status, 400, 'dates as YYYY-MM-DD');
   const sp = await call('/api/spares', { method: 'POST', token: admin, body: { model: 'WDC WD140EDFZ', serial: 'SPARE-0001', type: 'hdd', capacity: 14e12 + 1e9, location: 'Office shelf', purchased_on: '2026-11-02', warranty_months: 24 } });
   assert.equal(sp.status, 200, JSON.stringify(sp.data));
   assert.equal(sp.data.spare.status, 'shelf');
-  assert.equal((await call('/api/spares', { method: 'POST', token: admin, body: { model: 'Again', serial: 'SPARE-0001' } })).status, 409, 'the same serial twice on the shelf');
+  assert.equal((await call('/api/spares', { method: 'POST', token: admin, body: { model: 'Again', serial: 'spare-0001 ' } })).status, 409, 'the same serial twice on the shelf, whatever its case and spaces');
   // The failing drive on this server (sdb) is Replace Now, and the spare fits it.
   const plan = (await call('/api/plan', { token: admin })).data;
   const now = plan.drives.find((d) => d.basis === 'now');
@@ -128,14 +132,18 @@ test('spares: added, checked, offered for a failing drive, and marked In Use whe
   const viewer = signIn.data.token;
   assert.equal((await call('/api/spares', { token: viewer })).status, 200);
   assert.equal((await call(`/api/spares/${sp.data.spare.id}`, { method: 'PUT', token: viewer, body: { location: 'x' } })).status, 403);
-  // The spare goes into a host: its serial number shows up there.
+  // The spare is plugged into a host for a burn-in (its serial number in lower case there): still on the shelf.
   const ag = await newAgent('Shelf Host');
-  assert.equal((await report(ag.key, { drives: [hdd('WDC WD140EDFZ-11A0VA0', 'SPARE-0001')], scan_ok: true })).status, 200);
+  assert.equal((await report(ag.key, { drives: [hdd('WDC WD140EDFZ-11A0VA0', 'spare-0001')], scan_ok: true })).status, 200);
+  const plugged = (await call('/api/spares', { token: admin })).data.spares.find((s) => s.id === sp.data.spare.id);
+  assert.equal(plugged.status, 'shelf', 'only plugged in: not In Use yet');
+  const told = (await events('drive_new')).find((e) => /Shelf Host/.test(e.title));
+  assert.match(told.message, /spare from the shelf \(Office shelf\): it’s marked In Use once it’s in a pool or array, or mounted/);
+  // It joins an array: In Use.
+  assert.equal((await report(ag.key, { drives: [hdd('WDC WD140EDFZ-11A0VA0', 'spare-0001')], scan_ok: true, storage: { pools: [], volumes: [], arrays: [{ name: 'md0', state: 'active', level: 'raid1', members: ['/dev/sdb'], devices: 2, active: 2, health: 'healthy' }] } })).status, 200);
   const after = (await call('/api/spares', { token: admin })).data.spares.find((s) => s.id === sp.data.spare.id);
   assert.equal(after.status, 'used');
   assert.ok(after.drive_id);
-  const told = (await events('drive_new')).find((e) => /Shelf Host/.test(e.title));
-  assert.match(told.message, /spare on the shelf \(Office shelf\): marked In Use/);
   // Back on the shelf by hand.
   const back = await call(`/api/spares/${sp.data.spare.id}`, { method: 'PUT', token: admin, body: { status: 'shelf' } });
   assert.equal(back.data.spare.status, 'shelf');
@@ -154,7 +162,7 @@ test('a warranty return from a drive: each step keeps its date, and the replacem
   assert.equal((await call(`/api/rmas/${r.data.rma.id}`, { method: 'PUT', token: admin, body: { status: 'lost' } })).status, 400);
   const sent = await call(`/api/rmas/${r.data.rma.id}`, { method: 'PUT', token: admin, body: { status: 'sent', tracking_out: '1Z999' } });
   assert.match(sent.data.rma.sent_on, /^\d{4}-\d{2}-\d{2}$/, 'sent today');
-  const shipped = await call(`/api/rmas/${r.data.rma.id}`, { method: 'PUT', token: admin, body: { status: 'shipped', replacement_serial: 'NEW-SERIAL-9' } });
+  const shipped = await call(`/api/rmas/${r.data.rma.id}`, { method: 'PUT', token: admin, body: { status: 'shipped', replacement_serial: 'new-serial-9' } });
   assert.equal(shipped.data.rma.open, true);
   const page = (await call(`/api/drives/${d.id}`, { token: admin })).data;
   assert.equal(page.rmas.length, 1, 'the drive’s page lists its return');

@@ -43,7 +43,7 @@ before(async () => {
       ...process.env, BMHDRIVES_IMPORT_ONLY: '', HTTP_PORT: String(port), HTTPS_PORT: String(port + 2500), DATA_DIR: path.join(tmp, 'data'),
       SMARTCTL: path.join(root, 'tools/fake-smartctl.mjs'), FAKE_STATE: path.join(tmp, 'fake.json'), FAKE_DRIVES: '/dev/sda', FAKE_TEST_SECONDS: '2',
       BADBLOCKS: path.join(root, 'tools/fake-badblocks.mjs'), LSBLK: path.join(root, 'tools/fake-lsblk.mjs'), SCAN_PROBE: 'off', FAKE_SCAN_SECONDS: '3', FAKE_MOUNTED_FILE: path.join(tmp, 'mounted'),
-      BURNIN_TICK_MS: '500', LOG_LEVEL: 'warn', ADMIN_PASSWORD: 'start-secret-pw', SUPERVISOR_TOKEN: '', HOST_AGENT_INSTALL: 'off', RELEASES_URL: `${fakeUrl}/none`,
+      BURNIN_TICK_MS: '500', WRITE_SCANS: 'allow', SCAN_PICKUP_MS: '4000', LOG_LEVEL: 'warn', ADMIN_PASSWORD: 'start-secret-pw', SUPERVISOR_TOKEN: '', HOST_AGENT_INSTALL: 'off', RELEASES_URL: `${fakeUrl}/none`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -63,6 +63,11 @@ test('ntfy: a topic on your server, with a priority, tags and a tap that opens B
   const c = await call('/api/channels', { method: 'POST', token: admin, body: { kind: 'ntfy', name: 'Phone', config: { server: `${fakeUrl}/`, topic: 'bmh-drives_7f3k', token: 'tk_secret-access-token' } } });
   assert.equal(c.status, 200, JSON.stringify(c.data));
   assert.equal(c.data.channel.config.server, fakeUrl, 'no trailing slash');
+  // A topic's own address pasted as the server: the topic comes off it.
+  const pasted = await call('/api/channels', { method: 'POST', token: admin, body: { kind: 'ntfy', name: 'Pasted', enabled: false, config: { server: `${fakeUrl}/bmh-pasted_1`, topic: '' } } });
+  assert.equal(pasted.status, 200, JSON.stringify(pasted.data));
+  assert.deepEqual([pasted.data.channel.config.server, pasted.data.channel.config.topic], [fakeUrl, 'bmh-pasted_1']);
+  await call(`/api/channels/${pasted.data.channel.id}`, { method: 'DELETE', token: admin });
   assert.notEqual(c.data.channel.config.token, 'tk_secret-access-token', 'the token is masked');
   got.length = 0;
   assert.equal((await call(`/api/channels/${c.data.channel.id}/test`, { method: 'POST', token: admin })).status, 200);
@@ -197,6 +202,35 @@ test('burn-in: it can be stopped, and stops the step that is running', async () 
     const t = (await call(`/api/drives/${sda.id}/tests`, { token: admin })).data.tests;
     return !t.some((x) => ['queued', 'running'].includes(x.status));
   });
+});
+
+test('a write scan needs its machine to allow it, this server’s own machine too', async () => {
+  const { writeAllowed } = await import(path.join(root, 'bmhdrives/server/src/burnin.js'));
+  assert.equal(writeAllowed({ local: 1 }, false), false, 'this server without WRITE_SCANS=allow');
+  assert.equal(writeAllowed({ local: 1 }, true), true);
+  assert.equal(writeAllowed({ local: 0, agent_info: JSON.stringify({ caps: ['surface-scan'] }) }), false, 'an agent that doesn’t allow them');
+  assert.equal(writeAllowed({ local: 0, agent_info: JSON.stringify({ caps: ['surface-scan', 'write-scan'] }) }), true);
+  assert.equal(writeAllowed(null), false);
+});
+
+test('a surface scan its host never picks up is called off, so it can’t start later', async () => {
+  const made = await call('/api/hosts', { method: 'POST', token: admin, body: { name: 'quiet-host' } });
+  const smart = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/smart-ata.json'), 'utf8'));
+  smart.serial_number = 'QUIET-0001'; delete smart.wwn; smart.ata_smart_data.capabilities.self_tests_supported = false;
+  const r = await call('/api/agent/report', { method: 'POST', token: made.data.key, body: { drives: [{ device: { name: '/dev/sdb', type: 'sat' }, smart }], scan_ok: true, system: { hostname: 'quiet-host', platform: 'linux' }, agent_version: '1.0.14', agent: { version: '1.0.14', caps: ['surface-scan'] } } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const d = await until(async () => (await call('/api/drives', { token: admin })).data.drives.find((x) => x.serial === 'QUIET-0001'));
+  const o = (await call(`/api/drives/${d.id}/burnins`, { token: admin })).data.options;
+  assert.match(o.write_why, /doesn’t allow them\. To allow them, set BMHDRIVES_WRITE_SCANS=allow/);
+  const s = await call(`/api/drives/${d.id}/burnin`, { method: 'POST', token: admin, body: { scan: 'read', wake: true } });
+  assert.equal(s.status, 200, JSON.stringify(s.data));
+  assert.deepEqual(s.data.burnin.steps.map((x) => x.kind), ['scan']);
+  // The host never asks for its work: after the pickup time the scan is called off, and the command won't go.
+  const b = await waitBurnin(d.id);
+  assert.equal(b.status, 'stopped', JSON.stringify(b));
+  assert.match(b.steps[0].message, /didn’t pick it up within/);
+  const polled = await call('/api/agent/poll?wait=0', { token: made.data.key });
+  assert.equal((polled.data.commands || []).filter((c) => c.action === 'surface_scan').length, 0, 'never handed out later');
 });
 
 test('the verdict: new bad sectors fail it, steady ones and a hot run are notes, a cable error is a note', async () => {

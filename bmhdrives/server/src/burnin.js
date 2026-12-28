@@ -15,6 +15,9 @@ import { scanSupported } from './collector.js';
 import { config } from './config.js';
 
 const log = logger('burnin');
+// A surface scan its host hasn't taken (or answered) within this long is called off: it never starts later, on a
+// drive that may hold data by then.
+export const PICKUP_MS = () => Number(process.env.SCAN_PICKUP_MS) || 15 * 60000;
 const STEP_NAME = { short: 'Short Self-Test', scan: 'Surface Scan', long: 'Long Self-Test' };
 
 // Attributes whose growth during a burn-in fails it (bad sectors and errors), and those only worth a note.
@@ -37,6 +40,14 @@ async function hostCanScan(host) {
 }
 const wholeDisk = (dev) => /^\/dev\/(?:sd[a-z]{1,3}|vd[a-z]{1,3}|hd[a-z]{1,3}|xvd[a-z]{1,3}|nvme\d+n\d+)$/.test(dev || '');
 
+// Whether the drive's machine allows write scans. It has to allow them itself, so that a BmhDrives server
+// someone took over can't wipe its drives: an agent's machine with BMHDRIVES_WRITE_SCANS=allow, this
+// server's own with WRITE_SCANS=allow (write_scans in the Home Assistant app).
+export function writeAllowed(host, localAllowed = config.localWriteScans) {
+  if (!host) return false;
+  return host.local ? Boolean(localAllowed) : Boolean(parseJson(host.agent_info, {})?.caps?.includes('write-scan'));
+}
+
 // The pools, arrays and mounted volumes the host's last report puts this drive in.
 export function storageUse(drive, storage, drives) {
   const s = storage || {};
@@ -56,10 +67,8 @@ export async function options(drive) {
   const scanWhy = !canScan ? (host?.local ? 'This server can’t scan drives: it needs badblocks on Linux.' : 'Its host can’t scan drives: it needs agent 1.0.12 or newer on Linux, with badblocks.')
     : !wholeDisk(drive.device) ? 'BmhDrives can only scan a drive it reads directly, not one behind a RAID card.' : null;
   const inUse = storageUse(drive, parseJson(host?.storage, null), drives);
-  // An agent's machine has to allow write scans itself: a server someone took over can't wipe its drives.
-  const allowed = host?.local || parseJson(host?.agent_info, {})?.caps?.includes('write-scan');
   const writeWhy = inUse.length ? `No write scan: ${inUse.join(', and ')}, and a write scan erases the drive.`
-    : !allowed ? `No write scan: ${host?.name || 'its host'} doesn’t allow them. To allow them, set BMHDRIVES_WRITE_SCANS=allow for its agent (write_scans in the Home Assistant app) and restart it.` : null;
+    : !writeAllowed(host) ? `No write scan: ${host?.name || 'its host'} doesn’t allow them. ${host?.local ? 'To allow them, set WRITE_SCANS=allow for BmhDrives (write_scans in the Home Assistant app) and restart it.' : 'To allow them, set BMHDRIVES_WRITE_SCANS=allow for its agent (write_scans in the Home Assistant agent app) and restart it.'}` : null;
   return { tests, scan: !scanWhy, scan_why: scanWhy, write_why: writeWhy };
 }
 
@@ -156,6 +165,19 @@ async function advanceOnce(id) {
     if (s.status === 'running' && s.kind === 'scan') {
       const c = s.command_id ? await db.get('SELECT * FROM commands WHERE id = ?', [s.command_id]) : null;
       if (c?.status === 'error') { s.status = 'stopped'; s.message = c.result || 'The host couldn’t start the surface scan.'; return finish(b, steps, 'stopped'); }
+      // Not taken by its host in time (it stopped reporting), or taken and never answered: called off.
+      const late = c && Date.now() - (c.status === 'sent' ? c.sent_at || c.created_at : c.created_at) > PICKUP_MS();
+      if (c?.status === 'pending' && late) {
+        const off = await db.run("UPDATE commands SET status = 'error', result = 'Cancelled: not picked up in time' WHERE id = ? AND status = 'pending'", [c.id]);
+        if (off.changes) { s.status = 'stopped'; s.message = `${s.mode === 'write' ? 'The write scan' : 'The surface scan'} was called off: its host didn’t pick it up within ${Math.round(PICKUP_MS() / 60000)} minutes, so it won’t start later.${s.mode === 'write' ? ' Nothing was written.' : ''}`; return finish(b, steps, 'stopped'); }
+        continue;
+      }
+      if (c?.status === 'sent' && late) {
+        await db.run("UPDATE commands SET status = 'error', result = 'No answer from the host' WHERE id = ? AND status = 'sent'", [c.id]);
+        await hosts.queueCommand(b.host_id, { action: 'surface_scan_stop', drive, args: { id: b.id } }).catch(() => {});
+        s.status = 'stopped'; s.message = 'Its host took the surface scan but never said whether it started. Look on the host, then start the burn-in again.';
+        return finish(b, steps, 'stopped');
+      }
       return; // the host's reports move it on (ingestScans)
     }
     if (['passed'].includes(s.status)) { b.step += 1; await saveSteps(b, steps); continue; }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.19 (2026-12-28)
+
+Fixes from a review of 1.0.18. Agent 1.0.14: update it from Hosts, and in Home Assistant, for the right rebuild times across time zones.
+
+**Fixes**
+- **Write scans on BmhDrives' own machine need that machine's say-so too.** Until now only an agent's host had to allow them. Set WRITE_SCANS=allow (write_scans in the Home Assistant app) and restart BmhDrives to run a write scan on its own drives. Read-only scans need nothing set. If you used write scans on this machine, set it before the next one.
+- **A surface scan its host doesn't pick up is called off.** If the host stopped reporting just after a burn-in started, its scan waited and could start whenever the host came back, days later. Now a scan the host hasn't taken within 15 minutes is called off, nothing is written, and the burn-in says so. One the host took but never answered stops too, rather than showing Running.
+- **The metrics are lighter to serve.** A scrape read a week of readings for every hard drive; now it reads two per drive, and scrapes within 20 seconds share one answer. The Drives page loads faster for the same reason.
+- **A spare plugged in for a burn-in stays on the shelf.** It's marked In Use once its host puts it in a pool or array, or mounts it. The new drive's notification says it's a spare from the shelf.
+- **Serial numbers match without case or spaces** for spares and warranty replacements, so one typed off a label is still recognised.
+- **A rebuild's time taken is right across time zones.** zpool gives its start in the host's own time; with agent 1.0.14 BmhDrives reads it that way. A start time in the future is no longer trusted.
+- **An ntfy topic's own address works as the server.** https://ntfy.sh/your-topic pasted as the server now sends to that topic, rather than posting to the wrong address.
+
 ## 1.0.18 (2026-12-28)
 
 Five things for looking after drives over time: Prometheus metrics, spares and warranty returns, a rebuild watch, failure rates by model, and power and spin-down. Agent 1.0.13: update it from Hosts, and in Home Assistant, for the host's own estimate of when a rebuild ends.

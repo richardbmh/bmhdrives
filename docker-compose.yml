@@ -30,6 +30,7 @@ services:
       # Install the updates agent on this machine at first start (see pid: host above).
       HOST_UPDATES: auto
       # LOCAL_DRIVES: "off"
+      # WRITE_SCANS: allow     # lets a burn-in run a write scan on this machine's drives, which erases the drive it scans
       # EXTRA_DEVICES: "/dev/sda:megaraid,0; /dev/sda:megaraid,1"
       # TLS_CERT: /data/my-cert.pem  # your own certificate instead (with TLS_KEY)
       # TLS_KEY: /data/my-key.pem

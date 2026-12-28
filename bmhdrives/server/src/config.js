@@ -36,6 +36,9 @@ export const config = {
   // This machine's own drives are read directly (no agent). Turn off where the server can't see
   // the drives, or shouldn't (LOCAL_DRIVES=off).
   localDrives: (env.LOCAL_DRIVES ?? (opts.local_drives === false ? 'off' : 'on')) !== 'off',
+  // A burn-in's write scan erases a drive: on this server's own drives only where this machine allows it
+  // (WRITE_SCANS=allow, or write_scans in the Home Assistant app), as an agent's machine must too.
+  localWriteScans: ['allow', 'on', 'yes', 'true', '1'].includes(String(env.WRITE_SCANS ?? (opts.write_scans === true ? 'allow' : '')).trim().toLowerCase()),
   // Drives the scan can't find, e.g. behind a RAID card: "/dev/sda:megaraid,0; /dev/sdb:sat"
   extraDevices: list(env.EXTRA_DEVICES || opts.extra_devices).map((s) => { const i = s.indexOf(':'); return i > 0 ? { name: s.slice(0, i), type: s.slice(i + 1) } : { name: s, type: null }; }),
   initialAdmin: {
