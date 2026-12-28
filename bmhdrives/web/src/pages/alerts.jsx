@@ -1,4 +1,4 @@
-// Alerts: what happened, and where it's sent (Home Assistant, email, Discord, Telegram, webhook).
+// Alerts: what happened, and where it's sent (Home Assistant, email, Discord, Telegram, ntfy, Gotify, webhook).
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
@@ -10,6 +10,8 @@ const KIND = {
   email: { label: 'Email', icon: 'mail' },
   discord: { label: 'Discord', icon: 'bell' },
   telegram: { label: 'Telegram', icon: 'bell' },
+  ntfy: { label: 'ntfy', icon: 'bell' },
+  gotify: { label: 'Gotify', icon: 'bell' },
   webhook: { label: 'Webhook', icon: 'link' },
 };
 
@@ -34,7 +36,7 @@ export function Alerts({ preset }) {
       {can('admin') && (
         <>
           <div class="panel" style={{ marginBottom: 'var(--gap)' }}>
-            {!channels.length ? <Empty icon="bell" title="No Channels Yet" action={<button class="btn primary small" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Channel</button>}>Send notifications to Home Assistant, email, Discord, Telegram or a webhook.</Empty> : (
+            {!channels.length ? <Empty icon="bell" title="No Channels Yet" action={<button class="btn primary small" onClick={() => setEdit('new')}><Icon name="plus" size={16} />Add Channel</button>}>Send notifications to Home Assistant, email, Discord, Telegram, ntfy, Gotify or a webhook.</Empty> : (
               <div class="table-wrap">
                 <table class="rows">
                   <thead><tr><th>Channel</th><th>Sends</th><th>Status</th></tr></thead>
@@ -123,6 +125,19 @@ function EditChannel({ c, preset, onClose, onSaved }) {
         </div>
         <TelegramChats token={cfg.bot_token} channel={c?.id} onPick={setC('chat_id')} picked={cfg.chat_id} />
       </>}
+      {f.kind === 'ntfy' && <>
+        <div class="form-grid">
+          <Field label="Server" help="https://ntfy.sh, or your own ntfy server">{(id) => <Text id={id} value={cfg.server} onInput={setC('server')} placeholder="https://ntfy.sh" />}</Field>
+          <Field label="Topic" help="On ntfy.sh anyone who knows the topic can read it: pick one that’s hard to guess">{(id) => <Text id={id} value={cfg.topic} onInput={setC('topic')} placeholder="bmhdrives-7f3k9q" autoComplete="off" />}</Field>
+          <Field label="Username (Optional)" help="For a server that needs you to sign in">{(id) => <Text id={id} value={cfg.username} onInput={setC('username')} autoComplete="off" />}</Field>
+          <Field label="Password Or Access Token (Optional)" help="An access token (tk_…) needs no username. Enter it again if you change the server or the username">{(id) => <Text id={id} type="password" value={cfg.token} onInput={setC('token')} autoComplete="new-password" />}</Field>
+        </div>
+        <p class="muted" style={{ margin: 0 }}>In the ntfy app, press + and subscribe to the same topic on the same server.</p>
+      </>}
+      {f.kind === 'gotify' && <div class="form-grid">
+        <Field label="Server" help="Your Gotify server’s address">{(id) => <Text id={id} value={cfg.server} onInput={setC('server')} placeholder="https://gotify.example.com" />}</Field>
+        <Field label="App Token" help="Gotify → Apps → Create Application, then copy its token. Enter it again if you change the server">{(id) => <Text id={id} type="password" value={cfg.token} onInput={setC('token')} autoComplete="new-password" />}</Field>
+      </div>}
       {f.kind === 'webhook' && <>
         <Field label="Web Address" help="Receives a POST with the notifications as JSON">{(id) => <Text id={id} value={cfg.url} onInput={setC('url')} placeholder="https://example.com/hooks/drives" />}</Field>
         <Field label="Signing Secret (Optional)" help="Signs each request: X-BmhDrives-Signature: sha256=<HMAC of the body>">{(id) => <Text id={id} type="password" value={cfg.secret} onInput={setC('secret')} autoComplete="new-password" />}</Field>

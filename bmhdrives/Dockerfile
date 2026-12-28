@@ -22,7 +22,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE}
 # smartmontools reads the drives; zfs and util-linux describe pools and volumes; tini reaps smartctl.
-RUN apk add --no-cache tzdata smartmontools zfs util-linux tini
+RUN apk add --no-cache tzdata smartmontools zfs util-linux e2fsprogs-extra tini && command -v badblocks
 ENV NODE_ENV=production \
     DATA_DIR=/data \
     WEB_DIR=/app/web/dist \

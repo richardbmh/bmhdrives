@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.17 (2026-12-28)
+
+Two new alert channels and a burn-in for new drives. Agent 1.0.12: update it from Hosts, and in Home Assistant, to scan drives during a burn-in.
+
+**New**
+- **ntfy and Gotify channels.** Under Settings → Notifications → Add Channel. ntfy works with ntfy.sh or your own server, with an optional username and password or an access token; Gotify needs your server and an app token. Each notification arrives with a title that says how serious it is, the facts, the next step, and a tap that opens the drive or host in BmhDrives. Critical ones come through loudest. Save And Send Test checks the channel.
+- **Burn-in for new drives.** On a drive's Self-Tests tab, Start Burn-In runs a short self-test, a surface scan, then a long self-test, one after the other, and gives a pass or fail: it fails if a step fails, or the drive gets new bad sectors, pending sectors or media errors on the way. Interface errors, a run hotter than the drive's limit and bad sectors it already had are noted. You're notified when it ends, whether it passed, failed or stopped: A burn-in passes, fails or stops is turned on for every channel, the ones you already have included, and a new drive's notification now suggests one.
+- **Surface scans, read-only or write.** The read-only scan reads every block and keeps what's on the drive. The write scan, one pass or four patterns, erases the drive: it takes an administrator, your password and the drive's serial number typed in. BmhDrives refuses it on a drive that's mounted or in a pool or array, from the host's last report, and the host checks again just before it writes, including that the drive at that name still has that serial number. Scans run on Linux with badblocks, on BmhDrives' own machine or with agent 1.0.12. On an agent's host, write scans are off until the host allows them with BMHDRIVES_WRITE_SCANS=allow (write_scans in the Home Assistant agent app), so a server someone took over can't wipe its drives.
+
 ## 1.0.16 (2026-12-28)
 
 Agent 1.0.11, unchanged.

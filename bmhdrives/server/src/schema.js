@@ -187,4 +187,13 @@ export const MIGRATIONS = [
   ]],
   // Whether to snapshot first, as chosen in the install dialog (null: Snapshot Before Updating decides).
   ['0025-run-snapshot-choice', ['ALTER TABLE update_runs ADD COLUMN take_snapshot INTEGER']],
+  // Burn-ins: a new drive's short self-test, surface scan and long self-test in turn, with what changed and the verdict.
+  ['0026-burn-in', [
+    `CREATE TABLE burnins (id TEXT PRIMARY KEY, drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE, host_id TEXT, status TEXT NOT NULL,
+      scan TEXT, passes INTEGER, step INTEGER DEFAULT 0, steps TEXT, before TEXT, report TEXT, requested_by TEXT, created_at INTEGER, started_at INTEGER,
+      finished_at INTEGER, message TEXT)`,
+    'CREATE INDEX burnins_drive ON burnins(drive_id, created_at)',
+    // Every channel there already is says when a burn-in ends: you start one, and want to hear how it went.
+    "UPDATE channels SET events = json_insert(events, '$[#]', 'burnin_done') WHERE json_valid(events) AND events NOT LIKE '%burnin_done%'",
+  ]],
 ];

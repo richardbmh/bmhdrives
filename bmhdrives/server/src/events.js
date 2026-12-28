@@ -13,6 +13,7 @@ export const EVENT_KINDS = {
   grade_better: { label: 'A drive is healthy again', default: false },
   test_failed: { label: 'A self-test fails', default: true },
   test_passed: { label: 'A self-test passes', default: false },
+  burnin_done: { label: 'A burn-in passes, fails or stops', default: true },
   host_offline: { label: 'A host stops reporting', default: true },
   host_back: { label: 'A host is back', default: false },
   host_join: { label: 'A machine asks to join BmhDrives', default: true },

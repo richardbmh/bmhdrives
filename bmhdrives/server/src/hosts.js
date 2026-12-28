@@ -231,10 +231,14 @@ export async function receiveReport(host, report, ip = null, secure = null) {
   const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);
   if (wasOffline) await emit('host_back', { level: 'positive', host: fresh, title: `${fresh.name} is reporting again` });
   const { anyRunning } = await ingestReport(fresh, report);
-  // While a self-test runs, report every minute so progress and the result show up quickly.
+  // A burn-in's surface scans: their progress, and the end of one moves the burn-in on.
+  const B = await import('./burnin.js');
+  if (Array.isArray(report.scans)) await B.ingestScans(fresh, report.scans.slice(0, 50)).catch((e) => log.warn(`${fresh.name}: burn-in: ${e.message}`));
+  await B.tick().catch(() => {});
+  // While a self-test or a surface scan runs, report every minute so progress and the result show up quickly.
   const interval = await intervalFor(fresh);
   const reading = await readingFor(fresh);
-  return { next_report_s: anyRunning ? 60 : interval * 60, options: hostOptions(fresh), reading, standby: reading.standby };
+  return { next_report_s: anyRunning || (await B.scanning(fresh.id)) ? 60 : interval * 60, options: hostOptions(fresh), reading, standby: reading.standby };
 }
 
 export async function touch(host, secure = null) {
@@ -290,6 +294,11 @@ export async function commandResult(host, id, { ok, message }) {
   if (c.action === 'power') return;
   bus.emit('command_result', { host, command: c, ok, message: String(message || '') });
   if (c.action === 'os_update' || c.action === 'updates_check') return;
+  if (c.action === 'surface_scan' || c.action === 'surface_scan_stop') {
+    await (await import('./burnin.js')).commandDone(c, ok).catch((e) => log.warn(`burn-in: ${e.message}`));
+    bus.emit('changed', { kinds: ['tests'], host: host.id });
+    return;
+  }
   if (c.test_id) {
     if (ok && c.action === 'test') await db.run("UPDATE tests SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'", [Date.now(), c.test_id]);
     else if (ok && c.action === 'abort') await db.run("UPDATE tests SET status = 'aborted', finished_at = ?, message = 'Stopped from BmhDrives.' WHERE id = ? AND status IN ('queued','running')", [Date.now(), c.test_id]);
@@ -319,8 +328,10 @@ export async function lastUpdates() {
 
 // Whether a self-test can be asked of this drive now. Checked before the wake prompt too, so nobody is
 // asked to wake a drive that would be refused anyway.
-export async function checkTestable(drive, kind = 'short') {
+export async function checkTestable(drive, kind = 'short', { burnin = false } = {}) {
   if (!['short', 'long', 'conveyance'].includes(kind)) throw new HttpError(400, 'Choose a short or long test.');
+  // A burn-in runs its own self-tests in turn: no other one starts on the drive in between.
+  if (!burnin && await db.get("SELECT id FROM burnins WHERE drive_id = ? AND status = 'running'", [drive.id])) throw new HttpError(409, 'A burn-in is running on this drive. Its self-tests run as part of it.');
   if (drive.missing) throw new HttpError(409, 'This drive is missing from its host, so it can’t be tested.');
   if (drive.test_running) throw new HttpError(409, 'A self-test is already running on this drive. Wait for it to finish or stop it.');
   if (drive.tests_supported === 0 || drive.tests_supported === false) throw new HttpError(409, 'This drive doesn’t support self-tests. Its health is still read with every report.');
@@ -333,8 +344,8 @@ export async function checkTestable(drive, kind = 'short') {
 }
 
 // Starts a self-test (or queues it for the drive's host). Returns the test row.
-export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false, wakeAt = null } = {}) {
-  await checkTestable(drive, kind);
+export async function requestTest(drive, kind, { by = 'system', scheduleId = null, untilAwake = false, wakeAt = null, burnin = false } = {}) {
+  await checkTestable(drive, kind, { burnin });
   const raw = await db.get('SELECT json FROM drive_raw WHERE drive_id = ?', [drive.id]);
   const baseline = raw ? testLogSignature(selfTests(parseJson(raw.json, {})).log) : null;
   const t = { id: newId('t_'), drive_id: drive.id, kind, source: scheduleId ? 'schedule' : 'manual', schedule_id: scheduleId, requested_by: by, requested_at: Date.now(), status: untilAwake ? 'until_awake' : 'queued', hours: drive.power_on_hours ?? null };
@@ -473,6 +484,7 @@ export async function collectLocal({ fresh = false } = {}) {
       report = { drives: [], system: collector.system(), error: e.message };
     }
     report.agent_version = config.version;
+    report.scans = collector.scanList();
     // In the Home Assistant app the container's own system (Alpine) says little: name the OS Home Assistant runs.
     const haOs = config.localUpdates ? parseJson(h.updates, null)?.os?.name : null;
     if (haOs && report.system) report.system = { ...report.system, os: haOs };
@@ -520,9 +532,12 @@ async function runLocalBatch() {
       continue;
     }
     try {
+      let said = 'Done';
       if (c.action === 'test') await collector.startTest(a.device, a.kind);
       else if (c.action === 'abort') await collector.abortTest(a.device);
-      await commandResult(h, c.id, { ok: true, message: 'Done' });
+      else if (c.action === 'surface_scan') { if (!config.localDrives) throw new Error('Reading this server’s own drives is off.'); said = (await collector.startScan(a)).message; }
+      else if (c.action === 'surface_scan_stop') said = collector.stopScan(a.id).message;
+      await commandResult(h, c.id, { ok: true, message: said });
     } catch (e) {
       await commandResult(h, c.id, { ok: false, message: e.message });
     }
@@ -533,6 +548,8 @@ async function runLocalBatch() {
 
 export function startLocal() {
   if (!config.localDrives) { log.info('reading this server’s own drives is off (LOCAL_DRIVES=off)'); return; }
+  // A surface scan on this server's own drives that moves on or finishes is read soon, so its burn-in goes on.
+  collector.onScanChange(() => setTimeout(() => collectLocal(), 2000));
   setTimeout(() => collectLocal(), 3000);
 }
 

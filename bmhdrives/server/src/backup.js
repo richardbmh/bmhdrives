@@ -33,7 +33,8 @@ const tmpFile = (tag) => path.join(config.dataDir, `.${tag}-${crypto.randomBytes
 // Without a password, no credential leaves the server: saved tokens are dropped from the copy (the
 // integration key and setup token are made again after a restore; the Home Assistant token is entered again),
 // and so are password hashes, two-factor secrets and recovery codes, sessions and the secrets of notification channels (mail password, Telegram
-// bot token, Discord webhook, and a webhook's address and secret, since the address can hold a token),
+// bot token, Discord webhook, ntfy and Gotify tokens, an ntfy topic (anyone who knows it on a public server can
+// read it), and a webhook's address and secret, since the address can hold a token),
 // which are entered again after a restore.
 async function snapshot({ secrets }) {
   const tmp = tmpFile('snapshot');
@@ -49,8 +50,9 @@ async function snapshot({ secrets }) {
           UPDATE settings SET value = json_set(value, '$.token', '') WHERE key = 'ha' AND json_valid(value);
           UPDATE users SET pw_hash = NULL, pw_salt = NULL, totp_secret = NULL, totp_pending = NULL, totp_on_at = NULL, totp_last_step = NULL, totp_recovery = NULL;
           DELETE FROM sessions;
-          UPDATE channels SET config = json_remove(config, '$.password', '$.bot_token', '$.webhook_url', '$.secret') WHERE json_valid(config);
+          UPDATE channels SET config = json_remove(config, '$.password', '$.bot_token', '$.webhook_url', '$.secret', '$.token') WHERE json_valid(config);
           UPDATE channels SET config = json_remove(config, '$.url') WHERE kind = 'webhook' AND json_valid(config);
+          UPDATE channels SET config = json_remove(config, '$.topic') WHERE kind = 'ntfy' AND json_valid(config);
           VACUUM;`);
       } finally { c.close(); }
     }
@@ -216,7 +218,9 @@ export async function restoreBackup(buf, password, restorer = null) {
     } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
     await replaceDb(tmp);
     // Updates that were waiting when the backup was made don't start now, perhaps weeks later.
-    await db.run("DELETE FROM commands WHERE action = 'os_update' AND status = 'pending'");
+    await db.run("DELETE FROM commands WHERE action IN ('os_update', 'surface_scan') AND status = 'pending'");
+    // A burn-in that was running when the backup was made isn't now: no surface scan starts from an old backup.
+    await db.run("UPDATE burnins SET status = 'stopped', message = 'Stopped: BmhDrives was restored from a backup made while it ran.', finished_at = ? WHERE status = 'running'", [Date.now()]);
     await db.run("UPDATE update_runs SET status = 'cancelled', message = 'Cancelled: BmhDrives was restored from a backup made before it started.', finished_at = ? WHERE status IN ('waiting', 'queued')", [Date.now()]);
     let keyRestored = false;
     if (tls?.cert && tls?.key && !tlsState.own) {

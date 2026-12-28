@@ -127,6 +127,9 @@ announceToHomeAssistant();
 const every = (ms, fn, first = ms) => { setTimeout(() => { fn(); setInterval(fn, ms); }, first); };
 every(Number(process.env.SCHEDULE_TICK_MS) || 60000, () => scheduleTick().catch((e) => log.warn(`schedules: ${e.message}`)), 20000);
 every(60000, () => hosts.offlineCheck().catch((e) => log.warn(`offline check: ${e.message}`)), 120000);
+const burnin = await import('./burnin.js');
+burnin.resumeLocal().catch((e) => log.warn(`burn-in after restart: ${e.message}`));
+every(Number(process.env.BURNIN_TICK_MS) || 30000, () => burnin.tick().catch((e) => log.warn(`burn-ins: ${e.message}`)), 15000);
 const { updatesTick, resumeLocalRuns } = await import('./updates.js');
 resumeLocalRuns().catch((e) => log.warn(`update run after restart: ${e.message}`));
 // HOST_UPDATES=auto (new Docker deployments): set up updates on this machine once, after start-up.

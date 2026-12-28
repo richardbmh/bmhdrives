@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { Icon, driveIcon } from '../icons.jsx';
 import {
   useApp, useLoad, GradePill, GRADE, Pill, Seg, Field, Text, Num, Modal, toast, confirmAsk, withWakeCheck, bytes, age, temp, fmt, ago, dateTime, dateStr,
-  TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator, Skeleton, BusyButton } from '../ui.jsx';
+  TYPE_LABEL, daysUntil, Empty, title as titleCase, useIndicator, Skeleton, BusyButton, Select, useConfirmPassword } from '../ui.jsx';
 import { LineChart, SERIES } from '../charts.jsx';
 import { EventRow } from './overview.jsx';
 import { bayOf } from '../bays.jsx';
@@ -72,7 +72,7 @@ function TestButtons({ d, onAsk, onDone }) {
   return (
     <div class="actions">
       <BusyButton min={2000} class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</BusyButton>
-      {d.test_running || d.test_pending
+      {d.burnin ? <a class="btn" href={`#/d/${d.id}/tests`}><Icon name="pulse" size={16} />Burn-In Running</a> : d.test_running || d.test_pending
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>
         : d.tests_supported === false ? null : <><button class="btn" disabled={busy} onClick={() => start('short')}><Icon name="play" size={16} />Run Short Self-Test</button>
           <button class={`btn${d.grade === 'unhealthy' ? '' : ' primary'}`} disabled={busy} onClick={() => start('long')}><Icon name="play" size={16} />Run Long Self-Test</button></>}
@@ -247,7 +247,8 @@ function Tests({ d }) {
   const cancelWait = async () => { try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Self-test cancelled'); q.reload(); } catch (e) { toast(e.message, 'negative'); } };
   return (
     <>
-      {(d.test_running || d.test_pending) && <RunningTest d={d} />}
+      {(d.test_running || d.test_pending) && !d.burnin && <RunningTest d={d} />}
+      {!d.virtual && <BurnIn d={d} />}
       <div class="panel">
         <div class="panel-head"><div><h2>Self-Tests</h2><p>Short takes about 2 minutes, Long several hours, and the drive stays usable. Dates marked About come from the drive’s own log.</p></div></div>
         {waiting && (
@@ -277,6 +278,101 @@ function Tests({ d }) {
         )}
       </div>
     </>
+  );
+}
+
+// ---- burn-in -----------------------------------------------------------------------------------------
+const BI_TONE = { passed: 'positive', failed: 'negative', stopped: 'warning', running: 'info' };
+const BI_LABEL = { passed: 'Passed', failed: 'Failed', stopped: 'Stopped', running: 'Running' };
+const STEP_ICON = { passed: 'check', failed: 'alert', stopped: 'stop', running: 'pulse', waiting: 'clock', skipped: 'clock' };
+const LINE_ICON = { ok: 'check', warn: 'alert', fail: 'alert' };
+const stepName = (s) => (s.kind === 'scan' ? `Surface Scan (${s.mode === 'write' ? `Write, ${s.passes === 4 ? 'Four Patterns' : 'One Pass'}` : 'Read-Only'})` : s.kind === 'short' ? 'Short Self-Test' : 'Long Self-Test');
+
+// Roughly how long a scan reads (and writes) the whole drive: a hard drive at about 150 MB/s, an SSD 400, NVMe 1,500.
+function scanTime(d, mode, passes) {
+  if (!d.capacity || mode === 'off') return null;
+  const speed = { hdd: 150e6, ssd: 400e6, nvme: 1500e6 }[d.type] || 150e6;
+  const times = mode === 'write' ? 2 * passes : 1;
+  return (d.capacity / speed) * times * 1000;
+}
+const roughly = (ms) => { const h = ms / 3600000; return h < 1 ? `${Math.max(1, Math.round(ms / 60000))} minutes` : h < 48 ? `${Math.round(h)} hour${Math.round(h) === 1 ? '' : 's'}` : `${Math.round(h / 24)} days`; };
+
+function BurnIn({ d }) {
+  const { can } = useApp();
+  const q = useLoad(() => api(`api/drives/${d.id}/burnins`), [d.id], { live: ['tests', 'drives'], every: d.burnin ? 30000 : undefined });
+  const [ask, setAsk] = useState(false);
+  const list = q.data?.burnins || [];
+  const cur = list.find((b) => b.status === 'running');
+  const last = cur || list[0];
+  const stop = async () => {
+    if (!(await confirmAsk('Stop the burn-in? The step that’s running stops, and the burn-in gives no pass or fail.', { title: 'Stop Burn-In?', yes: 'Stop Burn-In' }))) return;
+    try { await api(`api/burnins/${cur.id}/stop`, { method: 'POST' }); toast('Burn-in stopping'); q.reload(); } catch (e) { toast(e.message, 'negative'); }
+  };
+  if (!q.data) return null;
+  const o = q.data.options;
+  if (!o.tests && !o.scan && !list.length) return null;
+  return (
+    <div class="panel burnin">
+      <div class="panel-head">
+        <div><h2>Burn-In</h2><p>Checks a new drive before it holds data: a short self-test, a surface scan, then a long self-test, and what changed on the drive.</p></div>
+        {can('operator') && !d.missing && (cur ? <button class="btn danger small" onClick={stop}><Icon name="stop" size={15} />Stop Burn-In</button> : <button class="btn small" onClick={() => setAsk(true)}><Icon name="play" size={15} />Start Burn-In</button>)}
+      </div>
+      {!last ? <Empty icon="pulse" title="No Burn-In Yet">Burn in a new drive before you trust it with data.</Empty> : <>
+        <div class="toolbar"><Pill tone={BI_TONE[last.status]} icon={last.status === 'passed' ? 'check' : last.status === 'failed' ? 'alert' : null}>{BI_LABEL[last.status]}</Pill>
+          <span class="muted">{last.status === 'running' ? `Started ${dateTime(last.started_at)} by ${last.requested_by}` : `${dateTime(last.finished_at)}, started by ${last.requested_by}`}</span></div>
+        <ul class="plain-list burnin-steps">{last.steps.map((s, i) => (
+          <li key={i} class={`bi-${s.status}`}><Icon name={STEP_ICON[s.status]} size={16} />
+            <span class="grow"><strong>{stepName(s)}</strong>{s.status === 'running' ? ` · ${s.phase ? `${s.phase}, ` : ''}${s.percent != null ? `${fmt(s.percent, 1)}% done` : 'starting'}` : s.status === 'waiting' ? ' · Next' : s.status === 'skipped' ? ' · Not run' : ` · ${titleCase(s.status)}`}
+              {s.status === 'running' && s.percent != null && <span class="progress"><i style={{ width: `${s.percent}%` }} /></span>}
+              {s.message && s.status !== 'passed' && <span class="sub">{s.message}</span>}</span>
+          </li>
+        ))}</ul>
+        {last.report?.length > 0 && <ul class="plain-list burnin-report">{last.report.map((l, i) => <li key={i} class={`bi-line-${l.level}`}><Icon name={LINE_ICON[l.level]} size={16} /><span>{l.text}</span></li>)}</ul>}
+        {last.status === 'stopped' && last.message && !last.steps.some((s) => s.message === last.message) && <p class="muted" style={{ margin: 0 }}>{last.message}</p>}
+        {list.length > 1 && <p class="muted" style={{ margin: 0 }}>Earlier: {list.slice(1, 6).map((b) => `${BI_LABEL[b.status]} ${dateStr(b.finished_at || b.created_at)}`).join(' · ')}</p>}
+      </>}
+      {ask && <StartBurnIn d={d} o={o} onClose={() => setAsk(false)} onDone={() => { setAsk(false); q.reload(); }} />}
+    </div>
+  );
+}
+
+function StartBurnIn({ d, o, onClose, onDone }) {
+  const { can } = useApp();
+  const [scan, setScan] = useState(o.scan ? 'read' : 'off');
+  const [passes, setPasses] = useState(1);
+  const [serial, setSerial] = useState('');
+  const write = scan === 'write';
+  const pw = useConfirmPassword('A write scan erases the drive, so BmhDrives asks again', write);
+  const t = scanTime(d, scan, passes);
+  const longMin = d.test_minutes || null;
+  const ready = !write || (serial.trim() === d.serial && pw.ok);
+  const go = async () => {
+    try {
+      const out = await withWakeCheck((wake) => api(`api/drives/${d.id}/burnin`, { method: 'POST', body: { scan, passes, wake, confirm_serial: write ? serial.trim() : undefined, confirm_password: write ? pw.password || undefined : undefined } }));
+      pw.clear();
+      if (!out) { toast('Burn-in not started. The drive stays asleep.'); return; }
+      toast('Burn-in started', 'positive'); onDone();
+    } catch (e) { pw.clear(); toast(e.message, 'negative'); }
+  };
+  const scanOptions = [
+    { value: 'off', label: 'None: Self-Tests Only' },
+    ...(o.scan ? [{ value: 'read', label: 'Read-Only: Keeps What’s On It' }] : []),
+    ...(o.scan && can('admin') && d.serial && !o.write_why ? [{ value: 'write', label: 'Write: Erases The Drive' }] : []),
+  ];
+  return (
+    <Modal title="Start Burn-In" onClose={onClose} foot={<><span class="grow" /><button class="btn" onClick={onClose}>Cancel</button><BusyButton class={`btn ${write ? 'danger' : 'primary'}`} disabled={!ready} onClick={go}>{write ? 'Erase And Burn In' : 'Start Burn-In'}</BusyButton></>}>
+      <p style={{ margin: 0 }}>{[o.tests && 'A short self-test', scan !== 'off' && (o.tests ? 'a surface scan' : 'A surface scan'), o.tests && 'a long self-test'].filter(Boolean).join(', then ')}. It fails if a step fails or the drive gets new bad sectors or errors.</p>
+      {o.scan || o.scan_why ? <Field label="Surface Scan" help={!o.scan ? o.scan_why : write ? null : scan === 'read' ? 'Reads every block. Safe for a drive that already holds data' : 'The self-tests only'}>{(id) => <Select id={id} value={scan} onChange={setScan} options={scanOptions} />}</Field> : null}
+      {o.scan && o.write_why && can('admin') && <p class="muted" style={{ margin: 0 }}>{o.write_why}</p>}
+      {o.scan && !o.write_why && !can('admin') && <p class="muted" style={{ margin: 0 }}>A write scan, which erases the drive, takes an administrator.</p>}
+      {write && <>
+        <Field label="Patterns" help={passes === 4 ? 'Writes and reads back four patterns: the most thorough, and about four times as long' : 'Writes random data and reads it back'}>{(id) => <Select id={id} value={String(passes)} onChange={(v) => setPasses(Number(v))} options={[{ value: '1', label: 'One Pass' }, { value: '4', label: 'Four Patterns' }]} />}</Field>
+        <div class="notice negative"><strong>Everything on this drive is erased.</strong> The write scan overwrites every block, and that can’t be undone. BmhDrives refuses it if anything on the drive is mounted or part of a pool, and checks the serial number on the host before it starts.</div>
+        <Field label={<>Type the serial number, <strong class="mono">{d.serial}</strong>, to confirm</>}>{(id) => <input id={id} class="input mono" value={serial} autoComplete="off" spellcheck={false} onInput={(e) => setSerial(e.currentTarget.value)} />}</Field>
+        {pw.field}
+      </>}
+      <p class="muted" style={{ margin: 0 }}>{[t && `The surface scan takes about ${roughly(t)}`, o.tests && (longMin ? `${t ? 'the' : 'The'} long self-test about ${roughly(longMin * 60000)}` : `${t ? 'the' : 'The'} long self-test several hours`)].filter(Boolean).join(', and ')}. The drive stays readable during the self-tests{write ? '' : ' and a read-only scan'}.</p>
+    </Modal>
   );
 }
 

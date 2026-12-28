@@ -6,7 +6,7 @@
 #     -e BMHDRIVES_URL=http://SERVER:8097 -e BMHDRIVES_ENROLL=bde_… bmhdrives-agent
 # /state keeps the agent's key and identity, so a recreated container stays the same host.
 FROM node:22-alpine
-RUN apk add --no-cache smartmontools zfs util-linux tini
+RUN apk add --no-cache smartmontools zfs util-linux e2fsprogs-extra tini && command -v badblocks
 WORKDIR /agent
 COPY package.json agent.js collector.js start.js ./
 ENV NODE_ENV=production \

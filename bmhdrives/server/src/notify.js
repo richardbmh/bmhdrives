@@ -1,4 +1,4 @@
-// Alert channels: Home Assistant, email (SMTP), Discord, Telegram and any webhook.
+// Alert channels: Home Assistant, email (SMTP), Discord, Telegram, ntfy, Gotify and any webhook.
 // Events that arrive together (a host with many drives going quiet) are sent as one message.
 import crypto from 'node:crypto';
 import { db, newId, parseJson, settings } from './db.js';
@@ -9,11 +9,18 @@ import { logger } from './log.js';
 import { parts, telegram, plain } from './messages.js';
 
 const log = logger('notify');
-export const KINDS = ['homeassistant', 'email', 'discord', 'telegram', 'webhook'];
-const SECRET = { email: ['password'], telegram: ['bot_token'], discord: ['webhook_url'], webhook: ['secret'], homeassistant: [] };
+export const KINDS = ['homeassistant', 'email', 'discord', 'telegram', 'ntfy', 'gotify', 'webhook'];
+const SECRET = { email: ['password'], telegram: ['bot_token'], discord: ['webhook_url'], webhook: ['secret'], ntfy: ['token'], gotify: ['token'], homeassistant: [] };
 const MASK = '••••••••';
 const isUrl = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:'; } catch { return false; } };
 const str = (v, n = 500) => String(v ?? '').trim().slice(0, n);
+// Not a cloud provider's metadata address (169.254.x.x, fe80::), which holds the machine's own credentials.
+const metadataHost = (u) => {
+  const host = new URL(u).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return /^169\.254\.|^fe80:|^metadata(\.google\.internal)?$/.test(host) || host === '100.100.100.200';
+};
+// A server's address as saved: no trailing slash, no path for ntfy (the topic goes in the message).
+const serverUrl = (v) => str(v, 300).replace(/\/+$/, '');
 
 export function publicChannel(c) {
   const cfg = parseJson(c.config, {});
@@ -49,28 +56,53 @@ export function cleanChannel(input, before = null) {
     cfg = { bot_token: str(keep('bot_token'), 200), chat_id: str(c.chat_id, 64) };
     if (!/^\d+:[\w-]{20,}$/.test(cfg.bot_token)) throw new HttpError(400, 'Paste the bot token from @BotFather.');
     if (!/^-?\d+$|^@\w{4,}$/.test(cfg.chat_id)) throw new HttpError(400, 'Enter the chat ID (a number) or @channel name.');
+  } else if (kind === 'ntfy') {
+    cfg = { server: serverUrl(c.server) || 'https://ntfy.sh', topic: str(c.topic, 64), username: str(c.username, 120), token: str(keep('token'), 500) };
+    if (!isUrl(cfg.server)) throw new HttpError(400, 'Enter the ntfy server’s address, such as https://ntfy.sh.');
+    if (metadataHost(cfg.server)) throw new HttpError(400, 'That address is a cloud metadata service, not an ntfy server.');
+    if (!/^[\w-]{1,64}$/.test(cfg.topic)) throw new HttpError(400, 'Enter a topic: letters, numbers, - and _ only, up to 64.');
+    secretStays(before, old, c, 'token', cfg.server !== old.server || cfg.username !== (old.username || ''), 'Enter the password or access token again: BmhDrives sends the saved one only to the ntfy server and username it was saved with.');
+  } else if (kind === 'gotify') {
+    cfg = { server: serverUrl(c.server), token: str(keep('token'), 200) };
+    if (!isUrl(cfg.server)) throw new HttpError(400, 'Enter the Gotify server’s address, such as https://gotify.example.com.');
+    if (metadataHost(cfg.server)) throw new HttpError(400, 'That address is a cloud metadata service, not a Gotify server.');
+    secretStays(before, old, c, 'token', cfg.server !== old.server, 'Enter the app token again: BmhDrives sends the saved one only to the Gotify server it was saved with.');
+    if (!/^[\w.-]{8,200}$/.test(cfg.token)) throw new HttpError(400, 'Paste the app token from Gotify (Apps → Create Application).');
   } else {
     cfg = { url: str(c.url, 1000), secret: str(keep('secret'), 200) };
     if (!isUrl(cfg.url)) throw new HttpError(400, 'Enter a web address starting with http:// or https://.');
-    // Not a cloud provider's metadata address (169.254.x.x, fe80::), which holds the machine's own credentials.
-    const host = new URL(cfg.url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
-    if (/^169\.254\.|^fe80:|^metadata(\.google\.internal)?$/.test(host) || host === '100.100.100.200') throw new HttpError(400, 'That address is a cloud metadata service, not a webhook. Enter your webhook’s address.');
+    if (metadataHost(cfg.url)) throw new HttpError(400, 'That address is a cloud metadata service, not a webhook. Enter your webhook’s address.');
   }
   const events = (Array.isArray(input.events) ? input.events : Object.entries(EVENT_KINDS).filter(([, v]) => v.default && !v.hidden).map(([k]) => k)).filter((k) => k in EVENT_KINDS);
   return { kind, name: str(input.name, 80) || defaultName(kind), enabled: input.enabled === false ? 0 : 1, config: cfg, events };
 }
-const defaultName = (k) => ({ homeassistant: 'Home Assistant', email: 'Email', discord: 'Discord', telegram: 'Telegram', webhook: 'Webhook' }[k]);
+const defaultName = (k) => ({ homeassistant: 'Home Assistant', email: 'Email', discord: 'Discord', telegram: 'Telegram', ntfy: 'ntfy', gotify: 'Gotify', webhook: 'Webhook' }[k]);
+
+// A saved secret left as the mask goes only where it was saved: a changed address needs it typed again.
+function secretStays(before, old, c, key, moved, message) {
+  if (before && old[key] && (c[key] === MASK || c[key] === undefined) && moved) throw new HttpError(400, message);
+}
 
 // ---- senders ---------------------------------------------------------------------------------------
 const LEVEL_COLOR = { critical: 0xe5484d, warning: 0xe5a93b, positive: 0x8fe3b8, info: 0x7db4ff };
 
-async function post(url, body, headers = {}, { echo = true } = {}) {
+// ntfy's priorities run 1 to 5 (5: urgent, past Do Not Disturb), Gotify's 0 to 10 (8 and up: a loud alert on Android).
+const NTFY_PRIORITY = { critical: 5, negative: 5, warning: 4, info: 3, positive: 2 };
+const NTFY_TAG = { critical: 'rotating_light', negative: 'rotating_light', warning: 'warning', info: 'information_source', positive: 'white_check_mark' };
+const GOTIFY_PRIORITY = { critical: 8, negative: 8, warning: 6, info: 4, positive: 2 };
+// What a refusal usually means, since a self-hosted server's own answer isn't shown (it could be any address).
+const PUSH_WHY = {
+  ntfy: { 401: 'check the username and password or access token', 403: 'this account or token can’t publish to that topic', 404: 'check the server’s address', 413: 'the message was too long', 429: 'the server is limiting how often it accepts messages' },
+  gotify: { 401: 'check the app token', 403: 'check the app token: use an application’s token, not a client’s', 404: 'check the server’s address' },
+};
+
+async function post(url, body, headers = {}, { echo = true, why = {} } = {}) {
   // Redirects aren't followed: a webhook can't bounce the request to an address it wasn't saved with.
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body, redirect: 'manual', signal: AbortSignal.timeout(15000) });
   if (r.status >= 300 && r.status < 400) throw new Error(`answered ${r.status}, a redirect, which BmhDrives doesn’t follow. Enter the final address.`);
   if (!r.ok) {
     let detail = '';
-    if (!echo) throw new Error(`answered ${r.status}`);
+    if (!echo) throw new Error(`answered ${r.status}${why[r.status] ? `: ${why[r.status]}` : ''}`);
     try { detail = (await r.text()).slice(0, 200); } catch { /* none */ }
     throw new Error(`answered ${r.status}${detail ? `: ${detail}` : ''}`);
   }
@@ -121,6 +153,22 @@ export async function send(channel, list) {
     const url = `https://api.telegram.org/bot${cfg.bot_token}/sendMessage`;
     // Telegram refuses some addresses in a button (a plain IP over HTTP, a name without a dot): send it without one.
     try { await post(url, JSON.stringify({ ...msg, ...button })); } catch (e) { if (!link || !/button|url|URL/.test(e.message)) throw e; await post(url, JSON.stringify(msg)); }
+  } else if (channel.kind === 'ntfy' || channel.kind === 'gotify') {
+    // Phone push: the title says how serious it is, the message carries the facts and the next step, and a tap opens BmhDrives.
+    const one = ps.length === 1 ? ps[0] : null;
+    const pushTitle = one ? `${one.label}: ${one.title}` : title;
+    const pushText = (plain(ps).split('\n').slice(one ? 3 : 0).join('\n').trim() || title).replace(/\n+Open: \S+$/, '');
+    const link = one?.link || null;
+    const level = compose(list).level;
+    if (channel.kind === 'ntfy') {
+      const body = { topic: cfg.topic, title: pushTitle.slice(0, 250), message: pushText.slice(0, 3900), priority: NTFY_PRIORITY[level] || 3, tags: [NTFY_TAG[level] || 'information_source', ...(one?.tags || ['bmhdrives'])].slice(0, 5) };
+      if (link) { body.click = link; body.actions = [{ action: 'view', label: 'Open In BmhDrives', url: link, clear: true }]; }
+      const auth = cfg.token ? { Authorization: cfg.username ? `Basic ${Buffer.from(`${cfg.username}:${cfg.token}`).toString('base64')}` : `Bearer ${cfg.token}` } : {};
+      await post(`${cfg.server}/`, JSON.stringify(body), auth, { echo: false, why: PUSH_WHY.ntfy });
+    } else {
+      const body = { title: pushTitle.slice(0, 250), message: pushText, priority: GOTIFY_PRIORITY[level] ?? 5, extras: { 'client::display': { contentType: 'text/plain' }, ...(link ? { 'client::notification': { click: { url: link } } } : {}) } };
+      await post(`${cfg.server}/message`, JSON.stringify(body), { 'X-Gotify-Key': cfg.token }, { echo: false, why: PUSH_WHY.gotify });
+    }
   } else if (channel.kind === 'webhook') {
     const body = JSON.stringify({ source: 'bmhdrives', version: config.version, events: list.map(({ sent, ...e }) => e) });
     const sig = cfg.secret ? { 'X-BmhDrives-Signature': `sha256=${crypto.createHmac('sha256', cfg.secret).update(body).digest('hex')}` } : {};

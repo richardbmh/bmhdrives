@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // BmhDrives agent: reads this machine's drives with smartctl and reports them to a BmhDrives server.
-// It only makes outgoing connections: commands (run or stop a self-test, read now) are picked up by
+// It only makes outgoing connections: commands (run or stop a self-test or a burn-in's surface scan, read now) are picked up by
 // long-polling the server, so no port needs to be opened on this machine.
 //
 // Settings come from the environment (or, as a Home Assistant app, from /data/options.json):
@@ -12,6 +12,8 @@
 //   BMHDRIVES_NAME    the name to show (default: this machine's name)
 //   BMHDRIVES_STATE   folder where the agent keeps its key after setting itself up
 //   SMARTCTL          path to smartctl, if it isn't on the PATH
+//   BADBLOCKS         path to badblocks (e2fsprogs), for burn-in surface scans on Linux
+//   BMHDRIVES_WRITE_SCANS  allow: a burn-in may run a write scan here, which erases the drive (off unless set)
 //   BMHDRIVES_UPDATES allow: BmhDrives may install this machine's OS updates (off unless set here);
 //                     security: security updates only
 //   BMHDRIVES_REBOOT  never: BmhDrives never restarts this machine, even after updates that need it
@@ -37,20 +39,22 @@ import tls from 'node:tls';
 import net from 'node:net';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage } from './collector.js';
+import { collect, startTest, abortTest, smartctlVersion, system, scan, powerState, storage, scanSupported, startScan, stopScan, scanList, onScanChange } from './collector.js';
 
-export const VERSION = '1.0.11';
+export const VERSION = '1.0.12';
 // In Docker the agent's own folder is part of the image: updates go to BMHDRIVES_UPDATE_DIR (in the /state
 // volume), which start.js runs from. 'self-update' tells BmhDrives that Update To works here too.
 const UPDATE_DIR = process.env.BMHDRIVES_UPDATE_DIR || null;
 const CAPS = ['update', 'tls', 'reading', 'power', 'packages', ...(UPDATE_DIR ? ['self-update'] : [])];
+// 'surface-scan': badblocks is here (Linux), so a burn-in can scan this machine's drives.
+let scanCap = false;
 const HA_OPTIONS = '/data/options.json';
 
 function settings() {
   const env = {
     url: process.env.BMHDRIVES_URL, pin: process.env.BMHDRIVES_PIN, key: process.env.BMHDRIVES_KEY, enroll: process.env.BMHDRIVES_ENROLL,
     name: process.env.BMHDRIVES_NAME, state: process.env.BMHDRIVES_STATE, level: process.env.LOG_LEVEL, logFile: null,
-    updates: process.env.BMHDRIVES_UPDATES, drives: process.env.BMHDRIVES_DRIVES, reboot: process.env.BMHDRIVES_REBOOT,
+    updates: process.env.BMHDRIVES_UPDATES, drives: process.env.BMHDRIVES_DRIVES, reboot: process.env.BMHDRIVES_REBOOT, writeScans: process.env.BMHDRIVES_WRITE_SCANS,
   };
   const here = path.dirname(fileURLToPath(import.meta.url));
   const file = path.join(here, 'settings.json');
@@ -58,7 +62,7 @@ function settings() {
     try {
       const o = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
       env.url ||= o.url; env.pin ||= o.pin; env.key ||= o.key; env.enroll ||= o.enroll; env.name ||= o.name; env.state ||= o.state;
-      env.level ||= o.log_level; env.logFile = o.log_file || null; env.updates ||= o.updates; env.drives ||= o.drives; env.reboot ||= o.reboot;
+      env.level ||= o.log_level; env.logFile = o.log_file || null; env.updates ||= o.updates; env.drives ||= o.drives; env.reboot ||= o.reboot; env.writeScans ||= o.write_scans;
       if (o.smartctl && !process.env.SMARTCTL) process.env.SMARTCTL = o.smartctl;
     } catch (e) { console.error(`${file} couldn’t be read: ${e.message}`); }
   }
@@ -67,6 +71,7 @@ function settings() {
       const o = JSON.parse(fs.readFileSync(HA_OPTIONS, 'utf8'));
       env.url = env.url || o.server_url; env.pin = env.pin || o.server_pin; env.key = env.key || o.agent_key; env.enroll = env.enroll || o.setup_token;
       env.name = env.name || o.name; env.level = env.level || o.log_level; env.state = env.state || '/data';
+      if (o.write_scans === true && !env.writeScans) env.writeScans = 'allow';
       if (o.smartctl && !process.env.SMARTCTL) process.env.SMARTCTL = o.smartctl;
     } catch { /* not a Home Assistant app */ }
   }
@@ -74,6 +79,7 @@ function settings() {
     url: String(env.url || '').trim().replace(/\/+$/, ''), pin: String(env.pin || '').trim(), key: String(env.key || '').trim(), enroll: String(env.enroll || '').trim(),
     name: String(env.name || '').trim(), state: env.state || here, level: env.level || 'info', logFile: env.logFile,
     updates: String(env.updates || '').trim().toLowerCase(), drives: String(env.drives || '').trim().toLowerCase(), reboot: String(env.reboot || '').trim().toLowerCase(),
+    writeScans: String(env.writeScans || '').trim().toLowerCase(),
   };
 }
 
@@ -316,6 +322,7 @@ async function report() {
   // In Docker, TrueNAS's version comes from its middleware (the container can't read it): "TrueNAS 25.10.9".
   if (r.system && trueNasVersion && /^TrueNAS(?: SCALE)?$/i.test(String(r.system.os || '').trim())) r.system.os = `TrueNAS ${trueNasVersion}`;
   r.agent_version = VERSION;
+  if (scanCap) r.scans = scanList();
   await addonInfo();
   r.agent = agentInfo();
   const out = await call('/api/agent/report', { method: 'POST', body: r, timeout: 120000 });
@@ -356,7 +363,7 @@ async function addonInfo() {
 const started = Date.now();
 function agentInfo() {
   return {
-    version: VERSION, caps: CAPS, url: conn.url, pinned: Boolean(conn.pin), trusted: conn.trusted, node: process.versions.node,
+    version: VERSION, caps: scanCap ? [...CAPS, 'surface-scan', ...(WRITE_SCANS ? ['write-scan'] : [])] : CAPS, url: conn.url, pinned: Boolean(conn.pin), trusted: conn.trusted, node: process.versions.node,
     started_at: started, rss: process.memoryUsage().rss, managed: supervisor(), dir: HERE,
     updates_allowed: UPDATES_ALLOWED, allowed_modes: ALLOWED_MODES, reboots: REBOOTS_ALLOWED, drives: !DRIVES_OFF, checks: !CHECKS_OFF, virt: virtKnown,
     addon,
@@ -455,6 +462,9 @@ const UPDATES_ALLOWED = ['allow', 'on', 'yes', 'security'].includes(cfg.updates)
 const ALLOWED_MODES = !UPDATES_ALLOWED ? [] : cfg.updates === 'security' ? ['security'] : ['security', 'all'];
 const REBOOTS_ALLOWED = cfg.reboot !== 'never' && cfg.reboot !== 'off';
 const DRIVES_OFF = ['off', 'no', 'none', 'false', '0'].includes(cfg.drives);
+// A burn-in's write scan erases a drive: only where this machine allows it (BMHDRIVES_WRITE_SCANS=allow), so
+// a server that someone else took over still can't wipe the drives here.
+const WRITE_SCANS = ['allow', 'on', 'yes', 'true', '1'].includes(cfg.writeScans);
 const FAKE_PACKAGES = process.env.BMHDRIVES_FAKE_PACKAGES || ''; // tests and the demo: a JSON file stands in for the package manager
 const CHECKS_OFF = process.env.BMHDRIVES_UPDATES_CHECK === 'off';
 
@@ -1400,6 +1410,12 @@ async function run(c) {
     return 'Checking for updates';
   }
   if (c.action === 'os_update') return startRun(a);
+  if (c.action === 'surface_scan') {
+    if (DRIVES_OFF) throw new Error('Drives are off on this machine.');
+    if (a.mode === 'write' && !WRITE_SCANS) throw new Error('Write scans aren’t allowed on this machine: set BMHDRIVES_WRITE_SCANS=allow for its agent and restart it. Nothing was written.');
+    return (await startScan(a)).message;
+  }
+  if (c.action === 'surface_scan_stop') return stopScan(a.id).message;
   if (c.action === 'power') {
     // Which of the listed drives are spun down, without waking any: their positions, as "0,3".
     const asleep = [];
@@ -1443,6 +1459,10 @@ async function main() {
   if (DRIVES_OFF) log.info('drives are off on this machine (BMHDRIVES_DRIVES=off): it reports its updates only');
   log.info(UPDATES_ALLOWED ? `updates from BmhDrives are allowed on this machine (${ALLOWED_MODES.length === 1 ? 'security updates only' : 'security and all updates'}${REBOOTS_ALLOWED ? '' : ', never restarting'})` : 'updates from BmhDrives aren’t allowed on this machine (BMHDRIVES_UPDATES=allow allows them): it only reports them');
   resumeRun();
+  scanCap = !DRIVES_OFF && await scanSupported().catch(() => false);
+  if (scanCap) log.info(WRITE_SCANS ? 'burn-in surface scans are allowed here, write scans too (BMHDRIVES_WRITE_SCANS=allow)' : 'burn-in surface scans are allowed here, read-only (BMHDRIVES_WRITE_SCANS=allow allows write scans, which erase the drive)');
+  // A surface scan that moves on or finishes is reported soon, so its burn-in goes on to its next step.
+  onScanChange(() => soon(2000));
   await learnVirt();
   await Promise.all([reportLoop(), pollLoop(), CHECKS_OFF ? null : checkLoop()]);
 }
