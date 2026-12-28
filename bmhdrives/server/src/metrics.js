@@ -34,7 +34,18 @@ async function latestAttrs() {
   return new Map(rows.map((r) => [r.drive_id, parseJson(r.attrs, {})]));
 }
 
+// A scrape every 15 seconds from Prometheus (or several of them) is answered from the last one for a little
+// while: the numbers change only with each host's report, minutes apart.
+const CACHE_MS = () => Number(process.env.METRICS_CACHE_MS ?? 20000);
+let cached = null; // { at, text } or { at, pending }
 export async function metricsText(now = Date.now()) {
+  if (cached && now - cached.at < CACHE_MS()) return cached.pending || cached.text;
+  const pending = build(now);
+  cached = { at: now, pending };
+  try { const text = await pending; cached = { at: now, text }; return text; } catch (e) { cached = null; throw e; }
+}
+
+async function build(now) {
   const o = new Out();
   const [drives, hosts, c, attrs, power] = await Promise.all([listDrives(), listHosts(), counts(), latestAttrs(), powerOverview(now)]);
   const watts = new Map(power.drives.map((x) => [x.id, x]));

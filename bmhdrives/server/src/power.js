@@ -44,16 +44,22 @@ export function wattsFor(d, p) {
 }
 
 // Spin-ups (Start/Stop Count, attribute 4) and head loads (Load Cycle Count, 193) a day, over the last `days`.
+// Only the first and last readings that carry the counter are read: the page and the metrics ask for every
+// hard drive at once, and a week of readings each would be a lot to read every time.
 async function cyclesPerDay(driveId, days, now) {
-  const rows = await db.all('SELECT ts, attrs FROM readings WHERE drive_id = ? AND ts >= ? ORDER BY ts', [driveId, now - days * DAY]);
-  const pick = (k) => rows.map((r) => { try { return [r.ts, Number(JSON.parse(r.attrs)[k])]; } catch { return [r.ts, NaN]; } }).filter(([, v]) => Number.isFinite(v));
+  const since = now - days * DAY;
+  const ends = async (k) => {
+    const q = (dir) => db.get(`SELECT ts, json_extract(attrs, '$."${k}"') AS v FROM readings WHERE drive_id = ? AND ts >= ? AND json_valid(attrs) AND json_extract(attrs, '$."${k}"') IS NOT NULL ORDER BY ts ${dir} LIMIT 1`, [driveId, since]);
+    const [a, z] = [await q('ASC'), await q('DESC')];
+    return [a, z].filter((r) => r && Number.isFinite(Number(r.v))).map((r) => [r.ts, Number(r.v)]);
+  };
   const rate = (pts) => {
     if (pts.length < 2) return null;
     const span = (pts[pts.length - 1][0] - pts[0][0]) / DAY;
     if (span < 1) return null; // under a day of history says too little
     return Math.max(0, (pts[pts.length - 1][1] - pts[0][1]) / span);
   };
-  return { spin_ups: rate(pick('4')), head_loads: rate(pick('193')) };
+  return { spin_ups: rate(await ends('4')), head_loads: rate(await ends('193')) };
 }
 
 // One drive's power: the share of the time it slept (null where it isn't watched), spin-ups a day, and

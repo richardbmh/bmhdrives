@@ -208,7 +208,7 @@ export async function receiveReport(host, report, ip = null, secure = null) {
   const now = Date.now();
   const wasOffline = host.offline;
   // A resilver or rebuild under way gets its progress and estimate; one that has finished is news.
-  if (report.storage && typeof report.storage === 'object') await (await import('./rebuild.js')).trackRebuilds(host, report.storage, now).catch((e) => log.warn(`${host.name}: rebuild watch: ${e.message}`));
+  if (report.storage && typeof report.storage === 'object') await (await import('./rebuild.js')).trackRebuilds(host, report.storage, now, { offsetMin: typeof sys.utc_offset_min === 'number' && Math.abs(sys.utc_offset_min) <= 14 * 60 ? sys.utc_offset_min : null }).catch((e) => log.warn(`${host.name}: rebuild watch: ${e.message}`));
   await db.run(`UPDATE hosts SET hostname = ?, platform = ?, os = ?, arch = ?, agent_version = ?, smartctl = ?, ip = COALESCE(?, ip), system = ?, storage = COALESCE(?, storage),
     error = ?, last_seen = ?, last_report = ?, offline = 0 WHERE id = ?`, [
     String(sys.hostname || '').slice(0, 120) || null, String(sys.platform || '').slice(0, 40) || null, String(sys.os || '').slice(0, 120) || null, String(sys.arch || '').slice(0, 20) || null,
@@ -236,6 +236,8 @@ export async function receiveReport(host, report, ip = null, secure = null) {
   // Each drive's time awake and asleep, where the host leaves sleeping drives asleep.
   await (await import('./power.js')).notePower(fresh, now).catch((e) => log.warn(`${fresh.name}: power: ${e.message}`));
   // A burn-in's surface scans: their progress, and the end of one moves the burn-in on.
+  // A spare from the shelf that this host now uses is In Use.
+  await (await import('./spares.js')).linkInUse(fresh.id, now).catch((e) => log.warn(`${fresh.name}: spares: ${e.message}`));
   const B = await import('./burnin.js');
   if (Array.isArray(report.scans)) await B.ingestScans(fresh, report.scans.slice(0, 50)).catch((e) => log.warn(`${fresh.name}: burn-in: ${e.message}`));
   await B.tick().catch(() => {});
@@ -271,8 +273,11 @@ export async function poll(host, wait = 25) {
   const take = async () => {
     // An update restarts the agent: hand it out after everything else in the batch.
     const rows = await db.all("SELECT * FROM commands WHERE host_id = ? AND status = 'pending' ORDER BY action = 'update', created_at LIMIT 20", [host.id]);
-    if (rows.length) await db.run(`UPDATE commands SET status = 'sent', sent_at = ? WHERE id IN (${rows.map(() => '?').join(',')})`, [Date.now(), ...rows.map((r) => r.id)]);
-    return rows.map((r) => ({ id: r.id, action: r.action, args: parseJson(r.args, {}) }));
+    if (!rows.length) return [];
+    // Only what is still pending is handed out: a command cancelled meanwhile (a stopped burn-in) never goes.
+    const mine = [];
+    for (const r of rows) if ((await db.run("UPDATE commands SET status = 'sent', sent_at = ? WHERE id = ? AND status = 'pending'", [Date.now(), r.id])).changes) mine.push(r);
+    return mine.map((r) => ({ id: r.id, action: r.action, args: parseJson(r.args, {}) }));
   };
   let out = await take();
   if (out.length || wait <= 0) return out;
@@ -539,7 +544,11 @@ async function runLocalBatch() {
       let said = 'Done';
       if (c.action === 'test') await collector.startTest(a.device, a.kind);
       else if (c.action === 'abort') await collector.abortTest(a.device);
-      else if (c.action === 'surface_scan') { if (!config.localDrives) throw new Error('Reading this server’s own drives is off.'); said = (await collector.startScan(a)).message; }
+      else if (c.action === 'surface_scan') {
+        if (!config.localDrives) throw new Error('Reading this server’s own drives is off.');
+        if (a.mode === 'write' && !config.localWriteScans) throw new Error('Write scans aren’t allowed on this machine: set WRITE_SCANS=allow for BmhDrives (write_scans in the Home Assistant app) and restart it. Nothing was written.');
+        said = (await collector.startScan(a)).message;
+      }
       else if (c.action === 'surface_scan_stop') said = collector.stopScan(a.id).message;
       await commandResult(h, c.id, { ok: true, message: said });
     } catch (e) {

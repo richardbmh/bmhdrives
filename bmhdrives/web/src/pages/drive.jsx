@@ -10,6 +10,7 @@ import { LineChart, SERIES } from '../charts.jsx';
 import { EventRow } from './overview.jsx';
 import { bayOf } from '../bays.jsx';
 import { EditRma, RMA_STEPS } from './spares.jsx';
+import { ReportDialog } from '../report.jsx';
 
 const TABS = [['overview', 'Overview'], ['attributes', 'Attributes'], ['tests', 'Self-Tests'], ['details', 'Details & Warranty'], ['alerts', 'Notifications'], ['raw', 'Raw Output']];
 
@@ -36,7 +37,8 @@ export function Drive({ id, tab }) {
             <p>{[bayOf(host?.layout, d.id) && `${bayOf(host.layout, d.id)} of ${d.host_name}`, d.label ? d.model : null, TYPE_LABEL[d.type], bytes(d.capacity), d.device, d.serial && `Serial ${d.serial}`].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
-        {can('operator') && <TestButtons d={d} onAsk={setAsked} onDone={async () => { try { await q.reload(); } finally { setAsked(null); } }} />}
+        {can('operator') ? <TestButtons d={d} extra={<ReportButton d={d} />} onAsk={setAsked} onDone={async () => { try { await q.reload(); } finally { setAsked(null); } }} />
+          : <div class="actions"><ReportButton d={d} /></div>}
       </div>
       <nav class="tabs" aria-label="Drive" ref={tabsRef}>
         {TABS.map(([k, label]) => <a key={k} href={`#/d/${id}/${k}`} aria-current={tab === k ? 'page' : undefined}>{label}{k === 'attributes' && detail.attributes.some((a) => a.status === 'fail' || a.status === 'warn') ? <span class="n">{detail.attributes.filter((a) => a.status === 'fail' || a.status === 'warn').length}</span> : null}</a>)}
@@ -51,7 +53,14 @@ export function Drive({ id, tab }) {
   );
 }
 
-function TestButtons({ d, onAsk, onDone }) {
+// A condition report to post with a sale listing, as an image or a PDF.
+function ReportButton({ d }) {
+  const [open, setOpen] = useState(false);
+  if (d.virtual || !d.grade) return null;
+  return <><button class="btn" onClick={() => setOpen(true)}><Icon name="file" size={16} />Condition Report</button>{open && <ReportDialog d={d} onClose={() => setOpen(false)} />}</>;
+}
+
+function TestButtons({ d, extra = null, onAsk, onDone }) {
   const [busy, setBusy] = useState(false);
   const start = async (kind) => {
     if (kind === 'long' && d.grade === 'unhealthy' && !(await confirmAsk('This drive is Unhealthy. A long self-test reads all of it for hours and can push a failing drive further. Back up its data first. Start the long self-test anyway?', { title: 'Run A Long Self-Test?', yes: 'Start Anyway', danger: true }))) return;
@@ -69,9 +78,10 @@ function TestButtons({ d, onAsk, onDone }) {
     try { await api(`api/drives/${d.id}/abort`, { method: 'POST' }); toast('Self-test stopping'); onDone(); } catch (e) { toast(e.message, 'negative'); }
   };
   const refresh = async () => { try { await api(`api/drives/${d.id}/refresh`, { method: 'POST' }); toast('Reading the drive now'); } catch (e) { toast(e.message, 'negative'); } };
-  if (d.missing) return null;
+  if (d.missing) return extra ? <div class="actions">{extra}</div> : null;
   return (
     <div class="actions">
+      {extra}
       <BusyButton min={2000} class="btn" onClick={refresh} title="Read Now"><Icon name="refresh" size={16} />Read Now</BusyButton>
       {d.burnin ? <a class="btn" href={`#/d/${d.id}/tests`}><Icon name="pulse" size={16} />Burn-In Running</a> : d.test_running || d.test_pending
         ? <button class="btn danger" onClick={stop}><Icon name="stop" size={16} />Stop Self-Test</button>

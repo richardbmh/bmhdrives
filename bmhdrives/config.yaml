@@ -46,5 +46,6 @@ schema:
   extra_devices:
     - str
   admin_password: password?
+  write_scans: bool?
   reset_two_factor: str?
   log_level: list(debug|info|warn|error)

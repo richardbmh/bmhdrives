@@ -304,6 +304,8 @@ export function system() {
     uptime_s: Math.round(os.uptime()),
     cpu: os.cpus()[0]?.model || null,
     memory_bytes: os.totalmem(),
+    // How far this machine's clock is from UTC, in minutes: times its tools print (zpool's) are in local time.
+    utc_offset_min: -new Date().getTimezoneOffset(),
   };
 }
 

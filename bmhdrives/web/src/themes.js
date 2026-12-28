@@ -13,3 +13,10 @@ export const THEMES = [
   { id: 'linen', name: 'Linen', note: 'Warm paper with ink blue', mode: 'light', ground: '#f8f5ef' },
 ];
 export const DEFAULT_THEME = 'petrol';
+
+// The condition report's colours: Daylight's, on white paper whatever theme the app is in, since the report is
+// printed and posted with a listing. The grade colours are Daylight's own, dark enough to read on their tints.
+export const REPORT_COLORS = {
+  paper: '#ffffff', panel: '#f3f7f7', line: '#dbe5e5', text: '#10282b', muted: '#41595b', faint: '#5d7375', accent: '#0b6b78',
+  positive: '#0b5a3b', positiveBg: '#e2f1e9', warning: '#684700', warningBg: '#f7eed6', negative: '#9e1a32', negativeBg: '#f9e3e7',
+};

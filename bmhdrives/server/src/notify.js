@@ -59,6 +59,16 @@ export function cleanChannel(input, before = null) {
   } else if (kind === 'ntfy') {
     cfg = { server: serverUrl(c.server) || 'https://ntfy.sh', topic: str(c.topic, 64), username: str(c.username, 120), token: str(keep('token'), 500) };
     if (!isUrl(cfg.server)) throw new HttpError(400, 'Enter the ntfy server’s address, such as https://ntfy.sh.');
+    // A topic's own address (https://ntfy.sh/my-topic) pasted as the server: messages go to the server, with the
+    // topic in them, so the topic comes off the end (and fills in the topic when it was left empty).
+    const u = new URL(cfg.server);
+    const segs = u.pathname.split('/').filter(Boolean);
+    const last = segs[segs.length - 1];
+    if (last && /^[\w-]{1,64}$/.test(last) && (!cfg.topic || last === cfg.topic)) {
+      cfg.topic = cfg.topic || last;
+      u.pathname = `/${segs.slice(0, -1).join('/')}`;
+      cfg.server = serverUrl(`${u.origin}${u.pathname}`);
+    }
     if (metadataHost(cfg.server)) throw new HttpError(400, 'That address is a cloud metadata service, not an ntfy server.');
     if (!/^[\w-]{1,64}$/.test(cfg.topic)) throw new HttpError(400, 'Enter a topic: letters, numbers, - and _ only, up to 64.');
     secretStays(before, old, c, 'token', cfg.server !== old.server || cfg.username !== (old.username || ''), 'Enter the password or access token again: BmhDrives sends the saved one only to the ntfy server and username it was saved with.');

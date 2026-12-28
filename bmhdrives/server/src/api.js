@@ -30,6 +30,7 @@ import * as hostAgent from './host-agent.js';
 import * as burnin from './burnin.js';
 import fs from 'node:fs';
 import { metricsText } from './metrics.js';
+import { driveReport } from './report.js';
 import { powerOf, powerOverview } from './power.js';
 import * as spares from './spares.js';
 
@@ -505,6 +506,11 @@ router.get('/api/drives/:id/burnins', auth, async (req) => {
   const d = await mustDrive(req.params.id);
   const rows = await db.all('SELECT * FROM burnins WHERE drive_id = ? ORDER BY created_at DESC LIMIT 20', [d.id]);
   return { burnins: rows.map(burnin.publicBurnin), options: await burnin.options(d) };
+});
+// A condition report for a buyer: only the drive's own facts, the serial number shortened unless asked for whole.
+router.get('/api/drives/:id/report', auth, async (req) => {
+  const d = await mustDrive(req.params.id);
+  return { report: await driveReport(d.id, { fullSerial: req.query.get('serial') === 'full' }) };
 });
 router.post('/api/drives/:id/burnin', role('operator'), async (req) => {
   const d = await mustDrive(req.params.id);

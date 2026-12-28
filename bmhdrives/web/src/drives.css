@@ -459,3 +459,8 @@ td.status-cell { min-width: 112px; }
 .spares-used { margin-top: var(--gap); }
 .spares-used summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
 .spares-used .plain-list li { display: flex; gap: 12px; align-items: center; }
+
+/* The condition report's preview: the picture as it downloads, scaled to the dialog. */
+.report-preview { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+.report-preview.loading { aspect-ratio: 3 / 4; background: var(--raised); animation: bay-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .report-preview.loading { animation: none; } }
