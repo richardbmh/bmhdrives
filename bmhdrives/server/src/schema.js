@@ -185,6 +185,8 @@ export const MIGRATIONS = [
     "UPDATE update_runs SET message = REPLACE(REPLACE(message, 'Finished. A restart is needed to finish.', 'Installed. Restart it to finish.'), 'Finished. Restarting to finish.', 'Installed. Restarting to finish.') WHERE message LIKE 'Finished.%'",
     "UPDATE update_runs SET message = 'Installed.' || substr(message, 10) WHERE message LIKE 'Finished.%'",
   ]],
+  // Whether to snapshot first, as chosen in the install dialog (null: Snapshot Before Updating decides).
+  ['0025-run-snapshot-choice', ['ALTER TABLE update_runs ADD COLUMN take_snapshot INTEGER']],
   // Burn-ins: a new drive's short self-test, surface scan and long self-test in turn, with what changed and the verdict.
   ['0026-burn-in', [
     `CREATE TABLE burnins (id TEXT PRIMARY KEY, drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE, host_id TEXT, status TEXT NOT NULL,

@@ -421,7 +421,8 @@ export async function hostSummary(h, runs = null) {
     vulns: v, vulns_at: h.vulns_at || null, vulns_error: h.vulns_error || null, vulns_hidden: h.vulns_hidden || 0, modes: u?.modes || [], installs: Boolean(u?.installs),
     allowed_here: policy.allow, allowed_there: Boolean(info.updates_allowed || u?.allowed), allowed_modes: info.allowed_modes || u?.allowed_modes || null, reboots: info.reboots !== false && u?.reboots !== false, can_update: !why, why_not: why, auto: policy.auto, next_auto: policy.next_auto, last_auto: policy.last_auto, last_auto_result: policy.last_auto_result,
     drives_off: info.drives === false, run: run || null, security_since: u?.security_since || null,
-    snapshot: u?.snapshot && p.updatesSnapshot && hostKind(h).kind !== 'container' ? u.snapshot : null,
+    // The dataset a snapshot would be of, where one can be taken; snapshot_default is whether the install dialog starts ticked.
+    snapshot: u?.snapshot && hostKind(h).kind !== 'container' ? u.snapshot : null, snapshot_default: Boolean(p.updatesSnapshot),
     posture: (({ score, grade: g, gain, after, scored }) => ({ score, grade: g, gain, after, scored }))(hostPosture({ s: { state, stale, local: Boolean(h.local) }, v, u, policy, info, p })),
   };
 }
@@ -476,11 +477,12 @@ export async function hostDetail(h) {
 }
 
 // ---- running updates -----------------------------------------------------------------------------------------
-async function insertRun(h, { mode, reboot, by, source, batch = null, status = 'queued', parallel = null, stopOnFailure = null }) {
+// takeSnapshot: the choice made in the install dialog; null (Update All, schedules) goes by Snapshot Before Updating.
+async function insertRun(h, { mode, reboot, by, source, batch = null, status = 'queued', parallel = null, stopOnFailure = null, takeSnapshot = null }) {
   const u = parseJson(h.updates, null);
-  const run = { id: newId('ur_'), host_id: h.id, batch_id: batch, source, requested_by: by || null, mode, reboot, status, created_at: Date.now(), before_pending: u?.pending.length ?? null, before_security: u?.security ?? null };
-  await db.run('INSERT INTO update_runs(id, host_id, batch_id, source, requested_by, mode, reboot, status, created_at, before_pending, before_security, parallel, stop_on_failure) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [run.id, run.host_id, run.batch_id, run.source, run.requested_by, run.mode, run.reboot, run.status, run.created_at, run.before_pending, run.before_security, parallel, stopOnFailure == null ? null : stopOnFailure ? 1 : 0]);
+  const run = { id: newId('ur_'), host_id: h.id, batch_id: batch, source, requested_by: by || null, mode, reboot, status, created_at: Date.now(), before_pending: u?.pending.length ?? null, before_security: u?.security ?? null, take_snapshot: takeSnapshot == null ? null : takeSnapshot ? 1 : 0 };
+  await db.run('INSERT INTO update_runs(id, host_id, batch_id, source, requested_by, mode, reboot, status, created_at, before_pending, before_security, parallel, stop_on_failure, take_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [run.id, run.host_id, run.batch_id, run.source, run.requested_by, run.mode, run.reboot, run.status, run.created_at, run.before_pending, run.before_security, parallel, stopOnFailure == null ? null : stopOnFailure ? 1 : 0, run.take_snapshot]);
   return run;
 }
 
@@ -608,8 +610,10 @@ async function sendRun(run, { anyway = false } = {}) {
   }
   // A restart with nothing waiting runs no package manager on agents that know restart_only (1.0.7 on).
   const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
-  // Snapshot Before Updating: where the agent reported a system disk on ZFS (agent 1.0.9 on).
-  const snapshot = !restartOnly && p.updatesSnapshot && Boolean(parseJson(h?.updates, null)?.snapshot) && hostKind(h || {}).kind !== 'container';
+  // Snapshot Before Updating: where the agent reported a system disk on ZFS (agent 1.0.9 on). The install
+  // dialog's own choice wins; Update All and schedules go by the setting.
+  const wanted = run.take_snapshot == null ? p.updatesSnapshot : Boolean(run.take_snapshot);
+  const snapshot = !restartOnly && wanted && Boolean(parseJson(h?.updates, null)?.snapshot) && hostKind(h || {}).kind !== 'container';
   // Cancelled or ended while the new versions were checked: nothing goes to the host.
   const cur = await db.get('SELECT status, command_id FROM update_runs WHERE id = ?', [run.id]);
   if (cur?.status !== 'queued' || cur.command_id) return false;
@@ -621,7 +625,7 @@ async function sendRun(run, { anyway = false } = {}) {
 const cleanMode = (m) => { if (!['security', 'all'].includes(m)) throw new HttpError(400, 'Choose security updates or all updates.'); return m; };
 const cleanReboot = (r) => { if (r != null && !['never', 'if-needed'].includes(r)) throw new HttpError(400, 'Choose whether to restart.'); return r || 'never'; };
 
-export async function requestRun(hostId, { mode, reboot, by, confirm, source = 'manual', anyway = false }) {
+export async function requestRun(hostId, { mode, reboot, by, confirm, source = 'manual', anyway = false, snapshot = null }) {
   const h = await db.get('SELECT * FROM hosts WHERE id = ?', [hostId]);
   if (!h) throw new HttpError(404, 'That host wasn’t found.');
   mode = cleanMode(mode); reboot = cleanReboot(reboot);
@@ -633,7 +637,7 @@ export async function requestRun(hostId, { mode, reboot, by, confirm, source = '
   const restartOwed = reboot === 'if-needed' && u?.reboot?.required && (parseJson(h.agent_info, null) || {}).reboots !== false && u?.reboots !== false;
   if (source === 'manual' && u && !(mode === 'security' ? u.security : u.pending.length) && !restartOwed) throw new HttpError(409, u.reboot?.required ? `Nothing is waiting on ${h.name}. Turn on Restart If Needed to restart it.` : `Nothing is waiting on ${h.name}.`);
   if (await db.get(`SELECT id FROM update_runs WHERE host_id = ? AND status IN ('waiting','queued','running')`, [h.id])) throw new HttpError(409, `An update is already waiting or running on ${h.name}.`);
-  const run = await insertRun(h, { mode, reboot, by, source });
+  const run = await insertRun(h, { mode, reboot, by, source, takeSnapshot: source === 'manual' && typeof snapshot === 'boolean' ? snapshot : null });
   await sendRun(run, { anyway: source === 'manual' && anyway });
   return run;
 }

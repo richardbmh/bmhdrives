@@ -472,6 +472,9 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
   const restartOnly = !s.pending && Boolean(s.reboot?.required) && s.reboots !== false;
   const [mode, setMode] = useState(restartOnly ? (s.modes.includes('all') && (!s.allowed_modes || s.allowed_modes.includes('all')) ? 'all' : 'security') : s.modes.includes('security') && s.security ? 'security' : s.modes.includes('all') ? 'all' : 'security');
   const [reboot, setReboot] = useState(restartOnly);
+  // Take a Snapshot First: only where one can be taken (a ZFS system disk, not a container). Starts as Settings says.
+  const [snap, setSnap] = useState(Boolean(s.snapshot && s.snapshot_default));
+  const canSnap = Boolean(s.snapshot) && !restartOnly;
   const [confirm, setConfirm] = useState('');
   // Security Updates (0) isn't a choice when other updates are waiting.
   const modes = s.modes.filter((m) => (!s.allowed_modes || s.allowed_modes.includes(m)) && !(m === 'security' && s.security === 0 && s.pending > 0 && s.modes.includes('all')));
@@ -481,12 +484,12 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
   const guests = s.guests ? ` Its ${s.guests} VM${s.guests === 1 ? '' : 's'} and container${s.guests === 1 ? '' : 's'} stop for the restart and start again if they’re set to start at boot.` : '';
   const installsFirst = restartOnly && older(s.agent_version, '1.0.7');
   const why = s.reboot?.full || s.reboot?.reason;
-  const what = restartOnly ? `${s.name} has no updates waiting, but it needs a restart${why ? `: ${String(why).replace(/^./, (c) => c.toLowerCase()).replace(/\.?$/, '.')}` : '.'} It restarts a minute after you confirm.${guests}${installsFirst ? ` Its agent (${s.agent_version}) runs the package manager first and installs anything that has come out since the last check. From agent 1.0.7 a restart installs nothing.` : ' Nothing installs.'}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`}${s.snapshot ? ` A ZFS snapshot of ${s.snapshot} is taken first, so you can roll back.` : ''} Once started, updates can’t be stopped.`;
+  const what = restartOnly ? `${s.name} has no updates waiting, but it needs a restart${why ? `: ${String(why).replace(/^./, (c) => c.toLowerCase()).replace(/\.?$/, '.')}` : '.'} It restarts a minute after you confirm.${guests}${installsFirst ? ` Its agent (${s.agent_version}) runs the package manager first and installs anything that has come out since the last check. From agent 1.0.7 a restart installs nothing.` : ' Nothing installs.'}` : `${count != null ? `${count} ${mode === 'all' ? '' : 'security '}update${count === 1 ? '' : 's'}` : mode === 'all' ? 'All waiting updates' : 'The waiting security updates'} install on ${s.name} now, from its own repositories${s.manager === 'apt' && mode === 'all' ? ', keeping its configuration files' : ''}. ${restarts ? `It restarts a minute later if they need it.${guests}` : `It isn’t restarted${s.reboot?.required ? ', even though it needs one' : ', even if they need it'}.`}${canSnap && snap ? ` A ZFS snapshot of ${s.snapshot} is taken first, so you can roll back.` : ''} Once started, updates can’t be stopped.`;
   // Held back by Hold Updates: what holds it, and Install Anyway.
   const [held, setHeld] = useState(null);
   const start = async () => {
     try {
-      const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, anyway: Boolean(held) } });
+      const out = await api(`api/hosts/${s.id}/os-update`, { method: 'POST', body: { mode, reboot: reboot ? 'if-needed' : 'never', confirm, anyway: Boolean(held), ...(canSnap ? { snapshot: snap } : {}) } });
       toast(restartOnly ? `Restarting ${s.name}` : `Updating ${s.name}`, 'positive');
       onDone?.(); onClose();
       // Its window opens at once, so the check and the host's output can be followed as they come.
@@ -506,6 +509,7 @@ export function UpdateDialog({ host: s, pending: given, onClose, onDone, onStart
         {s.allowed_modes?.length === 1 && s.modes.includes('all') && <p class="muted" style={{ margin: 0 }}>This machine allows security updates only.</p>}
         {list.length > 0 && <ul class="pkg-preview">{list.slice(0, 10).map((p) => <li key={p.name}><span class="mono">{p.name}</span> <span class="faint">{p.to}</span></li>)}{list.length > 10 && <li class="faint">and {list.length - 10} more</li>}</ul>}
         {restartOnly ? null : s.reboots === false ? <p class="muted" style={{ margin: 0 }}>This machine never restarts from BmhDrives{s.reboot?.required ? ': restart it yourself afterwards' : ''}.</p> : <SwitchRow title="Restart If Needed" desc={s.guests ? `Its ${s.guests} VM${s.guests === 1 ? '' : 's'} and container${s.guests === 1 ? '' : 's'} stop for the restart.` : null} checked={reboot} onChange={setReboot} />}
+        {canSnap && <SwitchRow title="Take a Snapshot First" desc={`A ZFS snapshot of ${s.snapshot}, so a bad update can be rolled back. BmhDrives keeps its 3 newest.`} checked={snap} onChange={setSnap} />}
         {count > 0 && <Precheck hostId={s.id} mode={mode} />}
         {held ? (
           <div class="notice negative held-notice">

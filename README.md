@@ -91,7 +91,7 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 **For your machines**
 - **Updates and vulnerabilities in one place.** Every host's waiting updates, which are for security, which known vulnerabilities (CVEs) affect it, and whether it needs a restart.
 - **Install from BmhDrives** on hosts that allow it: one host, Update All in turn with a test host first, or Automatic Updates on a schedule.
-- **Safety nets.** New versions are checked for known vulnerabilities before anything installs, Proxmox and other ZFS hosts get a snapshot first, and quiet times keep installs out of your working hours.
+- **Safety nets.** New versions are checked for known vulnerabilities before anything installs, Proxmox and other ZFS hosts can take a snapshot first, and quiet times keep installs out of your working hours.
 - **A security score** for every host, from its updates and two dozen read-only checks of how it's set up.
 
 **For you**
@@ -500,7 +500,7 @@ Each host keeps its schedule on its own Updates tab afterwards, where you can ch
 Under **Settings → General → Updates**:
 
 - **Hold Updates That Bring.** Before anything installs, manually, with Update All or on a schedule, BmhDrives asks osv.dev about the **new versions** (Debian, Ubuntu and Alpine). A run holds back when they would bring in a vulnerability at the level you pick: a known exploited one (the default), exploited or critical, or exploited, critical or high. Nothing installs; the run names what it found and you're notified. **Also Hold For Ones Already Installed** holds when the new versions still carry one (on Debian this can hold most updates, since many holes have no fix yet). **Install Anyway** in the install window goes ahead.
-- **Snapshot Before Updating** (on by default). On a host whose system disk is on ZFS, such as Proxmox installed on ZFS, BmhDrives takes a snapshot just before installing. Its name shows in the run's output, with the command to roll back, such as `zfs rollback -r rpool/ROOT/pve-1@bmhdrives-20261224-221000`. Run it from a rescue shell with the pool imported, never on the running system, then restart. On Proxmox a rollback also takes `/etc/pve` (VM and container settings) back to that time, and a kernel installed since stays on the boot partition: run `proxmox-boot-tool refresh` once it's up. A run with nothing to install takes no snapshot, so it doesn't push out a useful one. It keeps its 3 newest snapshots of each system disk and never touches yours. If the snapshot can't be taken, nothing installs. Containers install without one, since only their host can take it. Needs agent 1.0.9 or newer.
+- **Snapshot Before Updating** (off by default). On a host whose system disk is on ZFS, such as Proxmox installed on ZFS, BmhDrives can take a snapshot just before installing. When you install on one host, the Take a Snapshot First switch chooses each time, and this setting sets whether it starts on. Update All and scheduled updates follow this setting. Its name shows in the run's output, with the command to roll back, such as `zfs rollback -r rpool/ROOT/pve-1@bmhdrives-20261224-221000`. Run it from a rescue shell with the pool imported, never on the running system, then restart. On Proxmox a rollback also takes `/etc/pve` (VM and container settings) back to that time, and a kernel installed since stays on the boot partition: run `proxmox-boot-tool refresh` once it's up. A run with nothing to install takes no snapshot, so it doesn't push out a useful one. It keeps its 3 newest snapshots of each system disk and never touches yours. If the snapshot can't be taken, nothing installs. Containers install without one, since only their host can take it. Needs agent 1.0.9 or newer.
 - **Quiet Times.** Hours, on the days you choose (every day, weekdays, weekends or chosen days), when no host installs or restarts on its own, such as work hours or the evening. Scheduled updates that come due wait until it ends, and so does the rest of an Update All that tests one host first. An install you start manually still runs, and the Updates page says when a quiet time is on.
 - **Check Every Host For Updates**: Every Hour, Every 6 Hours, Twice A Day, Every Day, or Custom (every so many hours, or up to 8 set times).
 - **Security Updates Reminder**: a notification when security updates have waited this long (7 days by default).
@@ -985,7 +985,7 @@ Most of these are under **Settings → General**; the table says where the other
 | Mark Exploited Vulnerabilities | On | CISA's list, once a day. |
 | Check Every Host For Updates | Every 6 hours | Every so many hours (1 to 168), or at set times of day. |
 | Hold Updates That Bring | A known exploited vulnerability | Or exploited or critical, or exploited, critical or high, or never. |
-| Snapshot Before Updating | On | A ZFS snapshot of the system disk before each install, where the disk is on ZFS. |
+| Snapshot Before Updating | Off | A ZFS snapshot of the system disk before Update All and scheduled installs, where the disk is on ZFS, and whether Take a Snapshot First starts on when you install on one host. |
 | Quiet Times | None | When no host installs or restarts on its own. |
 | Send A Weekly Summary | Off | Monday at 9:00 AM when on. |
 | Flag A Check Older Than | 2 days | |

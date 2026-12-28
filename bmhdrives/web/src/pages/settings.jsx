@@ -227,7 +227,7 @@ function Prefs({ s, onSaved }) {
         <SwitchRow title="Mark Exploited Vulnerabilities" desc="From CISA’s daily list. Those hosts show as Vulnerable." checked={f.kevLookups} onChange={set('kevLookups')} />
         <CheckSchedule f={f} setF={setF} next={dirty ? null : s.next_check} />
         <HoldUpdates f={f} set={set} />
-        <SwitchRow title="Snapshot Before Updating" desc="On a host whose system disk is on ZFS, such as Proxmox, BmhDrives takes a snapshot just before installing, so a bad update can be rolled back. It keeps its 3 newest." checked={f.updatesSnapshot} onChange={set('updatesSnapshot')} />
+        <SwitchRow title="Snapshot Before Updating" desc="On a host whose system disk is on ZFS, such as Proxmox, take a snapshot just before installing, so a bad update can be rolled back. This sets what Update All and scheduled updates do, and whether Take a Snapshot First starts on when you install on one host. Containers never take one. BmhDrives keeps its 3 newest." checked={f.updatesSnapshot} onChange={set('updatesSnapshot')} />
         <QuietTimes f={f} setF={setF} until={s.quiet_until} />
         <div class="form-grid">
           <Field label="Flag A Check Older Than">{(id) => <Num id={id} value={f.updatesStaleDays} onInput={set('updatesStaleDays')} unit="days" />}</Field>

@@ -9,6 +9,13 @@ Two new alert channels and a burn-in for new drives. Agent 1.0.12: update it fro
 - **Burn-in for new drives.** On a drive's Self-Tests tab, Start Burn-In runs a short self-test, a surface scan, then a long self-test, one after the other, and gives a pass or fail: it fails if a step fails, or the drive gets new bad sectors, pending sectors or media errors on the way. Interface errors, a run hotter than the drive's limit and bad sectors it already had are noted. You're notified when it ends, whether it passed, failed or stopped: A burn-in passes, fails or stops is turned on for every channel, the ones you already have included, and a new drive's notification now suggests one.
 - **Surface scans, read-only or write.** The read-only scan reads every block and keeps what's on the drive. The write scan, one pass or four patterns, erases the drive: it takes an administrator, your password and the drive's serial number typed in. BmhDrives refuses it on a drive that's mounted or in a pool or array, from the host's last report, and the host checks again just before it writes, including that the drive at that name still has that serial number. Scans run on Linux with badblocks, on BmhDrives' own machine or with agent 1.0.12. On an agent's host, write scans are off until the host allows them with BMHDRIVES_WRITE_SCANS=allow (write_scans in the Home Assistant agent app), so a server someone took over can't wipe its drives.
 
+## 1.0.16 (2026-12-28)
+
+Agent 1.0.11, unchanged.
+
+**Changes**
+- **You choose whether to take a snapshot.** Installing on one host now has a Take a Snapshot First switch, shown only where a snapshot can be taken: a host whose system disk is on ZFS, such as Proxmox. Containers never show it. Snapshot Before Updating in Settings now sets whether that switch starts on, and what Update All and scheduled updates do. It's now off by default: if you had left it on, it's off after this update, and you can turn it on again in Settings, under Updates.
+
 ## 1.0.15 (2026-12-28)
 
 Fixes from a second review, two of them for changes in 1.0.14. Agent 1.0.11, unchanged.
