@@ -11,6 +11,7 @@ Fixes from a second review, two of them for changes in 1.0.14. Agent 1.0.11, unc
 - **A late result in a stopped Update All says so.** When the test host, or another host, went quiet and its "installed" came later, the notification now says how many hosts weren't updated, and to start them again from Update All.
 - **Scheduled updates don't run hours late.** After BmhDrives was off, a 03:00 update with Restart If Needed could install and restart at midday. One more than 3 hours late (counted from the end of a quiet time that held it) waits for its next time, and you're told.
 - **Restoring an uploaded backup uses less memory.** The file is written to disk as it arrives, and a second upload during a restore is turned away before it's read.
+- **The Docker images publish again.** The 1.0.13 and 1.0.14 images never published: building the web app under arm64 emulation crashed, and the build hung until GitHub stopped it. The web app is now built once, natively, and a hung build stops after 30 minutes. Pull requests build both amd64 and arm64, so this shows up before a release.
 - **Set Up Updates keeps the agent key out of the process list.** BmhDrives passes it to the installer in its environment, which only root reads. The command it shows to run by hand still has it.
 
 ## 1.0.14 (2026-12-27)
