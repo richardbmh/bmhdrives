@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.16 (2026-12-28)
+
+Agent 1.0.11, unchanged.
+
+**Changes**
+- **You choose whether to take a snapshot.** Installing on one host now has a Take a Snapshot First switch, shown only where a snapshot can be taken: a host whose system disk is on ZFS, such as Proxmox. Containers never show it. Snapshot Before Updating in Settings now sets whether that switch starts on, and what Update All and scheduled updates do. It's now off by default: if you had left it on, it's off after this update, and you can turn it on again in Settings, under Updates.
+
 ## 1.0.15 (2026-12-28)
 
 Fixes from a second review, two of them for changes in 1.0.14. Agent 1.0.11, unchanged.

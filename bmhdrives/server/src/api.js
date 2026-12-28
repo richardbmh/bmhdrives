@@ -703,10 +703,10 @@ router.post('/api/hosts/:id/os-update', role('admin'), async (req) => {
   const target = await db.get('SELECT id FROM hosts WHERE id = ?', [req.params.id]);
   if (!target) throw new HttpError(404, 'That host wasn’t found.');
   await installStepUp(req);
-  const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username, anyway: b.anyway === true });
+  const run = await updates.requestRun(req.params.id, { mode: b.mode, reboot: b.reboot, confirm: b.confirm, by: req.user?.username, anyway: b.anyway === true, snapshot: typeof b.snapshot === 'boolean' ? b.snapshot : null });
   const h = await db.get('SELECT name FROM hosts WHERE id = ?', [req.params.id]);
   const restartOnly = run.before_pending === 0 && run.reboot === 'if-needed';
-  await audit({ req, action: 'host.os_update', entity_type: 'host', entity_id: req.params.id, summary: restartOnly ? `Restarted ${h.name}, with nothing to install` : `Started ${run.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${run.reboot === 'if-needed' ? ', restarting if needed' : ''}` });
+  await audit({ req, action: 'host.os_update', entity_type: 'host', entity_id: req.params.id, summary: restartOnly ? `Restarted ${h.name}, with nothing to install` : `Started ${run.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${run.reboot === 'if-needed' ? ', restarting if needed' : ''}${run.take_snapshot === 1 ? ', with a snapshot first' : ''}` });
   return { run };
 });
 // Updates for the machine BmhDrives runs on (not Home Assistant): install the updates-only agent there.
