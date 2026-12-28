@@ -61,7 +61,7 @@ const NOISY = new Set(['9', '12', '190', '194', '231', '233', '241', '242', '243
   'data_units_read', 'data_units_written', 'host_reads', 'host_writes', 'controller_busy_time', 'unsafe_shutdowns', 'warning_temp_time', 'critical_comp_time',
   'read_errors_corrected_by_eccfast', 'write_errors_corrected_by_eccfast', 'read_total_errors_corrected', 'write_total_errors_corrected',
   'read_correction_algorithm_invocations', 'write_correction_algorithm_invocations', 'read_errors_corrected_by_eccdelayed', 'write_errors_corrected_by_eccdelayed']);
-export const meaningful = (attrs) => Object.fromEntries(Object.entries(attrs || {}).filter(([k]) => !NOISY.has(k)));
+const meaningful = (attrs) => Object.fromEntries(Object.entries(attrs || {}).filter(([k]) => !NOISY.has(k)));
 
 export async function ingestReport(host, report) {
   const now = Date.now();

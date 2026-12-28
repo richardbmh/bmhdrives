@@ -27,7 +27,6 @@ import * as updates from './updates.js';
 import * as summary from './summary.js';
 import { replacementPlan } from './planner.js';
 import * as hostAgent from './host-agent.js';
-import * as scrutiny from './scrutiny.js';
 import * as burnin from './burnin.js';
 import fs from 'node:fs';
 
@@ -896,27 +895,6 @@ router.put('/api/channels/:id', role('admin'), async (req) => {
   await audit({ req, action: 'channel.update', entity_type: 'channel', entity_id: before.id, summary: `Updated alert channel “${c.name}”` });
   return { channel: publicChannel(await db.get('SELECT * FROM channels WHERE id = ?', [before.id])) };
 });
-// ---- import from Scrutiny ------------------------------------------------------------------------------
-router.get('/api/scrutiny', role('admin'), async () => scrutiny.importState());
-router.post('/api/scrutiny/preview', role('admin'), async (req) => {
-  const b = await readJson(req);
-  if (overLimit(`scrutiny|${req.user.id}`, 30, 600000)) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
-  return scrutiny.preview(b.url);
-});
-router.post('/api/scrutiny/import', role('admin'), async (req) => {
-  const b = await readJson(req);
-  if (overLimit(`scrutiny|${req.user.id}`, 30, 600000)) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
-  const out = await scrutiny.importHistory(b.url, Array.isArray(b.ids) ? b.ids.slice(0, 300) : null, req.user.username);
-  const done = out.results.filter((r) => r.readings || r.temps);
-  await audit({ req, action: 'scrutiny.import', summary: `Imported history from Scrutiny at ${out.url}: ${done.length} drive${done.length === 1 ? '' : 's'}, ${done.reduce((n, r) => n + r.readings, 0)} readings, ${done.reduce((n, r) => n + r.temps, 0)} temperatures` });
-  return out;
-});
-router.delete('/api/scrutiny/import', role('admin'), async (req) => {
-  const out = await scrutiny.removeImported();
-  await audit({ req, action: 'scrutiny.remove', summary: `Removed the history imported from Scrutiny (${out.readings} readings, ${out.temps} temperatures)` });
-  return out;
-});
-
 // Telegram: the chats that messaged this bot lately, so nobody has to dig the chat id out of a URL.
 router.post('/api/channels/telegram-chats', role('admin'), async (req) => {
   const b = await readJson(req);

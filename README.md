@@ -49,7 +49,6 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 - [Grades](#grades) and [trends](#trends)
 - [Hosts, pools and bays](#hosts-pools-and-bays)
 - [The Replacement Plan](#the-replacement-plan) and [warranties](#warranty-and-drive-details)
-- [Import from Scrutiny](#import-from-scrutiny)
 
 **Part 3. Updates and security**
 - [The Updates page](#the-updates-page) and [a host's updates](#a-hosts-updates)
@@ -86,7 +85,6 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 - **Trends that look ahead.** From each drive's own history, BmhDrives works out when it will cross into a worse grade at its current pace: *Unhealthy in about 5 weeks at this pace*.
 - **Self-tests from anywhere,** manually or on a schedule, without waking a sleeping hard drive unless you say so.
 - **Burn in new drives** with a short self-test, a surface scan and a long self-test, and get a pass or fail.
-- **Bring your Scrutiny history.** Import each drive's history from Scrutiny, matched by serial number.
 - **A Replacement Plan** that lists every drive by when it will likely need replacing, with its warranty and the storage to buy.
 - **Pools, RAID and bays.** ZFS pools and Linux RAID with their health, how full each volume is, and each host drawn as it looks, with every bay lit by its drive's health.
 
@@ -307,7 +305,7 @@ Before a new drive holds data, burn it in: open its **Self-Tests** tab and selec
 | **Write, One Pass** | Writes random data to every block and reads it back | **Yes** |
 | **Write, Four Patterns** | Writes and reads back four patterns: the most thorough, and about four times as long | **Yes** |
 
-The burn-in **fails** if a step fails or a block reads back wrong, or if the drive gets new reallocated, pending or uncorrectable sectors, or new NVMe media errors, on the way. New interface (CRC) errors, usually a cable, a run hotter than the drive's temperature limit, and bad sectors it already had are noted, and it can still pass. The Self-Tests tab shows each step with its progress and then the result, line by line. **A burn-in passes, fails or stops** is a notification ticked for a new channel. While a burn-in runs, no other self-test starts on that drive, and **Stop Burn-In** stops it.
+The burn-in **fails** if a step fails or a block reads back wrong, or if the drive gets new reallocated, pending or uncorrectable sectors, or new NVMe media errors, on the way. New interface (CRC) errors, usually a cable, a run hotter than the drive's temperature limit, and bad sectors it already had are noted, and it can still pass. The Self-Tests tab shows each step with its progress and then the result, line by line. **A burn-in passes, fails or stops** sends a notification to your channels when it ends: it's ticked for new channels, and was turned on for the ones you had when you updated to 1.0.17. While a burn-in runs, no other self-test starts on that drive, and **Stop Burn-In** stops it.
 
 **The write scan erases everything on the drive.** Only an administrator can start one, with their password and the drive's serial number typed in. BmhDrives refuses it on a drive its host's last report shows in a pool or array or mounted, and the host checks again just before it writes: it refuses a drive with anything mounted, part of a ZFS pool, RAID array, LVM or an encrypted volume, used as swap, or held by the system, and a drive whose serial number isn't the one you chose (a name like `/dev/sdb` can move to another drive after a restart). If an old drive still carries an earlier pool's label, clear it with `wipefs` first.
 
@@ -395,18 +393,6 @@ Each row shows why, and the warranty, with **Claim Under Warranty** when a drive
 ## Warranty and drive details
 
 Each drive's **Details & Warranty** tab holds a **name** (such as *Tank A*, shown instead of the model everywhere), a **location**, the **purchase date**, **seller** and **price**, the **warranty** in months or as an end date, and **notes**. When a warranty ends within the **Warranty Reminder** (30 days by default), the drive gets a badge with the days left and a **Warranty** notification goes out once.
-
-## Import from Scrutiny
-
-Coming from [Scrutiny](https://github.com/AnalogJ/scrutiny)? Bring each drive's history with it. Under **Settings → Connections → Import From Scrutiny** (administrators):
-
-1. Enter the address you open Scrutiny at, such as `http://192.168.1.20:8080`, and select **Find Drives**.
-2. Each of Scrutiny's drives is shown beside the drive in BmhDrives with the same serial number (or WWN, for a drive without one). Add the hosts first, so their drives are there.
-3. Untick any you'd rather leave, and select **Import History**.
-
-What Scrutiny saw before BmhDrives first read each drive comes in: its attributes, power-on hours and temperatures, one reading a day plus any day a sector count changed. After that, BmhDrives has its own readings, so nothing is counted twice, and importing again adds only what's new. The drive's charts and its [trends](#trends) use the imported history straight away, and growth since then counts toward its grade. It keeps as long as your own history does (**Attribute History** and **Temperatures** under **Keep History**, in **Settings → General**). **Remove Imported History** takes it all out again, and BmhDrives' own readings stay.
-
-BmhDrives only reads Scrutiny (`/api/summary` and each drive's details), works with Scrutiny 0.8 and newer, and doesn't follow redirects. Scrutiny behind a password isn't supported.
 
 ---
 
@@ -873,7 +859,6 @@ No listening port. Each agent connects out to the server's port 8443 (or 8097 fo
 | The server | `discord.com`, `api.telegram.org` (443) | Discord and Telegram notifications |
 | The server | The ntfy or Gotify server you set (`ntfy.sh` on 443 by default for ntfy) | ntfy and Gotify notifications |
 | The server | The webhook address you set | Webhook notifications |
-| The server | The Scrutiny address you enter | Only when you import from Scrutiny |
 | The server | Home Assistant (for example port 8123), or the Supervisor inside the app | Home Assistant notifications, and offering the integration |
 | The server | `api.osv.dev` (443) | Vulnerability lookups: package names and versions only, cached a day; off in Settings |
 | The server | `www.cisa.gov` (443) | CISA's known exploited list, once a day; off in Settings |

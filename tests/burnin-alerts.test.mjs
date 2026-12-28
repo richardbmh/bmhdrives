@@ -1,6 +1,5 @@
-// ntfy and Gotify channels, importing a drive's history from Scrutiny, and a guided burn-in with a surface
-// scan. Its own server, with this server's own drives played by fake smartctl, badblocks and lsblk, a fake
-// ntfy and Gotify, and a fake Scrutiny.
+// ntfy and Gotify channels, and a guided burn-in with a surface scan. Its own server, with this server's own
+// drives played by fake smartctl, badblocks and lsblk, and a fake ntfy and Gotify.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -14,7 +13,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bmhdrives-burnin-'));
 const port = 25500 + Math.floor(Math.random() * 2000);
 const base = `http://127.0.0.1:${port}`;
 const PW = 'fresh-secret-pw-3';
-const DAY = 86400000;
 let server; let admin; let serverLog = ''; let fake; let fakeUrl;
 const got = []; // what the fake ntfy and Gotify received
 
@@ -27,14 +25,6 @@ async function call(p, { method = 'GET', body, token } = {}) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out\n${serverLog.slice(-3000)}`); await sleep(300); } };
 
-// Scrutiny's answers: one drive that's also in BmhDrives (by serial), one that isn't.
-const ATA_SERIAL = '9RK1XXXX';
-const now = Date.now();
-const iso = (t) => new Date(t).toISOString();
-function scrutinyResult(t, realloc, temp) {
-  return { date: iso(t), device_wwn: '0x5000cca2649b4bd7', temp, power_on_hours: 20000 + Math.round((t - now) / 3600000), power_cycle_count: 40, attrs: { 5: { attribute_id: 5, value: 100, thresh: 5, worst: 100, raw_value: realloc }, 9: { attribute_id: 9, value: 98, raw_value: 20000 }, 194: { attribute_id: 194, value: 60, raw_value: temp }, 199: { attribute_id: 199, value: 200, raw_value: 0 } } };
-}
-
 before(async () => {
   fake = http.createServer((req, res) => {
     let body = '';
@@ -42,18 +32,6 @@ before(async () => {
     req.on('end', () => {
       if (req.url === '/' || req.url === '/message') { got.push({ url: req.url, headers: req.headers, body: JSON.parse(body || '{}') }); res.end('{}'); return; }
       if (req.url === '/refuse/') { res.statusCode = 403; res.end('{"error":"forbidden"}'); return; }
-      if (req.url === '/api/summary') {
-        res.end(JSON.stringify({ success: true, data: { summary: {
-          '0x5000cca2649b4bd7': { device: { wwn: '0x5000cca2649b4bd7', serial_number: ATA_SERIAL, model_name: 'WDC WD140EDFZ-11A0VA0', device_protocol: 'ATA', device_name: 'sda', host_id: 'old-nas' }, smart: { collector_date: iso(now - DAY), temp: 33, power_on_hours: 20000 } },
-          '0x5000000000000001': { device: { wwn: '0x5000000000000001', serial_number: 'NOT-IN-BMH', model_name: 'Other Drive', device_protocol: 'ATA' } },
-        } } }));
-        return;
-      }
-      if (req.url.startsWith('/api/device/0x5000cca2649b4bd7/details')) {
-        // Newest first, as Scrutiny sends them: one after BmhDrives first read the drive (left out), three days before it.
-        res.end(JSON.stringify({ success: true, data: { device: { device_protocol: 'ATA' }, smart_results: [scrutinyResult(now + 3600000, 2, 35), scrutinyResult(now - 1 * DAY, 1, 34), scrutinyResult(now - 2 * DAY, 0, 33), scrutinyResult(now - 3 * DAY, 0, 32)] } }));
-        return;
-      }
       res.statusCode = 404; res.end('{}');
     });
   });
@@ -130,38 +108,6 @@ test('Gotify: the app token in its header, a priority and a click that opens Bmh
   assert.equal(moved.status, 400);
 });
 
-// ---- Scrutiny ----------------------------------------------------------------------------------------
-test('Scrutiny: drives are matched by serial, and only the history from before BmhDrives read them comes in, marked, and can be taken out', async () => {
-  const sda = await driveBy('/dev/sda');
-  const p = await call('/api/scrutiny/preview', { method: 'POST', token: admin, body: { url: `${fakeUrl}/web/dashboard` } });
-  assert.equal(p.status, 200, JSON.stringify(p.data));
-  assert.equal(p.data.url, fakeUrl, 'Scrutiny’s own page is taken off the address');
-  const matched = p.data.drives.find((d) => d.serial === ATA_SERIAL);
-  assert.equal(matched.match.drive_id, sda.id);
-  assert.equal(p.data.drives.find((d) => d.serial === 'NOT-IN-BMH').match, null);
-  assert.equal((await call('/api/scrutiny/preview', { method: 'POST', token: admin, body: { url: 'http://user:pw@example.com' } })).status, 400, 'no password in the address');
-
-  const i = await call('/api/scrutiny/import', { method: 'POST', token: admin, body: { url: fakeUrl } });
-  assert.equal(i.status, 200, JSON.stringify(i.data));
-  const r = i.data.results.find((x) => x.drive_id === sda.id);
-  assert.equal(r.readings, 3, 'one a day, the reading after BmhDrives started left out');
-  assert.equal(r.temps, 3);
-  assert.ok(r.from < r.to && r.to < now);
-  const h = (await call(`/api/drives/${sda.id}/history?days=30`, { token: admin })).data;
-  const old = h.readings.filter((x) => x.ts < now - 12 * 3600000);
-  assert.deepEqual(old.map((x) => x.attrs['5']), [0, 0, 1], 'ATA raw values, oldest first');
-  assert.ok(h.temps.some((t) => t.temp === 32));
-  // Again: nothing doubles up.
-  const again = await call('/api/scrutiny/import', { method: 'POST', token: admin, body: { url: fakeUrl } });
-  assert.equal(again.data.results.find((x) => x.drive_id === sda.id).readings, 0);
-  const st = (await call('/api/scrutiny', { token: admin })).data;
-  assert.equal(st.readings, 3); assert.equal(st.drives, 1); assert.equal(st.url, fakeUrl);
-  const del = await call('/api/scrutiny/import', { method: 'DELETE', token: admin });
-  assert.equal(del.data.readings, 3);
-  const after = (await call(`/api/drives/${sda.id}/history?days=30`, { token: admin })).data;
-  assert.ok(after.readings.length >= 1 && after.readings.every((x) => x.ts > now - 12 * 3600000), 'BmhDrives’ own readings stay');
-});
-
 // ---- burn-in -----------------------------------------------------------------------------------------
 // Reads the drives until the burn-in ends (this server reads its own drives every minute while a self-test runs).
 async function waitBurnin(driveId) {
@@ -190,6 +136,10 @@ test('burn-in: short self-test, read-only scan, long self-test, then a pass with
   const ev = (await call('/api/events?limit=50', { token: admin })).data.events.find((e) => e.kind === 'burnin_done');
   assert.match(ev.title, /^Burn-in passed: /);
   assert.match(ev.message, /It’s ready to hold data\./);
+  // And it reaches the channels: the ntfy channel made earlier sends it, as every channel does by default.
+  const sent = await until(() => got.find((x) => x.url === '/' && /^Done: Burn-in passed: /.test(x.body.title)), 30000);
+  assert.equal(sent.body.priority, 2);
+  assert.match(sent.body.message, /It’s ready to hold data\./);
 });
 
 test('burn-in: a write scan takes an administrator, the serial typed in and the password, and the host refuses it on a mounted drive', async () => {
