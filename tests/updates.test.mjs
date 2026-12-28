@@ -467,7 +467,7 @@ test('a real agent: checks with a stand-in package manager, installs over HTTPS 
     assert.deepEqual([s.allowed_there, s.drives_off, s.virt.kind], [true, true, 'vm']);
     assert.equal((await call(`/api/hosts/${made.data.host.id}`, { token: admin })).data.drives.length, 0, 'no drives, no smartctl');
     await call(`/api/hosts/${made.data.host.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
-    const r = await call(`/api/hosts/${made.data.host.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', reboot: 'never', confirm: 'real-ct' } });
+    const r = await call(`/api/hosts/${made.data.host.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', reboot: 'never', confirm: 'real-ct', snapshot: true } });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     const run = await until(async () => { const x = (await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run; return x.status === 'done' && x; }, 30000).catch((e) => { throw new Error(`${e.message}\n${agentLog}`); });
     assert.match(run.log, /Setting up libssl3 \(2\)/);
@@ -900,20 +900,33 @@ test('Test One Host First: the rest wait until it installs and reports again, an
   assert.ok((await call('/api/events?limit=20', { token: admin })).data.events.some((x) => x.title === 'Update All stopped after testing first-d'));
 });
 
-test('Quiet Times hold scheduled updates; Snapshot Before Updating is asked for where the system disk is on ZFS', async () => {
+test('Quiet Times hold scheduled updates; a snapshot is asked for where the system disk is on ZFS, when chosen', async () => {
   const bad = await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { quietTimes: [{ days: [9], from: '22:00', to: '07:00' }] } });
   assert.equal(bad.status, 400);
   const h = await newHost('zfs-pve');
   await call('/api/agent/updates', { method: 'POST', token: h.key, body: { ...CHECK, snapshot: 'rpool/ROOT/pve-1', virt: { kind: 'machine', type: null } } });
   await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
-  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.snapshot, 'rpool/ROOT/pve-1');
+  const sum = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary;
+  assert.deepEqual([sum.snapshot, sum.snapshot_default], ['rpool/ROOT/pve-1', false], 'can take one; off unless chosen');
   // A Proxmox CT's root is a ZFS dataset too, but only its host can snapshot it: not asked for.
   const ct = await newHost('zfs-ct');
   await call('/api/agent/updates', { method: 'POST', token: ct.key, body: { ...CHECK, snapshot: 'rpool/data/subvol-104-disk-0', virt: { kind: 'container', type: 'lxc' } } });
   assert.equal((await call(`/api/hosts/${ct.id}/updates`, { token: admin })).data.summary.snapshot, null);
-  const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve' } });
+  // Off by default: an install takes none unless Take a Snapshot First is ticked.
+  const r0 = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve' } });
+  const c0 = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
+  assert.equal(c0.args.snapshot, undefined, 'off by default');
+  await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: c0.id, ok: true, message: 'Started' } });
+  await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run: r0.data.run.id, offset: 0, log: 'done\n', done: true, exit: 0, ok: true, pending: 1, security: 1 } });
+  // A container can't take one even when asked.
+  await call(`/api/hosts/${ct.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true } });
+  await call(`/api/hosts/${ct.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-ct', snapshot: true } });
+  const cc = (await call('/api/agent/poll?wait=0', { token: ct.key })).data.commands.find((x) => x.action === 'os_update');
+  assert.equal(cc.args.snapshot, undefined, 'never in a container');
+  const r = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve', snapshot: true } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
   const cmd = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
-  assert.equal(cmd.args.snapshot, true);
+  assert.equal(cmd.args.snapshot, true, 'ticked in the dialog');
   await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: cmd.id, ok: true, message: 'Started' } });
   await call('/api/agent/os-update', { method: 'POST', token: h.key, body: { run: r.data.run.id, offset: 0, log: 'Snapshot taken: rpool/ROOT/pve-1@bmhdrives-20261224-221000\n', snapshot: 'rpool/ROOT/pve-1@bmhdrives-20261224-221000', done: true, exit: 0, ok: true, pending: 0, security: 0 } });
   assert.equal((await call(`/api/update-runs/${r.data.run.id}`, { token: admin })).data.run.snapshot, 'rpool/ROOT/pve-1@bmhdrives-20261224-221000');
@@ -921,17 +934,17 @@ test('Quiet Times hold scheduled updates; Snapshot Before Updating is asked for 
   assert.equal(agent.snapshotName('rpool/ROOT/pve-1', new Date(2026, 11, 24, 22, 10, 5)), 'rpool/ROOT/pve-1@bmhdrives-20261224-221005');
   const names = ['rpool/ROOT/pve-1@manual', 'rpool/ROOT/pve-1@bmhdrives-1', 'rpool/ROOT/pve-1@bmhdrives-2', 'rpool/ROOT/pve-1@bmhdrives-3', 'rpool/ROOT/pve-1@bmhdrives-4', 'rpool/data@bmhdrives-1'];
   assert.deepEqual(agent.oldSnapshots(names, 'rpool/ROOT/pve-1'), ['rpool/ROOT/pve-1@bmhdrives-1']);
-  // Off in Settings: not asked for.
-  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { updatesSnapshot: false, quietTimes: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '00:00', to: '00:00' }] } });
-  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.snapshot, null);
+  // On in Settings: the dialog starts ticked, and unticking it takes none.
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { updatesSnapshot: true, quietTimes: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '00:00', to: '00:00' }] } });
+  assert.equal((await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.snapshot_default, true);
   // Quiet all day: the Updates page says until when, and an install by hand still runs.
   const ov = (await call('/api/updates', { token: admin })).data;
   assert.ok(ov.quiet_until > Date.now() + 3600000);
-  const r3 = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve' } });
+  const r3 = await call(`/api/hosts/${h.id}/os-update`, { method: 'POST', token: admin, body: { password: PW, mode: 'security', confirm: 'zfs-pve', snapshot: false } });
   assert.equal(r3.status, 200, JSON.stringify(r3.data));
   const c3 = (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update');
-  assert.equal(c3.args.snapshot, undefined, 'no snapshot once turned off');
-  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { updatesSnapshot: true, quietTimes: [] } });
+  assert.equal(c3.args.snapshot, undefined, 'unticked: none, though Settings has it on');
+  await call('/api/settings/prefs', { method: 'PUT', token: admin, body: { updatesSnapshot: false, quietTimes: [] } });
 });
 
 test('the weekly summary: drives, vulnerabilities, updates and the plan in one notification, sent on its day', async () => {

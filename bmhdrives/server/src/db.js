@@ -117,7 +117,7 @@ export const DEFAULT_PREFS = {
   securityWarnDays: 7,    // remind when security updates have waited this long (0: never)
   releaseCheck: true,     // ask GitHub twice a day whether a newer BmhDrives is out (read-only)
   quietTimes: [],         // when no host installs or restarts on its own: [{ days: [0-6], from: 'HH:MM', to: 'HH:MM' }] (server time)
-  updatesSnapshot: true,  // on a host whose system disk is on ZFS, take a snapshot just before installing
+  updatesSnapshot: false, // whether installs take a ZFS snapshot of the system disk first; the install dialog can choose each time
   weeklySummary: false,   // one notification a week: drive health, vulnerabilities, updates and the replacement plan
   weeklyDay: 1,           // 0 Sunday to 6 Saturday
   weeklyTime: '09:00',    // server time
