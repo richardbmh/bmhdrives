@@ -49,6 +49,7 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 - [Grades](#grades) and [trends](#trends)
 - [Hosts, pools and bays](#hosts-pools-and-bays)
 - [The Replacement Plan](#the-replacement-plan) and [warranties](#warranty-and-drive-details)
+- [Spares and warranty returns](#spares-and-warranty-returns), [failure rates by model](#failure-rates-by-model) and [power and spin-down](#power-and-spin-down)
 
 **Part 3. Updates and security**
 - [The Updates page](#the-updates-page) and [a host's updates](#a-hosts-updates)
@@ -61,6 +62,7 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 **Part 4. Stay informed**
 - [Notifications](#notifications) and [the weekly summary](#the-weekly-summary)
 - [Home Assistant](#home-assistant)
+- [Prometheus and Grafana](#prometheus-and-grafana)
 
 **Part 5. Run it well**
 - [Users, roles and two-factor sign-in](#users-roles-and-two-factor-sign-in)
@@ -87,6 +89,10 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 - **Burn in new drives** with a short self-test, a surface scan and a long self-test, and get a pass or fail.
 - **A Replacement Plan** that lists every drive by when it will likely need replacing, with its warranty and the storage to buy.
 - **Pools, RAID and bays.** ZFS pools and Linux RAID with their health, how full each volume is, and each host drawn as it looks, with every bay lit by its drive's health.
+- **Rebuild watch.** A resilver or RAID rebuild shows how far it has got and about when it ends, and you're told when it's done.
+- **Spares and warranty returns.** Keep a list of the drives on the shelf, see which one fits a drive to replace, and follow a return to its maker from To Send to Replaced.
+- **Failure rates by model.** Each hard drive is compared with its model in Backblaze's published Drive Stats, so a model that fails often stands out before the drive does.
+- **Power and spin-down.** How much of the time each hard drive sleeps, how often it spins up, and roughly what your drives draw and cost to run.
 
 **For your machines**
 - **Updates and vulnerabilities in one place.** Every host's waiting updates, which are for security, which known vulnerabilities (CVEs) affect it, and whether it needs a restart.
@@ -97,6 +103,7 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 **For you**
 - **Notifications** by email, Discord, Telegram, ntfy, Gotify, webhook or Home Assistant, and **a weekly summary**.
 - **Home Assistant devices** for every drive, with sensors and self-test buttons, if you use it.
+- **Prometheus metrics** for Grafana dashboards, read with an API key.
 - **Users and roles,** optional two-factor sign-in, an Activity log, encrypted backups and eleven themes.
 - **Nothing listens on your hosts.** Agents connect out to the server over HTTPS pinned to its key, and never write to a drive unless the host allows a burn-in's write scan.
 
@@ -365,6 +372,8 @@ Select a host on **Hosts** to open it. Its page shows what it runs, its processo
 
 <p align="center"><img src="docs/screenshot-host-settings.png" alt="A host's Settings tab (demo): its agent with Update, its reading options, and Turn Off, Replace Agent Key and Delete Host" width="900"></p>
 
+**Rebuilds.** While a ZFS pool resilvers or a Linux RAID array rebuilds, a line at the top of the Drives page and of the host's page says how far it has got and about how long is left, with a bar under its pool: *The tank pool on garage-nas: resilvering, 42% done, about 3 hr 10 min left*. The estimate is the host's own (zpool's *to go*, mdadm's *finish*) with agent 1.0.13 or later; with an older agent, BmhDrives works it out from how fast the percent moves between readings, after five minutes. When the rebuild ends, a **Rebuild Finished** notification says how long it took, how many errors it found and whether the pool is healthy again. A scrub or a RAID check shows its progress too, but its end isn't news.
+
 **Bays.** **Edit Bays** on a host's page draws the machine as it looks. Pick a preset (a desktop NAS with 2 to 8 bays, a 1U to 4U rack, or a PC) or set the bays yourself: how many, how many per row, upright or flat trays, 3.5″ or 2.5″, numbering and M.2 slots. Then click each bay and choose its drive (check the serial on the drive's label), or use **Fill Empty Bays In Order**.
 
 | Light | Meaning |
@@ -393,6 +402,34 @@ Each row shows why, and the warranty, with **Claim Under Warranty** when a drive
 ## Warranty and drive details
 
 Each drive's **Details & Warranty** tab holds a **name** (such as *Tank A*, shown instead of the model everywhere), a **location**, the **purchase date**, **seller** and **price**, the **warranty** in months or as an end date, and **notes**. When a warranty ends within the **Warranty Reminder** (30 days by default), the drive gets a badge with the days left and a **Warranty** notification goes out once.
+
+## Spares and warranty returns
+
+**Spares**, in the sidebar, keeps two lists. Operators and administrators can change them; viewers see them.
+
+- **On The Shelf**: the drives you keep ready, with their model, serial number, kind, size, where they are, and when and where you bought them. **Add Spare** adds one. When a host reports a drive with a spare's serial number, the spare moves to **In Use** by itself, with a link to the drive, and the **New Drive** notification says it was a spare. **Back On The Shelf** undoes that.
+- **Warranty Returns**: a drive on its way back to its maker. Start one with **Start A Return** here, or from a drive's **Details & Warranty** tab, which fills in its model, serial number and why. Each return moves through **To Send**, **Sent**, **Received By Maker**, **Replacement Shipped** and **Replaced** (or **Refused**), and keeps each step's date, the return number, both tracking numbers and the replacement's serial number. When a host reports the replacement, the return is marked **Replaced** by itself. Marking it Replaced yourself can put the replacement on the shelf as a spare.
+
+The **Replacement Plan** names the spare that fits each drive to replace now: the same kind, at least as large, the smallest such first, each spare offered once. Removing a spare or a return only removes the record: BmhDrives never touches a drive here.
+
+## Failure rates by model
+
+Backblaze publishes how often each hard drive model fails in its data centre. BmhDrives carries their lifetime table (through September 30, 2026: 27 models, 368,310 drives, a 1.41% yearly failure rate across all of them) and compares each of your hard drives with its model, matched by the model number smartctl reads:
+
+- **Fails often**: the model failed at least twice as often as Backblaze's average. The drive's page says so, with the figures, and the Drives page marks it *Model fails often* under its health. Keep backups current and a spare at hand.
+- **Reliable**: under half the average.
+- **Near the average**, or **too few drives to compare yet** (fewer than a million drive-days in the table).
+
+It never changes a drive's grade, since it's about the model, not your drive. Most consumer and NAS models (WD Red, IronWolf) aren't in Backblaze's fleet, so they show nothing. The figures are Backblaze's (see [Credits](#credits)); to bring in a newer table, see `tools/backblaze-rates.mjs`.
+
+## Power and spin-down
+
+A hard drive's **Overview** tab shows **Power**: how much of the last 7 days it was asleep, how many times a day it spins up (from its own Start/Stop Count), its estimated draw and what it costs a month. The Drives page adds up the draw and the cost for all your drives and counts the hard drives asleep now.
+
+- **Asleep** is known only where BmhDrives leaves sleeping drives asleep (**Leave Sleeping Drives Asleep**, on by default, or the host's own setting): a reading then tells awake from asleep without waking the drive. Elsewhere a drive is counted as always spinning.
+- **Spin-ups**: more than about 24 a day is marked as often, since each one wears a drive a little. A longer spin-down time on the host usually helps.
+- **Draw and cost** are estimates from **Settings → General → Power**: 6 W for a 3.5-inch hard drive spinning and 0.8 W asleep (a 2.5-inch one counts as a third), 1.5 W for an SSD and 3 W for an NVMe SSD, and your **Electricity Price** per kWh in your currency. Costs show once the price is set.
+- **Tell Me When A Hard Drive Stays Spinning For** (off by default) sends a notification when a watched hard drive hasn't spun down in that many days, once until it sleeps again. Turn it on if your hosts spin their drives down.
 
 ---
 
@@ -614,6 +651,48 @@ actions:
     data:
       title: "{{ trigger.event.data.title }}"
       message: "{{ trigger.event.data.message }}"
+```
+
+## Prometheus and Grafana
+
+BmhDrives serves Prometheus metrics at `/api/metrics`, so drive health can go on Grafana dashboards. Create an API key with access *View Only* under **Settings → Connections → API Keys**, then scrape with it as the bearer token:
+
+```yaml
+scrape_configs:
+  - job_name: bmhdrives
+    scheme: https
+    metrics_path: /api/metrics
+    authorization:
+      credentials: bdk_your_key_here
+    tls_config:
+      ca_file: /etc/prometheus/bmhdrives.pem   # from https://YOUR-SERVER:8443/api/tls/certificate
+    static_configs:
+      - targets: ['YOUR-SERVER:8443']
+```
+
+A read key can't change anything, and over plain HTTP (`scheme: http`, port 8097) the key still works, as for scripts. What's there:
+
+| Metric | Shows |
+|---|---|
+| `bmhdrives_drive_health` | 0 Healthy, 1 Replace Soon, 2 Unhealthy, for each drive |
+| `bmhdrives_drive_temperature_celsius`, `_power_on_hours`, `_power_cycles`, `_capacity_bytes`, `_read_bytes`, `_written_bytes` | The drive's readings |
+| `bmhdrives_drive_life_used_percent`, `_spare_percent` | SSD wear |
+| `bmhdrives_drive_reallocated_sectors`, `_pending_sectors`, `_uncorrectable_sectors`, `_crc_errors`, `_media_errors` | Damage counters |
+| `bmhdrives_drive_missing`, `_asleep`, `_self_test_running` | 1 or 0 |
+| `bmhdrives_drive_model_failure_rate_percent` | The model's yearly failure rate in Backblaze's Drive Stats |
+| `bmhdrives_drive_power_watts`, `_asleep_ratio`, `_spin_ups_per_day`, `_start_stop_count`, `_load_cycle_count` | Power and spin-down |
+| `bmhdrives_drives{health="…"}` | How many drives in each grade |
+| `bmhdrives_host_up`, `_last_report_timestamp_seconds`, `_updates_pending`, `_security_updates_pending`, `_restart_needed`, `_urgent_vulnerabilities` | Each host |
+| `bmhdrives_pool_healthy`, `_size_bytes`, `_used_bytes`, `_rebuilding`, `_scrubbing`, `_progress_percent`, `_progress_remaining_seconds` | Each pool and array |
+| `bmhdrives_spares_on_shelf`, `bmhdrives_warranty_returns_open`, `bmhdrives_power_watts`, `bmhdrives_power_cost_per_month` | Totals |
+
+Each drive's metrics carry `drive` (its ID, which never changes), `name`, `host`, `model`, `serial`, `type` and `device`; each pool's carry `host`, `pool` and `kind`. Virtual disks are left out. An alert rule for a drive that gets worse:
+
+```yaml
+- alert: DriveNeedsAttention
+  expr: bmhdrives_drive_health > 0
+  labels: { severity: warning }
+  annotations: { summary: "{{ $labels.name }} on {{ $labels.host }} needs attention" }
 ```
 
 ---
@@ -988,6 +1067,9 @@ Most of these are under **Settings → General**; the table says where the other
 | Snapshot Before Updating | Off | A ZFS snapshot of the system disk before Update All and scheduled installs, where the disk is on ZFS, and whether Take a Snapshot First starts on when you install on one host. |
 | Quiet Times | None | When no host installs or restarts on its own. |
 | Send A Weekly Summary | Off | Monday at 9:00 AM when on. |
+| Electricity Price / Currency | 0 / USD | Under **Power**. Costs show once a price per kWh is set. |
+| Hard Drive Spinning / Asleep, SSD, NVMe SSD | 6 W / 0.8 W, 1.5 W, 3 W | The estimates power is worked out from. A 2.5-inch hard drive counts as a third. |
+| Tell Me When A Hard Drive Stays Spinning For | 0 (off) | Days a watched hard drive may go without spinning down before you're told. |
 | Flag A Check Older Than | 2 days | |
 | Security Updates Reminder | 7 days | 0 turns it off. |
 | Check For New Versions | On | Under **About**. Asks GitHub for the latest BmhDrives release twice a day. |
@@ -1054,6 +1136,8 @@ The same link is at the bottom of the app's sidebar, under **Buy Me A Coffee**. 
 ## Credits
 
 BmhDrives builds on [Scrutiny](https://github.com/AnalogJ/scrutiny) by Jason Kulatunga (MIT license). It uses Scrutiny's SMART attribute descriptions, its failure-rate thresholds from [Backblaze's drive statistics](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), and its smartctl test data. See [NOTICE](NOTICE).
+
+The failure rates by model come from [Backblaze Drive Stats](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), Backblaze's lifetime hard drive failure rates through September 30, 2026, as published in [Backblaze Drive Stats for Q3 2026](https://www.backblaze.com/blog/backblaze-drive-stats-for-q3-2026/). Backblaze gives the data away on condition that it's cited and not sold; BmhDrives is free, and the figures are theirs.
 
 ## License
 

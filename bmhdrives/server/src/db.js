@@ -120,6 +120,13 @@ export const DEFAULT_PREFS = {
   updatesSnapshot: false, // whether installs take a ZFS snapshot of the system disk first; the install dialog can choose each time
   weeklySummary: false,   // one notification a week: drive health, vulnerabilities, updates and the replacement plan
   weeklyDay: 1,           // 0 Sunday to 6 Saturday
+  powerPrice: 0,          // electricity price per kWh (0: costs aren't shown)
+  powerCurrency: 'USD',   // ISO code the price is in
+  wattsHdd: 6,            // estimated draw of a 3.5-inch hard drive spinning (a 2.5-inch one: a third)
+  wattsHddAsleep: 0.8,    // and asleep
+  wattsSsd: 1.5,          // a SATA SSD
+  wattsNvme: 3,           // an NVMe drive
+  sleepAlertDays: 0,      // tell when a watched hard drive hasn't spun down in this many days (0: off)
   weeklyTime: '09:00',    // server time
 };
 

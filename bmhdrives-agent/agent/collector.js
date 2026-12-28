@@ -307,6 +307,15 @@ export function system() {
   };
 }
 
+// A Linux RAID array's recovery, resync, reshape or check, from the lines under it in /proc/mdstat:
+// "[==>....]  recovery = 12.6% (123/976) finish=85.3min speed=155000K/sec". Only the lines up to the next array count.
+export function mdProgress(after) {
+  const own = String(after || '').split(/\n(?=md\d+\s*:)/)[0];
+  const m = /(recovery|resync|reshape|check)\s*=\s*([\d.]+)%(?:.*?finish\s*=\s*([\d.]+)min)?/.exec(own);
+  if (!m) return { progress: null };
+  return { progress: m[2], sync: m[1], finish_min: m[3] ? Number(m[3]) : null };
+}
+
 // RAID arrays, ZFS pools and volumes with their usage. Best effort: whatever isn't available is left out.
 export async function storage() {
   const out = { volumes: [], pools: [], arrays: [] };
@@ -328,7 +337,7 @@ export async function storage() {
     for (const m of md.matchAll(/^(md\d+)\s*:\s*(\w+)(?:\s+\([\w-]+\))*\s+(raid\d+|linear)?\s*(.*)\n\s*(\d+) blocks.*?\[(\d+)\/(\d+)\]\s*\[([U_]+)\]/gm)) {
       out.arrays.push({
         name: m[1], state: m[2], level: m[3] || null, members: m[4].split(/\s+/).filter(Boolean).map((x) => `/dev/${x.replace(/\[\d+\].*$/, '')}`),
-        size: Number(m[5]) * 1024, devices: Number(m[6]), active: Number(m[7]), health: m[8].includes('_') ? 'degraded' : 'healthy', progress: (/(recovery|resync|reshape|check)\s*=\s*([\d.]+)%/.exec(md.slice(m.index, m.index + 400)) || [])[2] || null,
+        size: Number(m[5]) * 1024, devices: Number(m[6]), active: Number(m[7]), health: m[8].includes('_') ? 'degraded' : 'healthy', ...mdProgress(md.slice(m.index + m[0].length, m.index + m[0].length + 400)),
       });
     }
     const zl = await run('zpool', ['list', '-H', '-p', '-o', 'name,size,alloc,free,health'], { timeout: 20000 });
@@ -342,7 +351,9 @@ export async function storage() {
           let real = null; try { real = fs.realpathSync(x[1]); } catch { /* the link isn't visible here (a container) */ }
           return { path: x[1], state: x[2], disk: (uuid && diskOf.get(`uuid:${uuid.toLowerCase()}`)) || (real && diskOf.get(real)) || null };
         });
-        const scan = (/scan: (.+)/.exec(block) || [])[1] || null;
+        // The scan line, with the lines under it while a resilver or scrub runs ("…, 22.10% done, 03:21:10 to go").
+        const sm = /^\s*scan: (.+(?:\n[ \t]+(?![a-z]+:)\S.*)*)/m.exec(block);
+        const scan = sm ? sm[1].split('\n').map((x) => x.trim()).join('\n') : null;
         out.pools.push({ name, kind: 'zfs', size: Number(size), used: Number(alloc), free: Number(free), health: health.toLowerCase(), members, scan });
       }
     }

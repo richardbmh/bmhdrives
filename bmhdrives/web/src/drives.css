@@ -449,3 +449,13 @@ td.status-cell { min-width: 112px; }
 .burnin-steps li.bi-failed > svg, .burnin-report li.bi-line-fail > svg { color: var(--negative); }
 .burnin-steps li.bi-stopped > svg, .burnin-report li.bi-line-warn > svg { color: var(--warning); }
 .burnin-report { padding-top: 10px; border-top: 1px solid var(--rule); }
+
+/* A rebuild under way: its line, then the bar under it. */
+.rebuild-note { flex-wrap: wrap; }
+.rebuild-note .progress { flex-basis: 100%; margin-left: 30px; }
+.pool-progress { display: grid; gap: 6px; margin-top: 6px; }
+.pool-progress .pool-scan { margin: 0; }
+/* Spares put in a host, folded away under the shelf. */
+.spares-used { margin-top: var(--gap); }
+.spares-used summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.spares-used .plain-list li { display: flex; gap: 12px; align-items: center; }

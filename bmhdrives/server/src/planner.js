@@ -7,6 +7,7 @@
 import { db, prefs, parseJson } from './db.js';
 import { publicDrive } from './drives.js';
 import { duration } from './trends.js';
+import { shelfSpares, spareFor } from './spares.js';
 
 const DAY = 86400000;
 const HOURS_YEAR = 8766;
@@ -70,15 +71,25 @@ export async function replacementPlan(now = Date.now()) {
     const warranty = end == null ? null : { until: d.warranty_until, ended: end < now, covers: plan.when != null && plan.when <= end && end >= now };
     return {
       id: d.id, name: String(d.label || d.model || d.device || 'Drive').replace(/\s+/g, ' ').trim(), model: d.model && d.model.replace(/\s+/g, ' ').trim(), device: d.device, host_id: d.host_id, host_name: d.host_name, type: d.type, capacity: d.capacity, grade: d.grade,
-      missing: d.missing, power_on_hours: d.power_on_hours, wear_pct: d.wear_pct, ...plan, warranty,
+      missing: d.missing, power_on_hours: d.power_on_hours, wear_pct: d.wear_pct, ...plan, warranty, model_rate: d.model_rate,
     };
   });
   const RANK = { now: 0, aged: 1 };
   list.sort((a, b) => (RANK[a.basis] ?? 2) - (RANK[b.basis] ?? 2) || (a.when ?? Infinity) - (b.when ?? Infinity) || a.name.localeCompare(b.name));
+  // A spare on the shelf for each drive to replace now, the most urgent first, each spare offered once.
+  const shelf = await shelfSpares();
+  for (const x of list) {
+    if (!['now', 'aged'].includes(x.basis)) continue;
+    const s = spareFor(x, shelf);
+    if (!s) continue;
+    shelf.splice(shelf.indexOf(s), 1);
+    x.spare = { id: s.id, model: s.model, serial: s.serial, capacity: s.capacity, location: s.location };
+  }
   const year = now + 365 * DAY;
   return {
     drives: list,
     counts: { now: list.filter((x) => x.basis === 'now').length, aged: list.filter((x) => x.basis === 'aged').length, year: list.filter((x) => !['now', 'aged'].includes(x.basis) && x.when != null && x.when <= year).length, later: list.filter((x) => x.when != null && x.when > year).length, unknown: list.filter((x) => x.when == null).length },
     hdd_life_years: p.maxAgeYears > 0 ? p.maxAgeYears : HDD_LIFE_YEARS,
+    spares_on_shelf: (await shelfSpares()).length,
   };
 }

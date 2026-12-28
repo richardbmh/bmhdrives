@@ -179,7 +179,7 @@ async function poolChanges(host, after, drives = []) {
       const bad = (p.members || []).filter((m) => typeof m === 'object' && m.state && !/^(ONLINE|AVAIL|INUSE)$/i.test(m.state));
       const which = bad.map((m) => { const d = memberDrive(m, drives); return `${d ? `${d.label || d.model || d.device} (${d.device})` : m.disk || m.path}: ${String(m.state).toLowerCase()}`; });
       await emit('pool_degraded', { level: /faulted|unavail|removed|failed/i.test(health) ? 'critical' : 'warning', host, title: `${poolTitle(p)} on ${host.name} is ${health}`,
-        message: [which.join('\n'), p.scan ? `Last scrub: ${p.scan}` : null, 'Check it on the host, and replace the drive that is failing.'].filter(Boolean).join('\n') });
+        message: [which.join('\n'), p.scan ? `${/in progress/i.test(p.scan) ? 'Now' : 'Last scrub'}: ${String(p.scan).split('\n')[0]}` : null, 'Check it on the host, and replace the drive that is failing.'].filter(Boolean).join('\n') });
     } else if (told[p.name]) {
       await emit('pool_ok', { level: 'positive', host, title: `${poolTitle(p)} on ${host.name} is healthy again` });
     }
@@ -207,6 +207,8 @@ export async function receiveReport(host, report, ip = null, secure = null) {
   const sys = report.system || {};
   const now = Date.now();
   const wasOffline = host.offline;
+  // A resilver or rebuild under way gets its progress and estimate; one that has finished is news.
+  if (report.storage && typeof report.storage === 'object') await (await import('./rebuild.js')).trackRebuilds(host, report.storage, now).catch((e) => log.warn(`${host.name}: rebuild watch: ${e.message}`));
   await db.run(`UPDATE hosts SET hostname = ?, platform = ?, os = ?, arch = ?, agent_version = ?, smartctl = ?, ip = COALESCE(?, ip), system = ?, storage = COALESCE(?, storage),
     error = ?, last_seen = ?, last_report = ?, offline = 0 WHERE id = ?`, [
     String(sys.hostname || '').slice(0, 120) || null, String(sys.platform || '').slice(0, 40) || null, String(sys.os || '').slice(0, 120) || null, String(sys.arch || '').slice(0, 20) || null,
@@ -231,6 +233,8 @@ export async function receiveReport(host, report, ip = null, secure = null) {
   const fresh = await db.get('SELECT * FROM hosts WHERE id = ?', [host.id]);
   if (wasOffline) await emit('host_back', { level: 'positive', host: fresh, title: `${fresh.name} is reporting again` });
   const { anyRunning } = await ingestReport(fresh, report);
+  // Each drive's time awake and asleep, where the host leaves sleeping drives asleep.
+  await (await import('./power.js')).notePower(fresh, now).catch((e) => log.warn(`${fresh.name}: power: ${e.message}`));
   // A burn-in's surface scans: their progress, and the end of one moves the burn-in on.
   const B = await import('./burnin.js');
   if (Array.isArray(report.scans)) await B.ingestScans(fresh, report.scans.slice(0, 50)).catch((e) => log.warn(`${fresh.name}: burn-in: ${e.message}`));

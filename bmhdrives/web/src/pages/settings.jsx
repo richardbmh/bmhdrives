@@ -63,6 +63,9 @@ export function Appearance() {
   );
 }
 
+// Currencies for the electricity price, by ISO code.
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'BRL', 'ZAR', 'MXN', 'SGD', 'HKD'];
+
 // When every host checks for updates: a few presets, or every so many hours, or at set times (server time).
 const listOf = (x) => (x.length <= 1 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}`);
 const CHECK_PRESETS = [
@@ -221,6 +224,17 @@ function Prefs({ s, onSaved }) {
             {f.wakeHours !== 0 && <Field label="Wake Sleeping Drives Every">{(id) => <Num id={id} value={f.wakeHours} onInput={set('wakeHours')} unit="hours" />}</Field>}
           </div>
         </>}
+      </Section>
+      <Section title="Power" desc="Estimates for what the drives draw. A 2.5-inch hard drive counts as a third of these.">
+        <div class="form-grid">
+          <Field label="Electricity Price" help="Per kWh. 0: costs aren’t shown">{(id) => <Num id={id} value={f.powerPrice} onInput={set('powerPrice')} />}</Field>
+          <Field label="Currency">{(id) => <Select id={id} value={f.powerCurrency} onChange={(v) => set('powerCurrency')(v || 'USD')} options={CURRENCIES.includes(f.powerCurrency) ? CURRENCIES : [f.powerCurrency, ...CURRENCIES]} />}</Field>
+          <Field label="Hard Drive Spinning">{(id) => <Num id={id} value={f.wattsHdd} onInput={set('wattsHdd')} unit="W" />}</Field>
+          <Field label="Hard Drive Asleep">{(id) => <Num id={id} value={f.wattsHddAsleep} onInput={set('wattsHddAsleep')} unit="W" />}</Field>
+          <Field label="SSD">{(id) => <Num id={id} value={f.wattsSsd} onInput={set('wattsSsd')} unit="W" />}</Field>
+          <Field label="NVMe SSD">{(id) => <Num id={id} value={f.wattsNvme} onInput={set('wattsNvme')} unit="W" />}</Field>
+          <Field label="Tell Me When A Hard Drive Stays Spinning For" help="On hosts that leave sleeping drives asleep. 0: off">{(id) => <Num id={id} value={f.sleepAlertDays} onInput={set('sleepAlertDays')} unit="days" />}</Field>
+        </div>
       </Section>
       <Section title="Updates">
         <SwitchRow title="Look Up Vulnerabilities On osv.dev" desc="Sends package names and versions, never host names, to Google’s open database." checked={f.osvLookups} onChange={set('osvLookups')} />

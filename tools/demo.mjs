@@ -156,8 +156,11 @@ const HOSTS = [
     name: 'media-server', system: { hostname: 'media-server', platform: 'linux', os: 'Ubuntu 24.04.1 LTS', arch: 'x64', cpu: 'Intel(R) Core(TM) i5-12400', memory_bytes: 16e9 }, agent: { ...agentInfo('systemd', '0.5.0'), url: `http://10.0.0.20:${HTTP}`, pinned: false }, plain: true,
     drives: [
       drive('smart-ata.json', '/dev/sda', { model: 'WDC WD180EDGZ-11B2DA0', family: 'Western Digital Ultrastar DC HC550', bytes: 18 * TB, temp: 36, hours: 15800 }),
-      drive('smart-ata.json', '/dev/sdb', { model: 'WDC WD180EDGZ-11B2DA0', family: 'Western Digital Ultrastar DC HC550', bytes: 18 * TB, temp: 37, hours: 15796 }),
+      // A model Backblaze sees failing often, for the failure rates by model.
+      drive('smart-ata.json', '/dev/sdb', { model: 'ST14000NM0138-2H3101', family: 'Seagate Exos X14', bytes: 14 * TB, temp: 37, hours: 15796 }),
     ],
+    // Its mirror resyncs after a power cut, for the rebuild watch.
+    storage: { pools: [], volumes: [], arrays: [{ name: 'md0', state: 'active', level: 'raid1', size: 14e12, devices: 2, active: 2, health: 'healthy', members: ['/dev/sda1', '/dev/sdb1'], progress: '63.2', sync: 'resync', finish_min: 142.5 }] },
   },
   {
     name: 'studio-mac', system: { hostname: 'studio-mac', platform: 'macos', os: 'macOS 15.2', arch: 'arm64', cpu: 'Apple M2 Pro', memory_bytes: 32e9 }, agent: agentInfo('launchd'),
@@ -372,6 +375,30 @@ db3.prepare('UPDATE update_runs SET precheck = ? WHERE id = ?').run(JSON.stringi
   fixes: { total: 2, kev: 0, critical: 0, high: 1 }, fixed: [{ id: 'DEBIAN-CVE-2026-24515', package: 'expat', severity: 'high', kev: false }, { id: 'DEBIAN-CVE-2026-0567', package: 'gnutls28', severity: 'medium', kev: false }],
   checked: [{ name: 'libexpat1', from: '2.5.0-1+deb12u1', to: '2.5.0-1+deb12u2', security: true }, { name: 'libgnutls30', from: '3.7.9-2+deb12u3', to: '3.7.9-2+deb12u4', security: true }], remaining: [], introduced: [] }), 'ur_demo_pve');
 db3.close();
+
+// Spares on the shelf and a warranty return under way, and an electricity price.
+await call('/api/spares', { method: 'POST', body: { model: 'WDC WD140EDGZ-11B2DA2', serial: '9LG7Q1XA', type: 'hdd', capacity: 14 * TB, location: 'Office shelf', purchased_on: '2026-10-02', seller: 'B&H Photo', purchase_price: 219.99, warranty_months: 60 } });
+await call('/api/spares', { method: 'POST', body: { model: 'Samsung SSD 870 EVO 1TB', serial: 'S6PUNX0W118204', type: 'ssd', capacity: 1e12, location: 'Office shelf' } });
+{
+  const old = byHost('garage-nas').find((d) => d.device === '/dev/sdd');
+  const r = await call('/api/rmas', { method: 'POST', body: { drive_id: old.id, maker: 'HGST', rma_number: 'RMA 4471-2209', reason: 'Pending sectors and a failed self-test' } });
+  await call(`/api/rmas/${r.rma.id}`, { method: 'PUT', body: { status: 'sent', sent_on: date(now - 6 * DAY), tracking_out: '1Z84W7E20391845521' } });
+}
+await call('/api/settings/prefs', { method: 'PUT', body: { powerPrice: 0.16 } });
+// A week of sleep: the NAS's hard drives sleep most nights, the media server's never.
+{
+  const dbp = new DatabaseSync(path.join(data, 'bmhdrives.db'));
+  dbp.exec('PRAGMA busy_timeout = 5000');
+  const insW = dbp.prepare('INSERT OR REPLACE INTO power_days(drive_id, day, awake_s, asleep_s) VALUES(?,?,?,?)');
+  const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  for (const d of [...byHost('garage-nas'), ...byHost('media-server')].filter((x) => x.type === 'hdd')) {
+    for (let i = 0; i < 7; i++) {
+      const asleep = d.host_name === 'garage-nas' ? (8 + (i % 3)) * 3600 : 0;
+      insW.run(d.id, dayOf(now - i * DAY), 86400 - asleep, asleep);
+    }
+  }
+  dbp.close();
+}
 
 // Channels last, so nothing above is sent anywhere.
 await call('/api/channels', { method: 'POST', body: { kind: 'homeassistant', name: 'Phone', enabled: true, config: { service: 'notify.mobile_app_pixel_9' }, events: ['grade_worse', 'test_failed', 'host_offline', 'drive_missing', 'warranty', 'backup_failed'] } });

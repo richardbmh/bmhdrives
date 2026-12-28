@@ -32,6 +32,12 @@ In BmhDrives, open **Add Host**, pick what the host runs (Linux and Proxmox, mac
 
 Each drive's page says exactly which readings caused its grade. An attribute that's wrong for a particular drive model can be ignored on that drive.
 
+A hard drive's page also compares its model with Backblaze's published failure rates, and marks a model that fails often. That never changes the grade.
+
+## Prometheus
+
+Drive, host and pool metrics are at `/api/metrics`, for Grafana. Use a View Only API key (Settings → Connections → API Keys) as the bearer token. The scrape config is in the README.
+
 ## Credits
 
-BmhDrives builds on [Scrutiny](https://github.com/AnalogJ/scrutiny) by Jason Kulatunga (MIT license): its SMART attribute descriptions and its failure rates from Backblaze's published drive data.
+BmhDrives builds on [Scrutiny](https://github.com/AnalogJ/scrutiny) by Jason Kulatunga (MIT license): its SMART attribute descriptions and its failure rates from Backblaze's published drive data. The failure rates by model are from [Backblaze Drive Stats](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data) (source: Backblaze).

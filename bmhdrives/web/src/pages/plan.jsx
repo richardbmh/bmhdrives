@@ -58,7 +58,7 @@ export function Plan() {
                       <td class="hide-sm muted">{d.host_name}</td>
                       <td class="right num hide-sm">{d.capacity ? bytes(d.capacity, 0) : '—'}</td>
                       <td><When d={d} /></td>
-                      <td class="hide-sm wrap muted">{d.why || '—'}</td>
+                      <td class="hide-sm wrap muted">{d.why || '—'}{d.spare && <span class="sub">Spare on the shelf: {d.spare.model || 'a drive'}{d.spare.capacity ? `, ${bytes(d.spare.capacity, 0)}` : ''}{d.spare.location ? ` (${d.spare.location})` : ''}</span>}{d.model_rate?.level === 'high' && <span class="sub">This model failed {d.model_rate.afr.toFixed(2)}% a year at Backblaze, {d.model_rate.ratio} times their average</span>}</td>
                       <td><Warranty w={d.warranty} /></td>
                     </tr>
                   ))}
@@ -68,6 +68,7 @@ export function Plan() {
           </div>
         </div>
       )}
+      {q.data.spares_on_shelf === 0 && counts.now > 0 && <p class="muted" style={{ marginTop: 12 }}>No spare on the shelf. <a href="#/spares">Add the spares you have</a> to see which one fits each drive.</p>}
       <p class="faint" style={{ marginTop: 12 }}>Dates come from each drive’s health, its trends at their current rate, and for hard drives {life} years powered on, when failure rates start to climb. Set your own age in Settings → General → Age Limit.</p>
     </>
   );

@@ -141,6 +141,8 @@ const { checkRelease } = await import('./release.js');
 every(12 * 3600000, () => checkRelease().catch((e) => log.warn(`release check: ${e.message}`)), lastVersion !== config.version ? 15000 : 2 * 60000);
 regradeAll().catch((e) => log.warn(`grading again: ${e.message}`));
 every(6 * 3600000, () => warrantyCheck().catch((e) => log.warn(`warranty check: ${e.message}`)), 5 * 60000);
+const { sleepCheck } = await import('./power.js');
+every(12 * 3600000, () => sleepCheck().catch((e) => log.warn(`spin-down check: ${e.message}`)), 10 * 60000);
 const { dailyBackup } = await import('./backup.js');
 const { emit } = await import('./events.js');
 every(5 * 60000, () => dailyBackup().catch((e) => {

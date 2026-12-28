@@ -7,7 +7,7 @@ import { JoinRequests } from '../joins.jsx';
 import { HostLogo, HostIcon } from '../brands.jsx';
 import { useApp, useLoad, Empty, GRADE, Seg, bytes, age, temp, ago, dateStr, daysUntil, toast, dateTime, Pill, osLine, Ago, Skeleton, BusyButton, countOf, intoGroups, GroupHead } from '../ui.jsx';
 import { reducedMotion } from '../theme.js';
-import { badPools, fullPools, poolTitle } from '../pools.js';
+import { badPools, fullPools, poolTitle, busyPools, progressLine } from '../pools.js';
 
 export function DriveCell({ d, brief, withType = brief }) {
   const tone = d.missing ? 'missing' : d.grade || '';
@@ -140,7 +140,7 @@ export function DriveTable({ drives, showHost = true, groups = null, why = null,
       <td><DriveCell d={d} brief={showHost} withType /></td>
       {showHost && <td class="muted"><span class="host-name">{hosts?.get(d.host_id) && <HostIcon h={hosts.get(d.host_id)} size={14} />}{d.host_name}</span></td>}
       <td class="status-cell"><Pill tone={STATUS(d, quiet)[0]}>{STATUS(d, quiet)[1]}</Pill></td>
-      <td class={why?.(d) || pool?.get(d.id) ? 'wrap' : ''}>{pool?.get(d.id) ? <><Pill tone="negative">{pool.get(d.id)}</Pill><span class="sub">{GRADE[d.grade] ? `The drive itself reads ${GRADE[d.grade].label.toLowerCase()}` : 'Not graded'}</span></> : d.virtual ? <span class="muted" title="A virtual machine's disk: its health comes from the drive behind it">Virtual Disk</span> : GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) && <span class={`sub ${/^(Degraded|Faulted|Removed|Unavail|Offline)\b/.test(why(d)) ? 'neg-text' : ''}`}>{why(d)}</span>}</td>
+      <td class={why?.(d) || pool?.get(d.id) ? 'wrap' : ''}>{pool?.get(d.id) ? <><Pill tone="negative">{pool.get(d.id)}</Pill><span class="sub">{GRADE[d.grade] ? `The drive itself reads ${GRADE[d.grade].label.toLowerCase()}` : 'Not graded'}</span></> : d.virtual ? <span class="muted" title="A virtual machine's disk: its health comes from the drive behind it">Virtual Disk</span> : GRADE[d.grade] ? <Pill tone={GRADE[d.grade].tone}>{GRADE[d.grade].label}</Pill> : <span class="faint">Not Graded</span>}{why?.(d) ? <span class={`sub ${/^(Degraded|Faulted|Removed|Unavail|Offline)\b/.test(why(d)) ? 'neg-text' : ''}`}>{why(d)}</span> : d.model_rate?.level === 'high' && !d.missing ? <span class="sub" title={`Backblaze Drive Stats: ${d.model_rate.afr.toFixed(2)}% a year, ${d.model_rate.ratio} times their average`}>Model fails often</span> : null}</td>
       <td class="right num">{temp(d.temp, unit)}</td>
       <td class="right num">{bytes(d.capacity, 1)}</td>
       <td class="right num hide-lg">{age(d.power_on_hours)}</td>
@@ -195,6 +195,32 @@ function HealthLine({ c, stuck = 0 }) {
     </section>
   );
 }
+
+// What the drives draw, from Settings → General → Power's estimates, how many hard drives sleep, and the ones that
+// never do (on hosts that leave sleeping drives asleep).
+function PowerSummary({ drives }) {
+  const { prefs } = useApp();
+  const q = useLoad(() => api('api/power'), [], { every: 300000, live: ['drives'] });
+  const p = q.data;
+  if (!p || !p.drives.length) return null;
+  const money = (v) => new Intl.NumberFormat(undefined, { style: 'currency', currency: p.currency || prefs?.powerCurrency || 'USD' }).format(v);
+  const never = p.never_sleeps.map((id) => drives.find((d) => d.id === id)).filter(Boolean);
+  const tiles = [
+    ['Estimated Draw', `${fmtW(p.watts)} W`, `${p.drives.length} drive${p.drives.length === 1 ? '' : 's'}`],
+    ['A Month', p.cost_month != null ? money(p.cost_month) : `${fmtW(p.kwh_month)} kWh`, p.cost_month != null ? `${fmtW(p.kwh_month)} kWh` : 'Set a price in Settings → General → Power'],
+    p.hard_drives > 0 && ['Hard Drives Asleep', `${p.asleep_now} of ${p.hard_drives}`, p.watched ? 'At their last reading' : 'Not watched: drives are read awake'],
+  ].filter(Boolean);
+  return (
+    <section class="power-summary">
+      <div class="section-row"><h2>Power</h2></div>
+      <div class={`facts even half-${Math.ceil(tiles.length / 2)}`} style={{ '--n': tiles.length, '--half': Math.ceil(tiles.length / 2) }}>
+        {tiles.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
+      </div>
+      {never.length > 0 && <div class="reason info reasons"><Icon name="bolt" /><span>{never.length === 1 ? `${never[0].label || never[0].model} on ${never[0].host_name} hasn’t` : `${never.length} hard drives haven’t`} spun down in the last 7 days{never.length > 1 ? `: ${never.slice(0, 4).map((d) => d.label || d.model).join(', ')}${never.length > 4 ? ' and more' : ''}` : ''}. <a href={`#/d/${never[0].id}`}>See {never.length === 1 ? 'it' : 'the first'}</a></span></div>}
+    </section>
+  );
+}
+const fmtW = (v) => new Intl.NumberFormat(undefined, { maximumFractionDigits: v >= 100 ? 0 : 1 }).format(v || 0);
 
 const DRIVE_FILTERS = ['all', 'attention', 'hdd', 'ssd', 'nvme'];
 const driveParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
@@ -273,6 +299,9 @@ export function Overview() {
       {fullPools(o.hosts).filter(({ pool }) => !pools.some((x) => x.pool === pool)).map(({ host, pool }) => (
         <div class="reason replace_soon reasons" key={`full-${host.id}${pool.name}`}><Icon name="alert" /><span>{poolTitle(pool)} on {host.name} is {Math.round((pool.used / pool.size) * 100)}% full. <a href={`#/h/${host.id}`}>Open {host.name}</a></span></div>
       ))}
+      {busyPools(o.hosts, { rebuildsOnly: true }).map(({ host, pool }) => (
+        <div class="reason info reasons rebuild-note" key={`rb-${host.id}${pool.name}`}><Icon name="refresh" /><span>{poolTitle(pool)} on {host.name}: {progressLine(pool.rebuild).replace(/^./, (x) => x.toLowerCase())}. <a href={`#/h/${host.id}`}>Open {host.name}</a></span>{pool.rebuild.percent != null && <span class="progress"><i style={{ width: `${pool.rebuild.percent}%` }} /></span>}</div>
+      ))}
       {c.total > 0 && <HealthLine c={c} stuck={o.drives.filter((d) => d.test_stuck).length} />}
       {o.drives.length > 0 && <div class="filters">
           <label class="search">
@@ -291,6 +320,8 @@ export function Overview() {
           </Empty>
         ) : list.length ? <DriveTable drives={ordered} hosts={new Map(o.hosts.map((h) => [h.id, h]))} why={why} quiet={new Set(o.hosts.filter((h) => h.offline).map((h) => h.id))} groups={[['attention', 'Needs Attention', (d) => attention.includes(d)], ['healthy', 'Healthy', (d) => d.grade === 'healthy' && !d.virtual], ['virtual', 'Virtual Disks', (d) => d.virtual], ['waiting', 'Waiting For A Reading', () => true]]} /> : <Empty icon={filter === 'attention' && !s ? 'check' : 'search'} title={filter === 'attention' && !s ? 'All Healthy' : 'No Matches'}>{s ? 'No drives match this search.' : filter === 'attention' ? 'No drive needs attention.' : `No ${KIND[filter] || 'drives'} yet.`}</Empty>}
       </div>
+
+      {o.drives.length > 0 && <PowerSummary drives={o.drives} />}
 
       <div class={o.recent.length > 0 && o.hosts.some((h) => h.layout) ? 'duo' : ''}>
       {o.hosts.some((h) => h.layout) && (

@@ -35,6 +35,10 @@ One name for each thing, used the same way in the web app, notifications, Home A
 | Burn-In | A new drive's checks in turn: a short self-test, a surface scan, a long self-test, then Passed, Failed or Stopped | stress test, soak test |
 | Surface Scan | A burn-in's read of every block: Read-Only, or Write (erases the drive) | badblocks (in the app), surface test |
 | Bay | A slot in a host's case that holds a drive | slot, tray |
+| Spare | A drive kept on the shelf, ready to replace one in a host: On The Shelf or In Use | backup drive, cold spare (in prose) |
+| Warranty Return | A drive sent back to its maker: To Send, Sent, Received By Maker, Replacement Shipped, Replaced or Refused | RMA (in the app), claim |
+| Rebuild | A pool or array copying data back onto a drive: a ZFS resilver, or a Linux RAID recovery, resync or reshape | repair, reconstruct |
+| Model Failure Rate | How often the drive's model failed a year in Backblaze's Drive Stats: Fails Often, Reliable or near their average | AFR (in prose), reliability score |
 | Updates · Security Updates | OS and package updates waiting on a host, and the ones its system marks as security fixes | patches, upgrades |
 | Vulnerability | A known security flaw (a CVE) in software a host runs. Vulnerable: one attackers use, or a critical or high one with a fix out | CVE (in prose), exploit |
 | Update All · Automatic Updates | Updating chosen hosts in turn; a host's own update timetable | bulk update, auto-patching |
