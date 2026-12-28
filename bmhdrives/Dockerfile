@@ -13,7 +13,9 @@ COPY web/ ./
 COPY CHANGELOG.md /CHANGELOG.md
 RUN npx vite build
 
-FROM ${NODE_IMAGE} AS deps
+# The server's packages are plain JavaScript (nodemailer), so they install natively too, and no Node.js runs
+# under emulation at all. A package with native code would need this stage on the target platform again.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS deps
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
