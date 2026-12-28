@@ -27,6 +27,8 @@ import * as updates from './updates.js';
 import * as summary from './summary.js';
 import { replacementPlan } from './planner.js';
 import * as hostAgent from './host-agent.js';
+import * as scrutiny from './scrutiny.js';
+import * as burnin from './burnin.js';
 import fs from 'node:fs';
 
 // The web app's themes (web/src/themes.js). 'light' and 'dark' are from before there were themes.
@@ -211,7 +213,7 @@ router.post('/api/me/two-factor/off', auth, async (req) => {
 // updates, adding or raising an administrator, resetting a password, making an API key, restoring a backup.
 // Throttled like a sign-in; wrong tries go in the Activity log. People signed in through Home Assistant have
 // no BmhDrives password: for them the step's own confirmation stands alone.
-const STEP_WHAT = { updates: 'confirming updates', users: 'changing a user', two_factor: 'changing two-factor sign-in', backup: 'downloading a backup or changing its password', keys: 'making an API key', restore: 'restoring a backup' };
+const STEP_WHAT = { burnin: 'starting a write scan', updates: 'confirming updates', users: 'changing a user', two_factor: 'changing two-factor sign-in', backup: 'downloading a backup or changing its password', keys: 'making an API key', restore: 'restoring a backup' };
 async function stepUp(req, password, what) {
   if (req.user?.isKey) throw new HttpError(403, 'API keys can’t do this. Sign in as an administrator.');
   const u = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
@@ -337,7 +339,8 @@ router.get('/api/drives/:id', auth, async (req) => {
   const host = await db.get('SELECT * FROM hosts WHERE id = ?', [d.host_id]);
   // A self-test asked for but not yet seen running on the drive: the page shows it as starting.
   const pending = d.test_running ? null : await db.get("SELECT kind, requested_at FROM tests WHERE drive_id = ? AND status IN ('queued','running') ORDER BY requested_at DESC LIMIT 1", [d.id]);
-  return { drive: { ...d, test_pending: pending || null }, host: publicHost(host), detail: await driveDetail(d.id) };
+  const bi = await burnin.running(d.id);
+  return { drive: { ...d, test_pending: pending || null, burnin: bi ? burnin.publicBurnin(bi) : null }, host: publicHost(host), detail: await driveDetail(d.id) };
 });
 
 router.get('/api/drives/:id/history', auth, async (req) => {
@@ -424,6 +427,37 @@ router.post('/api/drives/:id/abort', role('operator'), async (req) => {
   const d = await mustDrive(req.params.id);
   await abortTest(d, req.user.username);
   await audit({ req, action: 'test.abort', entity_type: 'drive', entity_id: d.id, summary: `Stopped the self-test on ${d.name}` });
+});
+
+// Burn-in: what it can do on this drive, its burn-ins (newest first), and starting or stopping one. A write
+// scan erases the drive, so it takes an administrator, their password and the drive's serial number typed in.
+router.get('/api/drives/:id/burnins', auth, async (req) => {
+  const d = await mustDrive(req.params.id);
+  const rows = await db.all('SELECT * FROM burnins WHERE drive_id = ? ORDER BY created_at DESC LIMIT 20', [d.id]);
+  return { burnins: rows.map(burnin.publicBurnin), options: await burnin.options(d) };
+});
+router.post('/api/drives/:id/burnin', role('operator'), async (req) => {
+  const d = await mustDrive(req.params.id);
+  const b = await readJson(req);
+  const scan = ['off', 'read', 'write'].includes(b.scan) ? b.scan : 'off';
+  if (scan === 'write') {
+    if (!atLeast(req.user, 'admin')) throw new HttpError(403, 'Only an administrator can start a write scan: it erases the drive.');
+    if (!d.serial) throw new HttpError(409, 'This drive reports no serial number, so BmhDrives can’t make sure a write scan reaches it and no other. Use a read-only scan.');
+    if (String(b.confirm_serial || '').trim() !== d.serial) throw new HttpError(400, 'Type the drive’s serial number exactly as shown, to confirm which drive to erase.');
+    await stepUp(req, b.confirm_password, 'burnin');
+  }
+  await mustBeAwake([d], b.wake);
+  const out = await burnin.start(d, { scan, passes: b.passes, by: req.user.username });
+  const what = { off: 'no surface scan', read: 'a read-only surface scan', write: `a write scan (${out.passes === 4 ? 'four patterns' : 'one pass'}) that erases it` }[scan];
+  await audit({ req, action: 'burnin.start', entity_type: 'drive', entity_id: d.id, summary: `Started a burn-in of ${d.name}${d.serial ? ` (serial ${d.serial})` : ''}, with ${what}` });
+  return { burnin: out };
+});
+router.post('/api/burnins/:id/stop', role('operator'), async (req) => {
+  const b = await db.get('SELECT * FROM burnins WHERE id = ?', [req.params.id]);
+  if (!b) throw new HttpError(404, 'That burn-in wasn’t found.');
+  const d = await mustDrive(b.drive_id);
+  await burnin.stop(b, req.user.username);
+  await audit({ req, action: 'burnin.stop', entity_type: 'drive', entity_id: d.id, summary: `Stopped the burn-in of ${d.name}` });
 });
 
 router.post('/api/drives/:id/refresh', role('operator'), async (req) => {
@@ -862,6 +896,27 @@ router.put('/api/channels/:id', role('admin'), async (req) => {
   await audit({ req, action: 'channel.update', entity_type: 'channel', entity_id: before.id, summary: `Updated alert channel “${c.name}”` });
   return { channel: publicChannel(await db.get('SELECT * FROM channels WHERE id = ?', [before.id])) };
 });
+// ---- import from Scrutiny ------------------------------------------------------------------------------
+router.get('/api/scrutiny', role('admin'), async () => scrutiny.importState());
+router.post('/api/scrutiny/preview', role('admin'), async (req) => {
+  const b = await readJson(req);
+  if (overLimit(`scrutiny|${req.user.id}`, 30, 600000)) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
+  return scrutiny.preview(b.url);
+});
+router.post('/api/scrutiny/import', role('admin'), async (req) => {
+  const b = await readJson(req);
+  if (overLimit(`scrutiny|${req.user.id}`, 30, 600000)) throw new HttpError(429, 'Too many tries. Wait a few minutes.');
+  const out = await scrutiny.importHistory(b.url, Array.isArray(b.ids) ? b.ids.slice(0, 300) : null, req.user.username);
+  const done = out.results.filter((r) => r.readings || r.temps);
+  await audit({ req, action: 'scrutiny.import', summary: `Imported history from Scrutiny at ${out.url}: ${done.length} drive${done.length === 1 ? '' : 's'}, ${done.reduce((n, r) => n + r.readings, 0)} readings, ${done.reduce((n, r) => n + r.temps, 0)} temperatures` });
+  return out;
+});
+router.delete('/api/scrutiny/import', role('admin'), async (req) => {
+  const out = await scrutiny.removeImported();
+  await audit({ req, action: 'scrutiny.remove', summary: `Removed the history imported from Scrutiny (${out.readings} readings, ${out.temps} temperatures)` });
+  return out;
+});
+
 // Telegram: the chats that messaged this bot lately, so nobody has to dig the chat id out of a URL.
 router.post('/api/channels/telegram-chats', role('admin'), async (req) => {
   const b = await readJson(req);

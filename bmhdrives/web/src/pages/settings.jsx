@@ -6,7 +6,7 @@ import { Icon } from '../icons.jsx';
 import { HttpsSection } from './agents.jsx';
 import { THEMES, DEFAULT_THEME } from '../themes.js';
 import { chooseTheme, storedTheme, themeFor } from '../theme.js';
-import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator, clockStr } from '../ui.jsx';
+import { useApp, useLoad, Section, Field, Text, Num, Select, SwitchRow, Seg, Pill, Modal, toast, confirmAsk, ago, Copy, bytes, dateTime, Skeleton, BusyButton, useConfirmPassword, useIndicator, clockStr, dateStr, fmt } from '../ui.jsx';
 
 export function SettingsFrame({ at, children }) {
   const { can } = useApp();
@@ -28,7 +28,7 @@ export function Settings({ tab }) {
   const q = useLoad(() => api('api/settings'), []);
   if (!q.data) return <Skeleton form rows={6} title={false} />;
   if (tab === 'backups') return <Backups />;
-  if (tab === 'connections') return <><HttpsSection /><HomeAssistant s={q.data} onSaved={q.reload} /><ApiKeys /></>;
+  if (tab === 'connections') return <><HttpsSection /><HomeAssistant s={q.data} onSaved={q.reload} /><ApiKeys /><Scrutiny /></>;
   return <Prefs s={q.data} onSaved={() => { q.reload(); reloadMeta(); }} />;
 }
 
@@ -316,6 +316,66 @@ function ApiKeys() {
           <div class="toolbar"><span class="secret" style={{ flex: 1 }}>{shown}</span><Copy text={shown} /></div>
         </Modal>
       )}
+    </Section>
+  );
+}
+
+// ---- import from Scrutiny -----------------------------------------------------------------------------
+// Scrutiny's drives, matched to these by serial number; the matched ones' history comes in.
+function Scrutiny() {
+  const st = useLoad(() => api('api/scrutiny'), []);
+  const [url, setUrl] = useState(null);
+  const [found, setFound] = useState(null);
+  const [pick, setPick] = useState(new Set());
+  const [done, setDone] = useState(null);
+  const addr = url ?? st.data?.url ?? '';
+  const find = async () => {
+    setDone(null);
+    try { const r = await api('api/scrutiny/preview', { method: 'POST', body: { url: addr } }); setFound(r); setPick(new Set(r.drives.filter((d) => d.match).map((d) => d.id))); }
+    catch (e) { setFound(null); toast(e.message, 'negative'); }
+  };
+  const run = async () => {
+    try {
+      const r = await api('api/scrutiny/import', { method: 'POST', body: { url: found.url, ids: [...pick] } });
+      setDone(r); setFound(null); st.reload();
+      const n = r.results.filter((x) => x.readings || x.temps).length;
+      toast(n ? `History imported for ${n} drive${n === 1 ? '' : 's'}` : 'Nothing new to import', n ? 'positive' : '');
+    } catch (e) { toast(e.message, 'negative'); }
+  };
+  const remove = async () => {
+    if (!(await confirmAsk('Take out the history imported from Scrutiny? What BmhDrives read itself stays. You can import it again.', { title: 'Remove Imported History?', yes: 'Remove', danger: true }))) return;
+    try { await api('api/scrutiny/import', { method: 'DELETE' }); toast('Imported history removed'); setDone(null); st.reload(); } catch (e) { toast(e.message, 'negative'); }
+  };
+  const matched = found?.drives.filter((d) => d.match) || [];
+  const s = st.data;
+  return (
+    <Section title="Import From Scrutiny" desc="Brings in each drive’s history from before BmhDrives read it: attributes, power-on time and temperatures. Drives are matched by serial number.">
+      <div class="toolbar" style={{ alignItems: 'end' }}>
+        <Field label="Scrutiny’s Address" class="grow">{(id) => <Text id={id} value={addr} onInput={setUrl} placeholder="http://192.168.1.20:8080" />}</Field>
+        <BusyButton class="btn" disabled={!addr} onClick={find}><Icon name="search" size={16} />Find Drives</BusyButton>
+      </div>
+      {found && (found.drives.length ? <>
+        <div class="table-wrap"><table class="rows">
+          <thead><tr><th><span class="sr-only">Import</span></th><th>In Scrutiny</th><th>In BmhDrives</th><th class="hide-sm">Last Read</th></tr></thead>
+          <tbody>{found.drives.map((d) => (
+            <tr key={d.id}>
+              <td>{d.match && <input type="checkbox" aria-label={`Import ${d.model || d.serial}`} checked={pick.has(d.id)} onChange={() => { const n = new Set(pick); if (n.has(d.id)) n.delete(d.id); else n.add(d.id); setPick(n); }} />}</td>
+              <td><span class="main">{d.model || 'Drive'}</span><span class="sub mono">{d.serial || d.id}</span></td>
+              <td>{d.match ? <><span class="main">{d.match.name}</span><span class="sub">{d.match.host_name}</span></> : <span class="muted">No drive with this serial</span>}</td>
+              <td class="muted hide-sm">{d.last_read ? dateStr(d.last_read) : '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+        <div class="toolbar">
+          <BusyButton class="btn primary" disabled={!pick.size} onClick={run}><Icon name="download" size={16} />Import History{pick.size ? ` For ${pick.size} Drive${pick.size === 1 ? '' : 's'}` : ''}</BusyButton>
+          {!matched.length && <span class="muted">None of these drives is in BmhDrives yet. Add their hosts first.</span>}
+        </div>
+      </> : <p class="muted" style={{ margin: 0 }}>Scrutiny has no drives.</p>)}
+      {done && done.results.length > 0 && <ul class="plain-list">{done.results.map((r) => <li key={r.scrutiny_id}><strong>{r.name}</strong> on {r.host_name}: {r.readings || r.temps ? `${fmt(r.readings)} reading${r.readings === 1 ? '' : 's'} and ${fmt(r.temps)} temperature${r.temps === 1 ? '' : 's'}, ${dateStr(r.from)} to ${dateStr(r.to)}` : r.note}</li>)}</ul>}
+      {s?.readings > 0 && <div class="toolbar">
+        <span class="muted">Imported: {fmt(s.readings)} reading{s.readings === 1 ? '' : 's'} for {s.drives} drive{s.drives === 1 ? '' : 's'}, back to {dateStr(s.since)}.</span>
+        <button class="btn small danger" onClick={remove}><Icon name="trash" size={15} />Remove Imported History</button>
+      </div>}
     </Section>
   );
 }

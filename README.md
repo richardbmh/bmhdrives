@@ -45,10 +45,11 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 
 **Part 2. Your drives**
 - [The Drives page](#the-drives-page), [a drive's page](#a-drives-page) and [its SMART data](#smart-attributes)
-- [Self-tests and schedules](#self-tests-and-schedules)
+- [Self-tests and schedules](#self-tests-and-schedules) and [burn-in for new drives](#burn-in-for-new-drives)
 - [Grades](#grades) and [trends](#trends)
 - [Hosts, pools and bays](#hosts-pools-and-bays)
 - [The Replacement Plan](#the-replacement-plan) and [warranties](#warranty-and-drive-details)
+- [Import from Scrutiny](#import-from-scrutiny)
 
 **Part 3. Updates and security**
 - [The Updates page](#the-updates-page) and [a host's updates](#a-hosts-updates)
@@ -84,6 +85,8 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 - **Plain-word grades.** Every drive is Healthy, Replace Soon or Unhealthy, with each reason spelled out, for example *Reallocated Sectors Count: 8 more replaced sectors in 30 days (8 total)*, and what to do next.
 - **Trends that look ahead.** From each drive's own history, BmhDrives works out when it will cross into a worse grade at its current pace: *Unhealthy in about 5 weeks at this pace*.
 - **Self-tests from anywhere,** manually or on a schedule, without waking a sleeping hard drive unless you say so.
+- **Burn in new drives** with a short self-test, a surface scan and a long self-test, and get a pass or fail.
+- **Bring your Scrutiny history.** Import each drive's history from Scrutiny, matched by serial number.
 - **A Replacement Plan** that lists every drive by when it will likely need replacing, with its warranty and the storage to buy.
 - **Pools, RAID and bays.** ZFS pools and Linux RAID with their health, how full each volume is, and each host drawn as it looks, with every bay lit by its drive's health.
 
@@ -94,10 +97,10 @@ Start at Part 1 and stop when you have what you need. The first part takes about
 - **A security score** for every host, from its updates and two dozen read-only checks of how it's set up.
 
 **For you**
-- **Notifications** by email, Discord, Telegram, webhook or Home Assistant, and **a weekly summary**.
+- **Notifications** by email, Discord, Telegram, ntfy, Gotify, webhook or Home Assistant, and **a weekly summary**.
 - **Home Assistant devices** for every drive, with sensors and self-test buttons, if you use it.
 - **Users and roles,** optional two-factor sign-in, an Activity log, encrypted backups and eleven themes.
-- **Nothing listens on your hosts.** Agents connect out to the server over HTTPS pinned to its key, and never write to a drive.
+- **Nothing listens on your hosts.** Agents connect out to the server over HTTPS pinned to its key, and never write to a drive unless the host allows a burn-in's write scan.
 
 BmhDrives builds on the ideas and data of [Scrutiny](https://github.com/AnalogJ/scrutiny); see [Credits](#credits).
 
@@ -211,7 +214,7 @@ These three steps make BmhDrives look after things without you.
 
 **Schedule self-tests.** Open **Schedules** and select **Add Recommended Schedules**: a short self-test every Sunday at 3:00 AM and a long one every 3 months on the first Saturday at 1:00 AM, on all drives. Both wait for a sleeping hard drive to spin up on its own. See [Self-tests and schedules](#self-tests-and-schedules).
 
-**Get notified.** Open **Settings → Notifications → Add Channel**, pick Email, Discord, Telegram, a webhook or Home Assistant, and select **Save And Send Test**. The important notifications are ticked for you. See [Notifications](#notifications).
+**Get notified.** Open **Settings → Notifications → Add Channel**, pick Email, Discord, Telegram, ntfy, Gotify, a webhook or Home Assistant, and select **Save And Send Test**. The important notifications are ticked for you. See [Notifications](#notifications).
 
 **Back up.** Open **Settings → Backups**, select **Download Backup** and give it a password. Keep the file somewhere other than this server. BmhDrives also keeps a backup each night. See [Backups](#backups).
 
@@ -288,6 +291,28 @@ Each schedule also chooses **When A Hard Drive Is Asleep**:
 - **Wake It Now**: the test wakes the drive and runs on time.
 
 A test you start manually on a sleeping drive asks first: **Wake And Continue**, or **Stop**. A drive that's already testing is skipped, so schedules never stack. A run missed by more than 2 hours while BmhDrives was off waits for its next time.
+
+## Burn-in for new drives
+
+Before a new drive holds data, burn it in: open its **Self-Tests** tab and select **Start Burn-In** (operators and administrators). It runs, one after the other:
+
+1. a **short self-test**
+2. a **surface scan**, if you choose one
+3. a **long self-test**
+
+| Surface Scan | What it does | Erases the drive |
+|---|---|---|
+| **None: Self-Tests Only** | Only the two self-tests | No |
+| **Read-Only** | Reads every block | No |
+| **Write, One Pass** | Writes random data to every block and reads it back | **Yes** |
+| **Write, Four Patterns** | Writes and reads back four patterns: the most thorough, and about four times as long | **Yes** |
+
+The burn-in **fails** if a step fails or a block reads back wrong, or if the drive gets new reallocated, pending or uncorrectable sectors, or new NVMe media errors, on the way. New interface (CRC) errors, usually a cable, a run hotter than the drive's temperature limit, and bad sectors it already had are noted, and it can still pass. The Self-Tests tab shows each step with its progress and then the result, line by line. **A burn-in passes, fails or stops** is a notification ticked for a new channel. While a burn-in runs, no other self-test starts on that drive, and **Stop Burn-In** stops it.
+
+**The write scan erases everything on the drive.** Only an administrator can start one, with their password and the drive's serial number typed in. BmhDrives refuses it on a drive its host's last report shows in a pool or array or mounted, and the host checks again just before it writes: it refuses a drive with anything mounted, part of a ZFS pool, RAID array, LVM or an encrypted volume, used as swap, or held by the system, and a drive whose serial number isn't the one you chose (a name like `/dev/sdb` can move to another drive after a restart). If an old drive still carries an earlier pool's label, clear it with `wipefs` first.
+
+Surface scans use `badblocks` (part of e2fsprogs, on almost every Linux system) and run on Linux: on BmhDrives' own machine, or on a host with agent 1.0.12 or newer. **An agent's host must allow write scans itself**, so a BmhDrives server someone took over can't wipe your drives: add `BMHDRIVES_WRITE_SCANS=allow` to `/etc/bmhdrives-agent.env` (or the container's environment) and restart the agent, or turn on `write_scans` in the Home Assistant agent app. Read-only scans need nothing set. They need a drive the host reads directly, not one behind a RAID card. A hard drive's scan takes about a day per 12 TB per pass, so a four-pattern write scan of a large drive takes over a week. If the agent or the machine restarts during a scan, the burn-in stops and says so.
+
 
 ## Grades
 
@@ -370,6 +395,18 @@ Each row shows why, and the warranty, with **Claim Under Warranty** when a drive
 ## Warranty and drive details
 
 Each drive's **Details & Warranty** tab holds a **name** (such as *Tank A*, shown instead of the model everywhere), a **location**, the **purchase date**, **seller** and **price**, the **warranty** in months or as an end date, and **notes**. When a warranty ends within the **Warranty Reminder** (30 days by default), the drive gets a badge with the days left and a **Warranty** notification goes out once.
+
+## Import from Scrutiny
+
+Coming from [Scrutiny](https://github.com/AnalogJ/scrutiny)? Bring each drive's history with it. Under **Settings → Connections → Import From Scrutiny** (administrators):
+
+1. Enter the address you open Scrutiny at, such as `http://192.168.1.20:8080`, and select **Find Drives**.
+2. Each of Scrutiny's drives is shown beside the drive in BmhDrives with the same serial number (or WWN, for a drive without one). Add the hosts first, so their drives are there.
+3. Untick any you'd rather leave, and select **Import History**.
+
+What Scrutiny saw before BmhDrives first read each drive comes in: its attributes, power-on hours and temperatures, one reading a day plus any day a sector count changed. After that, BmhDrives has its own readings, so nothing is counted twice, and importing again adds only what's new. The drive's charts and its [trends](#trends) use the imported history straight away, and growth since then counts toward its grade. It keeps as long as your own history does (**Attribute History** and **Temperatures** under **Keep History**, in **Settings → General**). **Remove Imported History** takes it all out again, and BmhDrives' own readings stay.
+
+BmhDrives only reads Scrutiny (`/api/summary` and each drive's details), works with Scrutiny 0.8 and newer, and doesn't follow redirects. Scrutiny behind a password isn't supported.
 
 ---
 
@@ -518,9 +555,13 @@ Administrators add channels under **Settings → Notifications → Add Channel**
 | **Discord** | A channel's webhook URL |
 | **Telegram** | A bot token from @BotFather, and a chat ID or `@channel`. **Find My Chat** fills in the chat once you've messaged your bot |
 | **Home Assistant** | A notify action such as `notify.mobile_app_pixel_9`, or `persistent_notification`, through the connection under **Settings → Connections → Home Assistant** (the Home Assistant app sets it up for you) |
+| **ntfy** | The server (`https://ntfy.sh` or your own) and a topic. On ntfy.sh anyone who knows the topic can read it, so pick one that's hard to guess. A username and password, or an access token (`tk_…`), if your server needs one |
+| **Gotify** | Your server's address and an app token (**Apps → Create Application** in Gotify) |
 | **Webhook** | Any URL. It receives a JSON `POST`; with a secret set, each request carries `X-BmhDrives-Signature: sha256=<HMAC-SHA256 of the body>` |
 
 **Set Up Telegram**, on the same page, opens a Telegram channel with every update notification already ticked.
+
+On ntfy and Gotify each notification arrives with a title that says how serious it is (*Critical: Old Archive on garage-nas: Unhealthy*), the facts and the next step, and a tap opens the drive or host in BmhDrives. Critical ones come at the highest priority (ntfy 5, Gotify 8), warnings one step lower. A saved password or token goes only to the server it was saved with: change the server, or ntfy's username, and enter it again.
 
 <p align="center"><img src="docs/screenshot-telegram.png" alt="Adding a Telegram channel (demo): three steps, Find My Chat, and the update notifications" width="600"></p>
 
@@ -529,6 +570,7 @@ Each channel picks what it sends. These are ticked for a new channel:
 | Drives | Hosts and updates | BmhDrives |
 |---|---|---|
 | A drive's health gets worse | A host stops reporting | A daily backup fails |
+| A burn-in passes, fails or stops | | |
 | A self-test fails | A machine asks to join | A new version of BmhDrives is out |
 | A drive goes missing | Security updates are waiting on a host | The weekly summary, when it's on |
 | A drive is heading toward Replace Soon or Unhealthy | A host has a new critical or known exploited vulnerability | |
@@ -683,7 +725,7 @@ Good to know:
 - **Hosts from before 0.5.0 stay connected.** Approval applies only to machines that join from now on. Agents older than 0.5.0 can't ask for approval, so a new machine needs the current install command.
 - **The Home Assistant agent updates in Home Assistant.** When Home Assistant has a newer BmhDrives Agent app ready, its row on Hosts says so (agent 1.0.8 and later). Install it in **Settings → Apps**, or turn on the app's **Auto update** there.
 - **A host's own key also works.** Use `BMHDRIVES_KEY=bda_…`, from the host's page, in place of the Enrollment Token.
-- **The agent only connects out.** It reads drives with `smartctl`, and starts or stops a self-test when asked. It never writes to a drive.
+- **The agent only connects out.** It reads drives with `smartctl`, and starts or stops a self-test when asked. It never writes to a drive, except a burn-in's write scan, which the host must allow (`BMHDRIVES_WRITE_SCANS=allow`) and an administrator must start.
 - **Drives behind a RAID card** can be added on the host's page under **Extra Drives**, for example `/dev/sda:megaraid,0`.
 - **Drives you don't want** can be left out under **Skip These Drives** on the host's page.
 
@@ -829,7 +871,9 @@ No listening port. Each agent connects out to the server's port 8443 (or 8097 fo
 |---|---|---|
 | The server | The mail server you set (usually port 587 or 465) | Email notifications |
 | The server | `discord.com`, `api.telegram.org` (443) | Discord and Telegram notifications |
+| The server | The ntfy or Gotify server you set (`ntfy.sh` on 443 by default for ntfy) | ntfy and Gotify notifications |
 | The server | The webhook address you set | Webhook notifications |
+| The server | The Scrutiny address you enter | Only when you import from Scrutiny |
 | The server | Home Assistant (for example port 8123), or the Supervisor inside the app | Home Assistant notifications, and offering the integration |
 | The server | `api.osv.dev` (443) | Vulnerability lookups: package names and versions only, cached a day; off in Settings |
 | The server | `www.cisa.gov` (443) | CISA's known exploited list, once a day; off in Settings |
@@ -889,6 +933,7 @@ All of them are stored as hashes and can be revoked.
 - Agent updates come only over HTTPS (with the pinned key, or a trusted certificate), and each file is checked against its SHA-256 checksum before any file is replaced. The server can move an agent from HTTP to HTTPS only on the same machine.
 - Device names that start with `-` are refused, so they can't become `smartctl` options.
 - A host can report up to 256 drives, and Markdown in drive names stays literal in notifications.
+- A burn-in's write scan, which erases a drive, needs the agent's machine to allow it (`BMHDRIVES_WRITE_SCANS=allow`), an administrator's password and the drive's serial number typed in. The agent refuses it on a drive that's mounted, in a pool or array, held by the system or swap, and on a drive whose serial number isn't the one chosen.
 - Installing OS updates needs the machine's own consent (`BMHDRIVES_UPDATES=allow`, or `security` for security updates only; `BMHDRIVES_REBOOT=never` blocks restarts) and HTTPS set up by the install command. BmhDrives sends only which updates and whether to restart; package names come from the agent's own check and go to the package manager as arguments, never through a shell.
 - The security checks only read, and send yes or no and counts: no password hashes or account names from `/etc/shadow`.
 - The Enrollment Token stays on each agent host, so an agent can set itself up again after losing its key. After installing a batch of agents, select **Replace** under Enrollment Token on the Add Host page: hosts already set up keep their keys.
@@ -900,7 +945,7 @@ All of them are stored as hashes and can be revoked.
 
 **Backups**
 - Saved backups are readable only by the server's user (mode 600).
-- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, two-factor secrets and recovery codes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password and two-factor sign-in, and so does the administrator restoring it; enter the channel secrets again under **Settings → Notifications**. Set **Password For Saved Backups** under **Settings → Backups** so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
+- A backup with a password is encrypted and holds everything. A backup without one leaves out the HTTPS private key, saved tokens (the Home Assistant token, the integration key and the Enrollment Token), password hashes, two-factor secrets and recovery codes, sessions, and the secrets of notification channels (mail password, Telegram bot token, Discord webhook, ntfy and Gotify tokens, an ntfy topic, and a webhook’s address and secret). After restoring one, accounts that also exist on the server keep their current password and two-factor sign-in, and so does the administrator restoring it; enter the channel secrets again under **Settings → Notifications**. Set **Password For Saved Backups** under **Settings → Backups** so daily backups hold everything too. Treat Home Assistant backups that include the app as secret.
 
 ## Settings reference
 
@@ -926,6 +971,7 @@ All of them are stored as hashes and can be revoked.
 | `RELEASES_URL` | GitHub | Where Check For Updates asks for the latest release. |
 | `HOST_UPDATES` | (not set) | `auto`: install the updates agent on this machine once, at first start, where BmhDrives can (see [The machine BmhDrives runs on](#the-servers-own-machine)). `docker-compose.yml` sets it. |
 | `SMARTCTL` | `smartctl` | The path to smartctl. |
+| `BADBLOCKS` | `badblocks` | The path to badblocks, for a burn-in's surface scans of this server's own drives. |
 | `TRUST_PROXY` | off | Reads the client address from `X-Forwarded-For`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 

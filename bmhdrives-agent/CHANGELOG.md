@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.17 (2026-12-28)
+
+Agent 1.0.12. It runs a burn-in's surface scan with badblocks on Linux: read-only, or, where BMHDRIVES_WRITE_SCANS=allow (write_scans here) allows it, a write scan that it starts only on a drive whose serial number matches and that isn't mounted, in a pool or array, or swap. The app's image now includes badblocks. Released with BmhDrives 1.0.17: see the BmhDrives app's changelog.
+
 ## 1.0.15 (2026-12-28)
 
 Agent 1.0.11, unchanged. Released with BmhDrives 1.0.15: see the BmhDrives app's changelog.

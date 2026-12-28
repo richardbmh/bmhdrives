@@ -30,8 +30,10 @@ One name for each thing, used the same way in the web app, notifications, Home A
 | Life Used | How much of an SSD's rated writes it has used, in % | life left, wear, rated life |
 | Power-On Time | Hours the drive has been powered on | powered on, age |
 | Notification | A message about a change: in the app, and sent through a channel | alert |
-| Channel | Where notifications are sent: Home Assistant, email, Discord, Telegram, webhook | destination, target |
+| Channel | Where notifications are sent: Home Assistant, email, Discord, Telegram, ntfy, Gotify, webhook | destination, target |
 | Schedule | A self-test that runs on a timetable | job, task |
+| Burn-In | A new drive's checks in turn: a short self-test, a surface scan, a long self-test, then Passed, Failed or Stopped | stress test, soak test |
+| Surface Scan | A burn-in's read of every block: Read-Only, or Write (erases the drive) | badblocks (in the app), surface test |
 | Bay | A slot in a host's case that holds a drive | slot, tray |
 | Updates · Security Updates | OS and package updates waiting on a host, and the ones its system marks as security fixes | patches, upgrades |
 | Vulnerability | A known security flaw (a CVE) in software a host runs. Vulnerable: one attackers use, or a critical or high one with a fix out | CVE (in prose), exploit |

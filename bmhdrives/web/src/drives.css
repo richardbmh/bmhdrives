@@ -437,3 +437,15 @@ td.status-cell { min-width: 112px; }
 /* A banner that is one reason on its own (a pool that's full or degraded, a failed reading): its icon keeps
    its gap from the text, and a second line starts under the text, not under the icon. */
 .reason.reasons { gap: 10px; padding: 12px 14px; border-radius: var(--radius-card); }
+
+/* Burn-in: its steps, each with how it went, and what came of it. */
+.burnin { margin-bottom: var(--gap); }
+.burnin .plain-list li { align-items: flex-start; }
+.burnin .plain-list li > svg { margin-top: 2px; }
+.burnin-steps li .grow { display: grid; gap: 6px; flex: 1; }
+.burnin-steps li .sub { color: var(--muted); font-size: 13px; }
+.burnin-steps li.bi-running > svg { color: var(--info); }
+.burnin-steps li.bi-waiting > svg, .burnin-steps li.bi-skipped > svg { color: var(--muted); }
+.burnin-steps li.bi-failed > svg, .burnin-report li.bi-line-fail > svg { color: var(--negative); }
+.burnin-steps li.bi-stopped > svg, .burnin-report li.bi-line-warn > svg { color: var(--warning); }
+.burnin-report { padding-top: 10px; border-top: 1px solid var(--rule); }

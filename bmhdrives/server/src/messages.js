@@ -4,12 +4,12 @@
 import { db, parseJson } from './db.js';
 
 const LABEL = { critical: 'Critical', negative: 'Critical', warning: 'Warning', info: 'Info' };
-const DONE = new Set(['update_run', 'agent_update', 'test_passed', 'host_new']);
+const DONE = new Set(['update_run', 'agent_update', 'test_passed', 'host_new', 'burnin_done']);
 export const levelWord = (ev) => (ev.kind === 'weekly_summary' ? 'Summary' : ev.level === 'positive' ? (DONE.has(ev.kind) ? 'Done' : 'Resolved') : LABEL[ev.level] || 'Info');
 
 const AREA = {
   grade_worse: 'Drive health', grade_better: 'Drive health', trend: 'Drive health', warranty: 'Warranty',
-  test_failed: 'Self-test', test_passed: 'Self-test', drive_missing: 'Drives', drive_new: 'Drives',
+  test_failed: 'Self-test', test_passed: 'Self-test', burnin_done: 'Burn-in', drive_missing: 'Drives', drive_new: 'Drives',
   host_offline: 'Hosts', host_back: 'Hosts', host_join: 'Hosts', host_new: 'Hosts', agent_update: 'Agents',
   pool_degraded: 'Storage', pool_ok: 'Storage', pool_full: 'Storage', backup_failed: 'Backups',
   updates_security: 'Updates', updates_available: 'Updates', update_run: 'Updates', reboot_needed: 'Updates',
@@ -26,6 +26,7 @@ function hint(ev) {
     trend: 'Plan a replacement before it gets there.',
     warranty: 'Run a long self-test while it’s still under warranty.',
     drive_missing: 'Check its cable and power, or whether it was taken out.',
+    drive_new: 'Burn it in from its Self-Tests tab before it holds data.',
     host_offline: 'Check that the machine is on and its agent is running.',
     host_join: 'Approve it or turn it away on the Hosts page.',
     pool_degraded: 'Replace or reconnect the failed disk, then let the pool rebuild.',
@@ -38,7 +39,7 @@ function hint(ev) {
   }[ev.kind] || null;
 }
 
-const ADVICE = /^(Back up|Keep backups|Plan |Free some|Check |Run it|Run a|File any|Install |Reinstall|Replace |Approve|Update |Restart |Look at|Open )/;
+const ADVICE = /^(Back up|Keep backups|Plan |Free some|Check |Run it|Run a|File any|Install |Reinstall|Replace |Approve|Update |Restart |Look at|Open |Return or|It’s ready)/;
 const tag = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30);
 
 // The address people open BmhDrives at, as its agents reach it (HTTPS first): for the Open button.

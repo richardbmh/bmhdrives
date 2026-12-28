@@ -1,8 +1,8 @@
-// Reads drives on this machine with smartctl, starts and stops self-tests, and describes the host
-// and its storage (RAID, ZFS pools, volumes). Shared by the BmhDrives server (its own drives,
+// Reads drives on this machine with smartctl, starts and stops self-tests and burn-in surface scans,
+// and describes the host and its storage (RAID, ZFS pools, volumes). Shared by the BmhDrives server (its own drives,
 // no agent needed) and the BmhDrives agent: keep both copies identical (tools/sync-collector.mjs).
 // No dependencies: Node's own modules only.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 
@@ -130,6 +130,137 @@ export async function abortTest(dev) {
   if (r.code & 3) throw new Error(r.stderr.trim() || 'The drive refused to stop the self-test.');
   return { ok: true };
 }
+
+// ---- surface scans (burn-in) --------------------------------------------------------------------------
+// A burn-in's surface scan reads every block of a drive with badblocks (Linux): read-only, or a write test
+// that fills the drive with patterns and reads them back, which erases it. A write scan starts only on a
+// drive that is the one asked for (its serial number) and isn't in use: nothing on it is mounted, and it
+// isn't part of a ZFS pool, RAID array, LVM, encrypted volume or swap.
+const scans = new Map(); // id -> { state, child }
+let scanListener = null;
+export const onScanChange = (fn) => { scanListener = fn; };
+const tell = () => { try { scanListener?.(); } catch { /* the listener's own problem */ } };
+export const badblocksPath = () => process.env.BADBLOCKS || 'badblocks';
+// Whole disks only, by their kernel name: a scan never goes through a RAID card or a partition.
+const WHOLE_DISK = /^\/dev\/(?:sd[a-z]{1,3}|vd[a-z]{1,3}|hd[a-z]{1,3}|xvd[a-z]{1,3}|nvme\d+n\d+)$/;
+let canScan = null;
+export async function scanSupported() {
+  if (process.platform !== 'linux') return false;
+  if (canScan == null) { const r = await run(badblocksPath(), ['-V'], { timeout: 15000 }); canScan = !r.missing; }
+  return canScan;
+}
+
+const IN_USE_FS = { zfs_member: 'a ZFS pool', linux_raid_member: 'a RAID array', LVM2_member: 'LVM', crypto_LUKS: 'an encrypted volume', bcache: 'bcache', ceph_bluestore: 'Ceph', swap: 'swap space' };
+// Why a drive can't be written to now: mounted, part of a pool or array, held by another device, or swap.
+export async function inUse(name) {
+  if (!WHOLE_DISK.test(name || '')) return ['it isn’t a whole disk BmhDrives can scan'];
+  const r = await run(process.env.LSBLK || 'lsblk', ['-J', '-p', '-o', 'NAME,TYPE,FSTYPE,MOUNTPOINT', name], { timeout: 15000 });
+  if (r.missing) throw new Error('lsblk (util-linux) isn’t installed, so BmhDrives can’t check that the drive is free. Nothing was written.');
+  const tree = parse(r.stdout)?.blockdevices;
+  if (!Array.isArray(tree) || !tree.length) throw new Error(`lsblk couldn’t read ${name}: ${r.stderr.trim() || 'no answer'}. Nothing was written.`);
+  const why = [];
+  const swaps = readText('/proc/swaps').split('\n').slice(1).map((l) => l.split(/\s+/)[0]).filter(Boolean);
+  const walk = (n, top) => {
+    const nm = n.name || '';
+    if (n.mountpoint) why.push(`${nm} is mounted at ${n.mountpoint}`);
+    if (IN_USE_FS[n.fstype]) why.push(`${nm} is part of ${IN_USE_FS[n.fstype]}`);
+    if (!top && !['part', 'disk'].includes(n.type)) why.push(`${nm} (${n.type}) is built on it`);
+    if (swaps.includes(nm)) why.push(`${nm} is in use as swap`);
+    let holders = [];
+    try { holders = fs.readdirSync(`/sys/class/block/${nm.replace(/^\/dev\//, '')}/holders`); } catch { /* not there */ }
+    if (holders.length) why.push(`${nm} is held by ${holders.slice(0, 3).join(', ')}`);
+    for (const c of n.children || []) walk(c, false);
+  };
+  for (const n of tree) walk(n, true);
+  // The kernel's own answer, which holds inside a container too (where mounts on the host don't show): a disk
+  // or partition that's mounted, in a pool or array, or swap is claimed, and opening it exclusively fails.
+  // SCAN_PROBE=off: only for the tests, whose drives aren't real.
+  if (process.env.SCAN_PROBE !== 'off') {
+    const base = name.replace(/^\/dev\//, '');
+    let parts = [];
+    try { parts = fs.readdirSync(`/sys/class/block/${base}`).filter((x) => x.startsWith(base) && fs.existsSync(`/sys/class/block/${base}/${x}/partition`)); } catch { /* not there */ }
+    for (const p of [base, ...parts]) {
+      const dev = `/dev/${p}`;
+      if (!fs.existsSync(dev)) { why.push(`${dev} can’t be checked from here (it isn’t in this container)`); continue; }
+      try { fs.closeSync(fs.openSync(dev, fs.constants.O_RDONLY | fs.constants.O_EXCL)); } catch (e) { if (e.code === 'EBUSY') why.push(`${dev} is in use by the system`); else if (e.code !== 'ENOENT') why.push(`${dev} couldn’t be opened to check it (${e.code})`); }
+    }
+  }
+  return [...new Set(why)];
+}
+
+// What badblocks has said so far: which pass, how far, and the read, write and corruption errors.
+export function badblocksProgress(text, { mode = 'read', passes = 1 } = {}) {
+  const phases = [...String(text).matchAll(/Testing with (?:random )?pattern|Reading and comparing|Checking for bad blocks \(read-only test\)/g)].length;
+  const pct = [...String(text).matchAll(/(\d+(?:\.\d+)?)% done/g)].pop();
+  const err = [...String(text).matchAll(/\((\d+)\/(\d+)\/(\d+) errors\)/g)].pop();
+  const total = mode === 'write' ? 2 * passes : 1;
+  const done = Math.max(0, Math.min(total, phases) - 1) + (pct ? Math.min(100, Number(pct[1])) / 100 : 0);
+  const phase = [...String(text).matchAll(/(Testing with (?:random )?pattern(?: 0x[0-9a-f]+)?|Reading and comparing|Checking for bad blocks)/g)].pop()?.[1] || null;
+  return { percent: Math.round((done / total) * 1000) / 10, phase: phase === 'Checking for bad blocks' ? 'Reading' : phase ? phase.replace(/^Testing with /, 'Writing ').replace(/^Reading and comparing/, 'Reading back') : null, errors: err ? { read: Number(err[1]), write: Number(err[2]), corrupt: Number(err[3]) } : { read: 0, write: 0, corrupt: 0 } };
+}
+
+const normSerial = (s) => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
+export async function startScan({ id, device, mode = 'read', passes = 1, serial = null } = {}) {
+  if (!/^b_[\w-]{1,40}$/.test(id || '')) throw new Error('Invalid burn-in.');
+  if (!(await scanSupported())) throw new Error('Surface scans need badblocks (e2fsprogs) on Linux.');
+  const name = device?.name;
+  if (!safeDev(device) || !WHOLE_DISK.test(name || '')) throw new Error(`${name || 'This drive'} isn’t a whole disk BmhDrives can scan (a drive behind a RAID card can’t be).`);
+  if (!['read', 'write'].includes(mode)) throw new Error('Choose a read or write scan.');
+  passes = mode === 'write' && Number(passes) === 4 ? 4 : 1;
+  if ([...scans.values()].some((s) => s.state.state === 'running' && (s.state.id === id || s.state.device === name))) throw new Error(`A surface scan is already running on ${name}.`);
+  if ([...scans.values()].filter((s) => s.state.state === 'running').length >= 8) throw new Error('8 surface scans are already running on this machine.');
+  // The drive at this name must be the one chosen: names like /dev/sdb can move to another drive after a restart.
+  const info = await readDrive({ name, type: device.type || null });
+  const found = normSerial(info.smart?.serial_number);
+  if (!found || (serial && found !== normSerial(serial))) throw new Error(`${name} is ${found ? `now the drive with serial ${info.smart.serial_number}` : 'not readable'}, not the one chosen. Nothing was ${mode === 'write' ? 'written' : 'read'}.`);
+  if (mode === 'write') {
+    const why = await inUse(name);
+    if (why.length) throw new Error(`Not started, since a write scan erases the drive: ${why.join('; ')}. Nothing was written.`);
+  }
+  // badblocks counts blocks in 32 bits: past 16 TiB at 4 KiB blocks, use bigger ones.
+  const bytes = Number(info.smart?.user_capacity?.bytes || info.smart?.nvme_total_capacity || 0);
+  let block = 4096; while (bytes / block > 4294967295) block *= 2;
+  const args = mode === 'write' ? ['-w', '-s', '-v', '-b', String(block), '-e', '1000', ...(passes === 1 ? ['-t', 'random'] : [])] : ['-s', '-v', '-b', String(block), '-e', '1000'];
+  args.push(name);
+  const state = { id, device: name, mode, passes, state: 'running', percent: 0, phase: null, errors: { read: 0, write: 0, corrupt: 0 }, bad: 0, started_at: Date.now(), finished_at: null, message: null, block };
+  const child = spawn(badblocksPath(), args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const entry = { state, child, tail: '', stopping: false };
+  scans.set(id, entry);
+  let last = 0;
+  child.stdout.on('data', (b) => { state.bad += String(b).split('\n').filter((l) => /^\d+$/.test(l.trim())).length; });
+  child.stderr.on('data', (b) => {
+    entry.tail = (entry.tail + String(b).replace(/\x08+/g, '\n')).slice(-20000);
+    Object.assign(state, badblocksProgress(entry.tail, { mode, passes }));
+    if (Date.now() - last > 60000) { last = Date.now(); tell(); }
+  });
+  const finish = (code, signal, err) => {
+    if (state.state !== 'running') return;
+    state.finished_at = Date.now();
+    const said = /Pass completed, (\d+) bad blocks found/.exec(entry.tail);
+    if (said) state.bad = Math.max(state.bad, Number(said[1]));
+    if (entry.stopping) { state.state = 'stopped'; state.message = 'Stopped from BmhDrives.'; }
+    else if (code === 0) { state.state = 'done'; state.percent = 100; state.message = `Pass completed, ${state.bad} bad block${state.bad === 1 ? '' : 's'} found.`; }
+    else { state.state = 'failed'; state.message = (err?.message || entry.tail.trim().split('\n').filter(Boolean).pop() || `badblocks stopped (${signal || `exit code ${code}`})`).slice(0, 300); }
+    setTimeout(() => scans.delete(id), 6 * 3600000).unref?.();
+    tell();
+  };
+  child.on('error', (e) => finish(-1, null, e));
+  child.on('close', (code, signal) => finish(code, signal));
+  return { ok: true, message: `Started a ${mode === 'write' ? `${passes === 4 ? 'four-pattern' : 'one-pass'} write` : 'read-only'} surface scan on ${name}` };
+}
+
+export function stopScan(id) {
+  const s = scans.get(id);
+  if (!s || s.state.state !== 'running') return { ok: true, message: 'No surface scan was running.' };
+  s.stopping = true;
+  s.child.kill('SIGTERM');
+  return { ok: true, message: `Stopped the surface scan on ${s.state.device}` };
+}
+
+// The scans this machine knows about (running, and finished in the last 6 hours), for its report.
+export const scanList = () => [...scans.values()].map((s) => ({ ...s.state, errors: { ...s.state.errors } }));
+// A scan dies with this process (or its container): stop it with it, rather than leave it running unseen.
+process.once('exit', () => { for (const s of scans.values()) if (s.state.state === 'running') try { s.child.kill('SIGTERM'); } catch { /* gone */ } });
 
 // ---- the host ---------------------------------------------------------------------------------------
 const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
