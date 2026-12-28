@@ -563,19 +563,22 @@ export function heldMessage(held, p, name) {
 }
 
 // The hold check reads the versions of the host's last update check, while the agent installs what's
-// newest when it runs. When that check is over an hour old, the host checks again first (up to 90 seconds,
-// then the run goes on with what it has), so the versions checked are the ones that install.
+// newest when it runs. When that check is over an hour old, the host checks again first (up to a minute,
+// then the run goes on with what it has), so the versions checked are the ones that install. An agent that
+// can't check (BMHDRIVES_UPDATES_CHECK=off) says so at once, and the run goes on without waiting.
 const FRESH_MS = () => Number(process.env.UPDATE_FRESH_MS) || 60 * 60000;
-export async function freshCheck(h, { wait = 90000, every = 3000 } = {}) {
+export async function freshCheck(h, { wait = 60000, every = 2000 } = {}) {
   if (!h || h.local || h.offline || Date.now() - (h.updates_at || 0) < FRESH_MS()) return h;
   if (!(parseJson(h.agent_info, null) || {}).caps?.includes('packages')) return h;
   const before = h.updates_at || 0;
-  try { await queueCommand(h.id, { action: 'updates_check' }); } catch { return h; }
+  let c;
+  try { c = await queueCommand(h.id, { action: 'updates_check' }); } catch { return h; }
   for (let waited = 0; waited < wait; waited += every) {
     await new Promise((r) => setTimeout(r, every));
     const x = await db.get('SELECT * FROM hosts WHERE id = ?', [h.id]);
     if (!x) return null;
     if ((x.updates_at || 0) > before) return x;
+    if ((await db.get('SELECT status FROM commands WHERE id = ?', [c.id]))?.status === 'error') return x;
   }
   return h;
 }
@@ -713,7 +716,9 @@ export async function runMany({ mode, reboot, hosts: ids, parallel = 1, stop_on_
     runs.push(r);
   }
   const now = test ? runs.slice(0, 1) : runs.slice(0, n);
-  for (const r of now) await sendRun(r);
+  // Side by side, and the page has its answer within 10 seconds: a host that checks again first (its last
+  // check is over an hour old) can take up to a minute, and the rest of the sending goes on without the page.
+  await withTimeout(Promise.all(now.map((r) => sendRun(r).catch((e) => log.warn(`Update All: ${e.message}`)))), 10000);
   return { batch, started: now.length, waiting: runs.length - now.length, hosts: order.map((x) => x.name), skipped: p.skipped, first: test?.name || null, wait_hours: test ? wait / 60 : null };
 }
 
@@ -842,7 +847,10 @@ export async function runProgress(host, b) {
     const msg = ok && restartOnly ? (reboot ? 'Restarting in a minute.' : b.reboot_required ? 'It still needs a restart, but restarts aren’t allowed on this machine.' : 'It no longer needs a restart, so it wasn’t restarted.')
       : ok ? (b.reboot_required ? (reboot ? 'Installed. Restarting to finish.' : rebootNote ? `Installed. Restart ${rebootNote}.` : 'Installed. Restart it to finish.') : 'Installed.')
       : `Failed (exit code ${exit ?? 'unknown'}). The end of the output shows why.`;
-    await finishRun(run, { status: ok ? 'done' : 'failed', message: msg, exit, after: { pending: b.pending, security: b.security }, rebootRequired: Boolean(b.reboot_required) });
+    // The rest of its Update All was stopped when this run went quiet, and the late result doesn't start them.
+    const notStarted = late && run.batch_id ? (await db.get("SELECT COUNT(*) AS n FROM update_runs WHERE batch_id = ? AND status = 'cancelled' AND message LIKE 'Not started:%'", [run.batch_id])).n : 0;
+    const lateNote = notStarted ? ` The rest of this Update All stopped while ${host.name} was quiet, so ${notStarted} host${notStarted === 1 ? ' wasn’t' : 's weren’t'} updated: start ${notStarted === 1 ? 'it' : 'them'} again from Update All.` : '';
+    await finishRun(run, { status: ok ? 'done' : 'failed', message: msg + lateNote, exit, after: { pending: b.pending, security: b.security }, rebootRequired: Boolean(b.reboot_required) });
   } else bus.emit('changed', { kinds: ['updates'], host: host.id });
   return { reboot };
 }
@@ -897,7 +905,42 @@ export async function requestCheck(hostId) {
 // ---- once a minute: scheduled updates, runs that went quiet, stale vulnerability data ----------------------------
 let lastDay = 0;
 const checksDone = new Set();
+// One tick at a time: starting a run can take up to a minute (a fresh check first), and a second tick
+// meanwhile would start the same scheduled update again, or end the same quiet run twice.
+let ticking = false;
 export async function updatesTick() {
+  if (ticking) return;
+  ticking = true;
+  try { await tick(); } finally { ticking = false; }
+}
+
+// A scheduled update that comes due while BmhDrives is off runs when it's back, but not hours later: an
+// install (and a restart) at 03:00 shouldn't happen at midday. Late is counted from the end of a quiet time
+// that held it.
+const LATE_MS = 3 * 3600000;
+export const tooLate = (due, now, quietTimes) => now - Math.max(due, quietUntil(quietTimes, due) || 0) > LATE_MS;
+async function runScheduled(h, pol, now, quietTimes) {
+  const u = parseJson(h.updates, null);
+  let result;
+  const fresh = h.updates_at && now - h.updates_at < 6 * 3600000;
+  const nothing = u && fresh && !(pol.auto.mode === 'security' ? u.security : u.pending.length) && !(pol.auto.reboot === 'if-needed' && u.reboot?.required);
+  if (tooLate(pol.next_auto, now, quietTimes)) result = `Skipped: BmhDrives wasn’t running at ${clock(pol.next_auto)}, and it was more than ${LATE_MS / 3600000} hours late by the time it was. It runs again at the next scheduled time.`;
+  else if (nothing) result = 'Nothing to install';
+  else {
+    try {
+      await requestRun(h.id, { mode: pol.auto.mode, reboot: pol.auto.reboot, by: 'schedule', source: 'auto' });
+      result = 'Started';
+      await audit({ req: null, user: null, username: 'schedule', action: 'host.os_update', entity_type: 'host', entity_id: h.id, summary: `Started scheduled ${pol.auto.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${pol.auto.reboot === 'if-needed' ? ', restarting if needed' : ''}` }).catch(() => {});
+    } catch (e) { result = e.extra?.held ? 'Held back: the new versions carry vulnerabilities' : `Skipped: ${e.message}`; }
+  }
+  const sched = { frequency: pol.auto.frequency, weekday: pol.auto.frequency === 'daily' ? null : pol.auto.weekday, monthday: pol.auto.frequency === 'monthly' ? pol.auto.monthday : null, time: pol.auto.time };
+  const raw = parseJson((await db.get('SELECT update_policy FROM hosts WHERE id = ?', [h.id]))?.update_policy, {}) || {};
+  await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify({ ...raw, next_auto: nextRun(sched, now + 60000), last_auto: now, last_auto_result: result }), h.id]);
+  if (result.startsWith('Skipped')) await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates skipped on ${h.name}`, message: result.replace(/^Skipped: /, '') });
+  bus.emit('changed', { kinds: ['updates'], host: h.id });
+}
+
+async function tick() {
   const now = Date.now();
   // The day's posture, for the trend and the streak: at most once an hour.
   if (now - lastDay > 3600000) { lastDay = now; try { await recordDay((await overview()).posture); } catch (e) { log.warn(`posture: ${e.message}`); } }
@@ -907,33 +950,22 @@ export async function updatesTick() {
   }
   // Queued for an hour with no word: not picked up, or picked up by an agent that never answered (it
   // restarted while it took the snapshot or checked). Either way it ends, so the host can be updated again.
-  for (const r of await db.all("SELECT ur.*, c.status AS command_status FROM update_runs ur LEFT JOIN commands c ON c.id = ur.command_id WHERE ur.status = 'queued' AND COALESCE(ur.last_activity, ur.created_at) < ?", [now - QUIET_MS()])) {
+  // One still being sent (its host checking again first, up to a minute) has two minutes more.
+  for (const r of await db.all("SELECT ur.*, c.status AS command_status FROM update_runs ur LEFT JOIN commands c ON c.id = ur.command_id WHERE ur.status = 'queued' AND COALESCE(ur.last_activity, ur.created_at) < ? - CASE WHEN ur.command_id IS NULL THEN 120000 ELSE 0 END", [now - QUIET_MS()])) {
     if (r.command_id) await db.run("UPDATE commands SET status = 'error', result = 'No answer in time' WHERE id = ? AND status IN ('pending','sent')", [r.command_id]);
     await finishRun(r, { status: 'failed', message: r.command_status === 'sent' ? 'The host took the update but never said it started. Check that its agent is running, then try again.' : 'The host didn’t pick up the update within an hour.' });
   }
-  // Quiet Times: scheduled updates that come due wait for the end (they run then, once).
+  // Quiet Times: scheduled updates that come due wait for the end (they run then, once). The hosts due
+  // start side by side, since each can take up to a minute to check again first.
   const quiet = await quietNow(now);
+  const quietTimes = (await prefs()).quietTimes;
+  const due = [];
   for (const h of await db.all("SELECT * FROM hosts WHERE local = 0 AND update_policy IS NOT NULL AND json_extract(update_policy, '$.auto.enabled') = 1")) {
     const pol = updatePolicy(h);
     if (!pol.next_auto || pol.next_auto > now || quiet) continue;
-    const u = parseJson(h.updates, null);
-    let result;
-    const fresh = h.updates_at && now - h.updates_at < 6 * 3600000;
-    const nothing = u && fresh && !(pol.auto.mode === 'security' ? u.security : u.pending.length) && !(pol.auto.reboot === 'if-needed' && u.reboot?.required);
-    if (nothing) result = 'Nothing to install';
-    else {
-      try {
-        await requestRun(h.id, { mode: pol.auto.mode, reboot: pol.auto.reboot, by: 'schedule', source: 'auto' });
-        result = 'Started';
-        await audit({ req: null, user: null, username: 'schedule', action: 'host.os_update', entity_type: 'host', entity_id: h.id, summary: `Started scheduled ${pol.auto.mode === 'all' ? 'all updates' : 'security updates'} on ${h.name}${pol.auto.reboot === 'if-needed' ? ', restarting if needed' : ''}` }).catch(() => {});
-      } catch (e) { result = e.extra?.held ? 'Held back: the new versions carry vulnerabilities' : `Skipped: ${e.message}`; }
-    }
-    const sched = { frequency: pol.auto.frequency, weekday: pol.auto.frequency === 'daily' ? null : pol.auto.weekday, monthday: pol.auto.frequency === 'monthly' ? pol.auto.monthday : null, time: pol.auto.time };
-    const raw = parseJson(h.update_policy, {});
-    await db.run('UPDATE hosts SET update_policy = ? WHERE id = ?', [JSON.stringify({ ...raw, next_auto: nextRun(sched, now + 60000), last_auto: now, last_auto_result: result }), h.id]);
-    if (result.startsWith('Skipped')) await emit('update_run', { level: 'warning', host: h, title: `Scheduled updates skipped on ${h.name}`, message: result.replace(/^Skipped: /, '') });
-    bus.emit('changed', { kinds: ['updates'], host: h.id });
+    due.push(runScheduled(h, pol, now, quietTimes).catch((e) => log.warn(`scheduled updates on ${h.name}: ${e.message}`)));
   }
+  await Promise.all(due);
   // Update All batches whose rest waits (on a test host, or on the end of a quiet time).
   for (const b of await db.all("SELECT DISTINCT batch_id FROM update_runs WHERE status = 'waiting' AND batch_id IS NOT NULL")) {
     await continueBatch(b.batch_id).catch((e) => log.warn(`batch ${b.batch_id}: ${e.message}`));

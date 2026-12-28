@@ -468,7 +468,7 @@ The rest start only if that host installed its updates and has reported since. I
 - **Custom**: security or all, every day, week or month, at a time you set
 - **Turn Off**
 
-Each host keeps its schedule on its own Updates tab afterwards, where you can change it for that host alone. A run skips a host with nothing to install, and says why it skipped one it couldn't update. Times are the server's time. Home Assistant's own updates install manually only, never on a schedule.
+Each host keeps its schedule on its own Updates tab afterwards, where you can change it for that host alone. A run skips a host with nothing to install, and says why it skipped one it couldn't update. A run missed by more than 3 hours while BmhDrives was off (counted from the end of a quiet time that held it) waits for its next time, so a 3:00 AM install and restart doesn't happen at midday. Times are the server's time. Home Assistant's own updates install manually only, never on a schedule.
 
 ## The safety nets
 

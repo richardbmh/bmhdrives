@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.15 (2026-12-28)
+
+Fixes from a second review, two of them for changes in 1.0.14. Agent 1.0.11, unchanged.
+
+**Fixes**
+- **Update All answers at once.** Since 1.0.14 a host whose last update check is over an hour old checks again before it installs, and Update All waited for each of those hosts in turn, up to 90 seconds each: with many hosts the page could show an error though the updates had started. Now the page has its answer within 10 seconds, the hosts that start together check side by side, the wait for a check is a minute at most, and a host with update checks turned off goes ahead at once.
+- **Hosts that start together really start together.** With 2 or more at a time, the hosts in the first group now all start, even when one of them is held back by Hold Updates. Stop At The First Failure stops the hosts after them.
+- **A scheduled update starts once.** While one host checked again, the next minute's look for scheduled updates could try the same update a second time and send a "Scheduled updates skipped" warning. Now one look runs at a time, and the hosts due start side by side.
+- **A late result in a stopped Update All says so.** When the test host, or another host, went quiet and its "installed" came later, the notification now says how many hosts weren't updated, and to start them again from Update All.
+- **Scheduled updates don't run hours late.** After BmhDrives was off, a 03:00 update with Restart If Needed could install and restart at midday. One more than 3 hours late (counted from the end of a quiet time that held it) waits for its next time, and you're told.
+- **Restoring an uploaded backup uses less memory.** The file is written to disk as it arrives, and a second upload during a restore is turned away before it's read.
+- **Set Up Updates keeps the agent key out of the process list.** BmhDrives passes it to the installer in its environment, which only root reads. The command it shows to run by hand still has it.
+
 ## 1.0.14 (2026-12-27)
 
 Fixes from a review of 1.0.13, mostly in how updates start, wait and end. Agent 1.0.11: update it from Hosts, and in Home Assistant.

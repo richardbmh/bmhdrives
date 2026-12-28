@@ -98,7 +98,7 @@ const runsOf = async (h) => (await call(`/api/hosts/${h.id}/updates`, { token: a
 const scan = (h) => until(async () => (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data.summary.vulns_at);
 
 for (const stop of [true, false]) {
-  test(`Update All two at a time: a held host doesn’t start the others twice${stop ? ', or at all after Stop At The First Failure' : ''}`, async () => {
+  test(`Update All two at a time: a held host doesn’t start the others twice${stop ? ', or the next one after Stop At The First Failure' : ''}`, async () => {
     const tag = stop ? 'stop' : 'go';
     const held = await host(`${tag}-a-held`, [SSL, BAD]); const b = await host(`${tag}-b`); const c = await host(`${tag}-c`);
     await scan(held);
@@ -107,11 +107,11 @@ for (const stop of [true, false]) {
     const hr = (await runsOf(held))[0];
     assert.match(String(hr.message), /^Held back/, JSON.stringify(hr) + JSON.stringify((await call(`/api/hosts/${held.id}/updates`, { token: admin })).data.summary.vulns));
     if (stop) {
-      for (const h of [b, c]) {
-        assert.equal((await updateCommands(h)).length, 0, `${h.name} isn’t sent the update`);
-        const r = (await runsOf(h))[0];
-        assert.deepEqual([r.status, r.message], ['cancelled', 'Not started: an earlier host in this batch failed.']);
-      }
+      // Two at a time: the held host's partner starts with it, once; the next one doesn't start.
+      assert.equal((await updateCommands(b)).length, 1, `${b.name} is sent the update once`);
+      assert.equal((await updateCommands(c)).length, 0, `${c.name} isn’t sent the update`);
+      const r = (await runsOf(c))[0];
+      assert.deepEqual([r.status, r.message], ['cancelled', 'Not started: an earlier host in this batch failed.']);
     } else {
       for (const h of [b, c]) assert.equal((await updateCommands(h)).length, 1, `${h.name} is sent the update once`);
     }
@@ -202,4 +202,62 @@ test('Snapshot Before Updating takes none when nothing waits to install, so the 
   await agent.snapshotFirst({ snapshot: true, restart_only: true }, run, logFile, true);
   await agent.snapshotFirst({}, run, logFile, true);
   assert.equal(run.snapshot, undefined, 'not asked for, or only a restart: none');
+});
+
+test('Update All answers at once when hosts check again first, sends them side by side, and goes on when a host can’t check', async () => {
+  const a = await host('slow-a'); const b = await host('slow-b');
+  await sleep(FRESH_MS + 500);
+  const t0 = Date.now();
+  const out = await call('/api/updates/run', { method: 'POST', token: admin, body: { mode: 'security', hosts: [a.id, b.id], parallel: 2, stop_on_failure: false, confirm: '2' } });
+  assert.equal(out.status, 200, JSON.stringify(out.data));
+  assert.ok(Date.now() - t0 < 15000, `answered in ${Date.now() - t0} ms`);
+  // Both were asked to check at the same time, not one after the other.
+  for (const h of [a, b]) {
+    const c = await until(async () => (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'updates_check'), 5000);
+    // This agent has checks turned off: it says so, and the update goes on without waiting for a check.
+    await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: c.id, ok: false, message: 'Update checks are turned off on this machine.' } });
+  }
+  for (const h of [a, b]) assert.ok(await until(async () => (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update'), 10000), `${h.name} is sent the update`);
+});
+
+test('a scheduled update starts once, even while it waits for a check longer than a tick', async () => {
+  const h = await host('sched-slow');
+  let at = new Date(Date.now() + 60000);
+  if (at.getSeconds() > 45) at = new Date(at.getTime() + 20000);
+  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  assert.equal((await call(`/api/hosts/${h.id}/update-policy`, { method: 'PUT', token: admin, body: { password: PW, allow: true, auto: { enabled: true, mode: 'security', reboot: 'never', frequency: 'daily', time } } })).status, 200);
+  // By the time it's due, its last check is over the set age: it checks again first, and doesn't answer yet.
+  const c = await until(async () => (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'updates_check'), 90000);
+  await sleep(4000); // many ticks while the check is still out
+  const ev = (await call('/api/events?limit=50', { token: admin })).data.events.map((e) => e.title);
+  assert.ok(!ev.includes('Scheduled updates skipped on sched-slow'), ev.join('\n'));
+  await call('/api/agent/result', { method: 'POST', token: h.key, body: { id: c.id, ok: true, message: 'Checking for updates' } });
+  await call('/api/agent/updates', { method: 'POST', token: h.key, body: check([SSL]) });
+  assert.ok(await until(async () => (await call('/api/agent/poll?wait=0', { token: h.key })).data.commands.find((x) => x.action === 'os_update'), 10000));
+  const d = (await call(`/api/hosts/${h.id}/updates`, { token: admin })).data;
+  assert.equal(d.runs.length, 1, 'one run');
+  assert.equal(d.policy.last_auto_result, 'Started');
+});
+
+test('a late result in a stopped Update All says the rest weren’t updated', async () => {
+  const a = await host('late-a'); const b = await host('late-b');
+  const out = await call('/api/updates/run', { method: 'POST', token: admin, body: { mode: 'security', hosts: [a.id, b.id], parallel: 1, stop_on_failure: true, confirm: '2' } });
+  assert.equal(out.status, 200, JSON.stringify(out.data));
+  const [c] = await updateCommands(a);
+  await call('/api/agent/result', { method: 'POST', token: a.key, body: { id: c.id, ok: true, message: 'Started' } });
+  await until(async () => (await runsOf(b))[0]?.status === 'cancelled', 60000);
+  await call('/api/agent/os-update', { method: 'POST', token: a.key, body: { run: c.args.run, offset: 0, log: 'done\n', done: true, exit: 0, ok: true, pending: 0, security: 0 } });
+  const r = (await runsOf(a))[0];
+  assert.equal(r.status, 'done');
+  assert.match(r.message, /^Installed\. The rest of this Update All stopped while late-a was quiet, so 1 host wasn’t updated: start it again from Update All\.$/);
+});
+
+test('a scheduled update that comes due while BmhDrives is off runs only if it isn’t hours late', () => {
+  const h = 3600000; const due = Date.UTC(2026, 11, 28, 3);
+  assert.equal(upd.tooLate(due, due + 10 * 60000, []), false, '10 minutes late runs');
+  assert.equal(upd.tooLate(due, due + 4 * h, []), true, '4 hours late is skipped');
+  // Held by a quiet time until 07:00 that day: late is counted from then.
+  const d = new Date(due); const quiet = [{ days: [d.getDay()], from: `${String(d.getHours()).padStart(2, '0')}:00`, to: `${String((d.getHours() + 4) % 24).padStart(2, '0')}:00` }];
+  assert.equal(upd.tooLate(due, due + 5 * h, quiet), false, 'an hour after the quiet time ended');
+  assert.equal(upd.tooLate(due, due + 8 * h, quiet), true);
 });
