@@ -200,8 +200,21 @@ test('burn-in: a write scan takes an administrator, the serial typed in and the 
   assert.equal((await call(`/api/drives/${sda.id}/burnin`, { method: 'POST', token: op, body: { scan: 'write', wake: true, confirm_serial: sda.serial } })).status, 403);
   assert.equal((await call(`/api/drives/${sda.id}/burnin`, { method: 'POST', token: admin, body: { scan: 'write', wake: true, confirm_serial: 'WRONG', confirm_password: PW } })).status, 400, 'the wrong serial');
   assert.equal((await call(`/api/drives/${sda.id}/burnin`, { method: 'POST', token: admin, body: { scan: 'write', wake: true, confirm_serial: sda.serial, confirm_password: 'nope' } })).status, 400, 'the wrong password');
-  // The host checks again just before writing: the drive has a mounted partition now, so nothing is written.
+  // BmhDrives refuses it when the host's last report shows a volume mounted from the drive.
+  fs.writeFileSync(path.join(tmp, 'mounted'), 'listed:/dev/sda');
+  await until(async () => {
+    await call(`/api/drives/${sda.id}/refresh`, { method: 'POST', token: admin });
+    return (await call(`/api/drives/${sda.id}/burnins`, { token: admin })).data.options.write_why;
+  });
+  const listed = await call(`/api/drives/${sda.id}/burnin`, { method: 'POST', token: admin, body: { scan: 'write', wake: true, confirm_serial: sda.serial, confirm_password: PW } });
+  assert.equal(listed.status, 409);
+  assert.match(JSON.stringify(listed.data), /\/srv\/data is mounted from it/);
+  // The host checks again just before writing, and sees a mount the report doesn't show (as in a container).
   fs.writeFileSync(path.join(tmp, 'mounted'), '/dev/sda');
+  await until(async () => {
+    await call(`/api/drives/${sda.id}/refresh`, { method: 'POST', token: admin });
+    return !(await call(`/api/drives/${sda.id}/burnins`, { token: admin })).data.options.write_why;
+  });
   const s = await call(`/api/drives/${sda.id}/burnin`, { method: 'POST', token: admin, body: { scan: 'write', passes: 4, wake: true, confirm_serial: sda.serial, confirm_password: PW } });
   assert.equal(s.status, 200, JSON.stringify(s.data));
   const b = await waitBurnin(sda.id);

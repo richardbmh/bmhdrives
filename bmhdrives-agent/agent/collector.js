@@ -311,7 +311,7 @@ export function system() {
 export async function storage() {
   const out = { volumes: [], pools: [], arrays: [] };
   if (process.platform === 'linux') {
-    const l = await run('lsblk', ['-J', '-b', '-o', 'NAME,PATH,SIZE,TYPE,MOUNTPOINT,FSTYPE,MODEL,SERIAL,FSUSED,FSSIZE,PKNAME,PARTUUID'], { timeout: 20000 });
+    const l = await run(process.env.LSBLK || 'lsblk', ['-J', '-b', '-o', 'NAME,PATH,SIZE,TYPE,MOUNTPOINT,FSTYPE,MODEL,SERIAL,FSUSED,FSSIZE,PKNAME,PARTUUID'], { timeout: 20000 });
     const tree = parse(l.stdout)?.blockdevices || [];
     // Which disk each partition is on, by its path and its partition UUID: pool members are listed by
     // /dev/disk/by-partuuid paths, which say nothing about the drive.
