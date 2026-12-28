@@ -32,3 +32,12 @@ The system logos in bmhdrives/web/src/brands.jsx (except the Windows mark, drawn
 BmhDrives) are from Simple Icons (https://simpleicons.org), released under CC0 1.0.
 The names and logos are trademarks of their owners and are used only to show which
 system a host runs; their use does not mean endorsement.
+
+----
+
+The hard drive failure rates by model in bmhdrives/server/src/data/backblaze.json are Backblaze's
+lifetime failure rates through September 30, 2026, from Backblaze Drive Stats
+(https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), as published in
+"Backblaze Drive Stats for Q3 2026" (https://www.backblaze.com/blog/backblaze-drive-stats-for-q3-2026/).
+Source: Backblaze. Backblaze makes the data free to use on the conditions that it is cited as the source,
+that users are solely responsible for how they use it, and that the data itself is not sold.

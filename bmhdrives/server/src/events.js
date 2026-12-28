@@ -27,6 +27,8 @@ export const EVENT_KINDS = {
   pool_degraded: { label: 'A storage pool or RAID array is degraded', default: true },
   pool_ok: { label: 'A storage pool or RAID array is healthy again', default: false },
   pool_full: { label: 'A storage pool is nearly full', default: true },
+  rebuild_done: { label: 'A pool or array finishes rebuilding', default: true },
+  drive_no_sleep: { label: 'A hard drive hasn’t spun down, when that’s turned on', default: true },
   updates_security: { label: 'Security updates are waiting on a host', default: true },
   vuln_found: { label: 'A host has a new critical or known exploited vulnerability', default: true },
   update_run: { label: 'Updates finish or fail on a host', default: true },

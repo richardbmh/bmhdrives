@@ -9,6 +9,7 @@ import {
 import { LineChart, SERIES } from '../charts.jsx';
 import { EventRow } from './overview.jsx';
 import { bayOf } from '../bays.jsx';
+import { EditRma, RMA_STEPS } from './spares.jsx';
 
 const TABS = [['overview', 'Overview'], ['attributes', 'Attributes'], ['tests', 'Self-Tests'], ['details', 'Details & Warranty'], ['alerts', 'Notifications'], ['raw', 'Raw Output']];
 
@@ -21,7 +22,7 @@ export function Drive({ id, tab }) {
   useEffect(() => setAsked(null), [id]);
   if (q.error && !q.data) return <div class="empty"><strong>Couldn’t Load This Drive</strong><span>{q.error}</span><a class="btn" href="#/">Back To Drives</a></div>;
   if (!q.data) return <Skeleton tiles={4} rows={0} action chart />;
-  const { drive: got, host, detail } = q.data;
+  const { drive: got, host, detail, power, rmas = [] } = q.data;
   const d = asked && !got.test_running && !got.test_pending ? { ...got, test_pending: asked } : got;
   const tone = d.missing ? 'missing' : d.grade || '';
   return (
@@ -40,10 +41,10 @@ export function Drive({ id, tab }) {
       <nav class="tabs" aria-label="Drive" ref={tabsRef}>
         {TABS.map(([k, label]) => <a key={k} href={`#/d/${id}/${k}`} aria-current={tab === k ? 'page' : undefined}>{label}{k === 'attributes' && detail.attributes.some((a) => a.status === 'fail' || a.status === 'warn') ? <span class="n">{detail.attributes.filter((a) => a.status === 'fail' || a.status === 'warn').length}</span> : null}</a>)}
       </nav>
-      {tab === 'overview' && <Overview d={d} host={host} detail={detail} />}
+      {tab === 'overview' && <Overview d={d} host={host} detail={detail} power={power} />}
       {tab === 'attributes' && <Attributes d={d} detail={detail} onChange={q.reload} />}
       {tab === 'tests' && <Tests d={d} />}
-      {tab === 'details' && <Details d={d} detail={detail} host={host} onChange={q.reload} />}
+      {tab === 'details' && <Details d={d} detail={detail} host={host} rmas={rmas} onChange={q.reload} />}
       {tab === 'alerts' && <DriveAlerts d={d} />}
       {tab === 'raw' && <Raw d={d} />}
     </>
@@ -82,8 +83,8 @@ function TestButtons({ d, onAsk, onDone }) {
 
 const REASON_ICON = { unhealthy: 'alert', replace_soon: 'alert', healthy: 'check' };
 
-function Overview({ d, host, detail }) {
-  const { unit } = useApp();
+function Overview({ d, host, detail, power }) {
+  const { unit, prefs } = useApp();
   // A drive seen for less than two days has no week to show yet: its charts open on the day.
   const [days, setDays] = useState(() => (d.first_seen && Date.now() - d.first_seen < 2 * 86400000 ? 1 : 7));
   const h = useLoad(() => api(`api/drives/${d.id}/history?days=${days}`), [d.id, days]);
@@ -121,8 +122,10 @@ function Overview({ d, host, detail }) {
         {bad.length ? bad.map((r, i) => <div class={`reason ${r.level}`} key={i}><Icon name={REASON_ICON[r.level]} /><span>{r.text}</span></div>)
           : d.grade && <div class="reason healthy"><Icon name="check" /><span>No problems found. {d.grade_since ? `Healthy since ${dateStr(d.grade_since)}.` : ''}</span></div>}
         {info.map((r, i) => <div class="reason info" key={`i${i}`}><Icon name="alert" /><span>{r.text}</span></div>)}
+        {d.model_rate && <ModelRate r={d.model_rate} />}
       </div>
       <Trends d={d} />
+      {power && <Power d={d} p={power} prefs={prefs} />}
       {/* All on one row when they fit, else two even rows: never one number left alone on a row. */}
       <div class={`facts even half-${Math.ceil(tiles.length / 2)}`} style={{ '--n': tiles.length, '--half': Math.ceil(tiles.length / 2) }}>
         {tiles.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
@@ -145,6 +148,38 @@ function Overview({ d, host, detail }) {
 }
 
 // Where the drive is heading: projections from its own history (server/src/trends.js).
+// How often this model fails in Backblaze's data centre. It never changes the grade: it's about the model.
+function ModelRate({ r }) {
+  const n = r.drives.toLocaleString();
+  const through = new Date(`${r.period_end}T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  const text = r.level === 'few' ? `Backblaze’s ${n} drives of this model failed ${r.afr.toFixed(2)}% a year, from too few drives to compare yet.`
+    : r.level === 'high' ? `This model fails often: Backblaze’s ${n} drives of it failed ${r.afr.toFixed(2)}% a year, ${r.ratio} times their ${r.fleet_afr}% average. Keep backups current and a spare at hand.`
+      : r.level === 'low' ? `A reliable model: Backblaze’s ${n} drives of it failed ${r.afr.toFixed(2)}% a year, under half their ${r.fleet_afr}% average.`
+        : `Backblaze’s ${n} drives of this model failed ${r.afr.toFixed(2)}% a year, near their ${r.fleet_afr}% average.`;
+  return <div class={`reason ${r.level === 'high' ? 'replace_soon' : 'info'}`}><Icon name={r.level === 'high' ? 'alert' : r.level === 'low' ? 'check' : 'activity'} /><span>{text} <span class="faint">Backblaze Drive Stats, through {through}.</span></span></div>;
+}
+
+// Sleep, spin-ups and what the drive draws, from the last 7 days. The watts are estimates (Settings → General → Power).
+function Power({ d, p, prefs }) {
+  const money = (v) => (v == null ? null : new Intl.NumberFormat(undefined, { style: 'currency', currency: prefs?.powerCurrency || 'USD' }).format(v));
+  const hdd = d.type === 'hdd';
+  const tiles = [
+    hdd && ['Asleep', p.asleep_share == null ? '—' : `${fmt(p.asleep_share * 100)}%`, p.asleep_share == null ? (p.watched ? 'Not enough readings yet' : 'Not watched on this host') : 'Of the last 7 days'],
+    hdd && ['Spin-Ups A Day', p.spin_ups_per_day == null ? '—' : fmt(p.spin_ups_per_day, 1), p.spin_ups_per_day == null ? 'Needs a day of history' : p.spin_ups_per_day > 24 ? 'Often: each one wears the drive a little' : 'Over the last 7 days'],
+    ['Estimated Draw', `${fmt(p.watts, 1)} W`, hdd && p.asleep_share == null ? 'Counted as always spinning' : 'Average over 7 days'],
+    ['A Month', p.cost_month != null ? money(p.cost_month) : `${fmt(p.kwh_month, 1)} kWh`, p.cost_month != null ? `${fmt(p.kwh_month, 1)} kWh` : 'Set a price in Settings → General → Power'],
+  ].filter(Boolean);
+  return (
+    <>
+      {p.never_sleeps && <div class="reason info reasons"><Icon name="bolt" /><span>It hasn’t spun down in the last 7 days. If the host is set to spin drives down, something keeps this one awake.</span></div>}
+      <h2 class="reasons-title">Power</h2>
+      <div class={`facts even half-${Math.ceil(tiles.length / 2)}`} style={{ '--n': tiles.length, '--half': Math.ceil(tiles.length / 2), marginBottom: 'var(--gap)' }}>
+        {tiles.map(([k, v, sub]) => <div key={k}><span>{k}</span><strong>{v}</strong>{sub && <em>{sub}</em>}</div>)}
+      </div>
+    </>
+  );
+}
+
 function Trends({ d }) {
   const list = d.trends || [];
   const early = d.first_seen && Date.now() - d.first_seen < 14 * 86400000;
@@ -376,8 +411,9 @@ function StartBurnIn({ d, o, onClose, onDone }) {
   );
 }
 
-function Details({ d, detail, host, onChange }) {
+function Details({ d, detail, host, rmas = [], onChange }) {
   const { can } = useApp();
+  const [rma, setRma] = useState(null);
   const id = detail.identity || {};
   const [edit, setEdit] = useState(false);
   const left = daysUntil(d.warranty_until);
@@ -404,10 +440,19 @@ function Details({ d, detail, host, onChange }) {
             {d.notes && <><dt>Notes</dt><dd style={{ whiteSpace: 'pre-line' }}>{d.notes}</dd></>}
           </dl>
         </div>
+        <div class="panel">
+          <div class="panel-head"><div><h2>Warranty Return</h2>{!rmas.length && <p>Send it back to its maker, and follow the return to its replacement on the Spares page.</p>}</div>
+            {can('operator') && !rmas.some((r) => r.open) && <button class="btn small" onClick={() => setRma('new')}><Icon name="receipt" size={15} />Start A Return</button>}</div>
+          {rmas.length > 0 && <ul class="plain-list">{rmas.map((r) => (
+            <li key={r.id}><span class="grow"><strong>{RMA_STEPS.find((x) => x.value === r.status)?.label}</strong>{r.rma_number && <span class="muted"> · {[r.maker, r.rma_number].filter(Boolean).join(' ')}</span>}{r.sent_on && <span class="muted"> · sent {dateStr(r.sent_on)}</span>}</span>
+              {can('operator') && <button class="btn small quiet" onClick={() => setRma(r)}>Edit</button>}</li>
+          ))}</ul>}
+        </div>
         {can('admin') && <div class="panel"><div class="panel-head"><div><h2>Remove</h2><p>{d.missing ? 'Gone for good? Archive it to keep its history, or delete it.' : 'Archive hides the drive; it comes back if it reports again.'}</p></div></div>
           <div class="toolbar"><ArchiveBtn d={d} onChange={onChange} /><DeleteBtn d={d} /></div></div>}
       </div>
       {edit && <EditDrive d={d} onClose={() => setEdit(false)} onSaved={onChange} />}
+      {rma && <EditRma r={rma === 'new' ? null : rma} drive={d} onClose={() => setRma(null)} onSaved={onChange} />}
     </div>
   );
 }

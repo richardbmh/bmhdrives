@@ -36,6 +36,10 @@ node tools/sync-collector.mjs                 # after changing server/src/collec
 
 `tools/fake-smartctl.mjs` stands in for smartctl with real drive data (`SMARTCTL=tools/fake-smartctl.mjs`). Its self-tests can pass or fail, so you can try everything without real drives.
 
+## Backblaze failure rates
+
+The failure rates by model (`bmhdrives/server/src/data/backblaze.json`) are Backblaze's lifetime table from their quarterly Drive Stats post. To bring in a newer one, copy its rows into a text file and run `node tools/backblaze-rates.mjs table.tsv --period-end YYYY-MM-DD --url POST_URL`: it checks that each row's rate matches its failures and drive-days, then writes the file. Update the period and the post in the README's Credits and in NOTICE, since Backblaze asks to be cited.
+
 ## Try the demo
 
 ```sh

@@ -46,3 +46,22 @@ export function scanLine(scan) {
   const fixed = /^0B?$/i.test(repaired) ? '' : `, ${repaired} repaired`;
   return `Last ${/^scrub/i.test(kind) ? 'scrub' : 'resilver'} ${when}: ${errs}${fixed}, took ${took}`;
 }
+
+// A resilver, rebuild, scrub or check under way, as BmhDrives adds it to each pool: "Resilvering, 42% done,
+// about 3 hr 10 min left". The estimate is the host's own (agent 1.0.13 on), else from the pace so far.
+export const busyPools = (hosts, { rebuildsOnly = false } = {}) => hosts.filter((h) => !h.disabled).flatMap((h) => poolsOf(h.storage).filter((p) => p.rebuild && (!rebuildsOnly || p.rebuild.rebuild)).map((pool) => ({ host: h, pool })));
+export function leftText(ms) {
+  if (!(ms > 0)) return 'almost done';
+  const m = Math.round(ms / 60000);
+  if (m < 2) return 'about a minute left';
+  if (m < 60) return `about ${m} min left`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `about ${h} hr${m % 60 && h < 10 ? ` ${m % 60} min` : ''} left`;
+  return `about ${Math.round(h / 24)} days left`;
+}
+export function progressLine(rb, now = Date.now()) {
+  if (!rb) return null;
+  const pct = rb.percent != null ? `${rb.percent >= 10 ? Math.floor(rb.percent) : rb.percent.toFixed(1)}% done` : 'started';
+  const left = rb.eta_at ? leftText(rb.eta_at - now) : rb.percent != null ? 'working out how long it takes' : null;
+  return [rb.label || 'Working', pct, left].filter(Boolean).join(', ');
+}

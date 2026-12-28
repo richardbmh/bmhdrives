@@ -5,6 +5,7 @@ import { testLogSignature, assess, identity, driveKey, GRADES } from './health.j
 import { emit, bus, driveName, GRADE_LABEL } from './events.js';
 import { logger } from './log.js';
 import { updateTrends } from './trends.js';
+import { modelRate } from './failure-rates.js';
 
 const log = logger('drives');
 const DAY = 86400000;
@@ -38,6 +39,8 @@ export function publicDrive(d, host) {
     temp: isVirtual(d) && !d.temp ? null : d.temp,
     host_name: host?.name ?? d.host_name ?? null,
     warranty_until: d.warranty_until || warrantyEnd(d),
+    // How often this model fails in Backblaze's data centre, for hard drives in their tables.
+    model_rate: modelRate(d),
   };
 }
 
@@ -129,7 +132,9 @@ export async function ingestReport(host, report) {
     }
 
     const fresh = { ...d, model: id.model, device: dev.name, host_id: host.id };
-    if (isNew) await emit('drive_new', { drive: fresh, host, title: `New drive on ${host.name}: ${driveName(fresh)}`, message: [id.model, id.serial && `serial ${id.serial}`, `graded ${GRADE_LABEL[r.grade]}`].filter(Boolean).join(', ') });
+    // A spare or a warranty replacement going in is marked as such, and its notification says so.
+    const linked = isNew ? await (await import('./spares.js')).linkNewDrive({ id: d.id, serial: id.serial }, now).catch(() => null) : null;
+    if (isNew) await emit('drive_new', { drive: fresh, host, title: `New drive on ${host.name}: ${driveName(fresh)}`, message: [[id.model, id.serial && `serial ${id.serial}`, `graded ${GRADE_LABEL[r.grade]}`].filter(Boolean).join(', '), linked].filter(Boolean).join('\n') });
     else if (gradeChanged && d.grade) {
       const worse = GRADES.indexOf(r.grade) > GRADES.indexOf(d.grade);
       const level = r.grade === 'unhealthy' ? 'critical' : r.grade === 'replace_soon' ? 'warning' : 'positive';

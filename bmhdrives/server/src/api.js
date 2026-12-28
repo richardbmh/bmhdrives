@@ -29,6 +29,9 @@ import { replacementPlan } from './planner.js';
 import * as hostAgent from './host-agent.js';
 import * as burnin from './burnin.js';
 import fs from 'node:fs';
+import { metricsText } from './metrics.js';
+import { powerOf, powerOverview } from './power.js';
+import * as spares from './spares.js';
 
 // The web app's themes (web/src/themes.js). 'light' and 'dark' are from before there were themes.
 const USER_THEMES = ['petrol', 'plum', 'moss', 'harbor', 'ember', 'graphite', 'forest', 'midnight', 'daylight', 'blossom', 'linen', 'system', 'light', 'dark'];
@@ -326,6 +329,74 @@ async function mustDrive(id) {
 
 // The replacement plan: when each drive will likely need replacing, beside its warranty.
 router.get('/api/plan', auth, async () => replacementPlan());
+// Every drive's estimated draw and sleep, with the totals (Settings → General → Power sets the watts and the price).
+router.get('/api/power', auth, async () => powerOverview());
+
+// ---- Prometheus ----------------------------------------------------------------------------------------
+// For Grafana: a read API key as the bearer token (Settings → Connections → API Keys), as for the rest of the API.
+router.get('/api/metrics', role('viewer'), async (req, res) => {
+  const body = await metricsText();
+  res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+});
+
+// ---- spares and warranty returns -----------------------------------------------------------------------
+router.get('/api/spares', auth, async () => spares.listSpares());
+router.post('/api/spares', role('operator'), async (req) => {
+  const f = spares.cleanSpare(await readJson(req));
+  const s = await spares.addSpare(f);
+  await audit({ req, action: 'spare.create', entity_type: 'spare', entity_id: s.id, summary: `Added spare ${[s.model, s.serial && `serial ${s.serial}`].filter(Boolean).join(', ')}` });
+  return { spare: spares.publicSpare(s) };
+});
+router.put('/api/spares/:id', role('operator'), async (req) => {
+  const cur = await db.get('SELECT * FROM spares WHERE id = ?', [req.params.id]);
+  if (!cur) throw new HttpError(404, 'That spare wasn’t found.');
+  const b = await readJson(req);
+  const f = spares.cleanSpare(b, cur);
+  const status = ['shelf', 'used'].includes(b.status) && b.status !== cur.status ? b.status : null;
+  const s = await spares.saveSpare(cur.id, f, status);
+  await audit({ req, action: 'spare.update', entity_type: 'spare', entity_id: s.id, summary: `Updated spare ${s.model || s.serial}`, changes: diff(cur, s) });
+  return { spare: spares.publicSpare(s) };
+});
+router.delete('/api/spares/:id', role('operator'), async (req) => {
+  const cur = await db.get('SELECT * FROM spares WHERE id = ?', [req.params.id]);
+  if (!cur) throw new HttpError(404, 'That spare wasn’t found.');
+  await db.run('DELETE FROM spares WHERE id = ?', [cur.id]);
+  await audit({ req, action: 'spare.delete', entity_type: 'spare', entity_id: cur.id, summary: `Removed spare ${[cur.model, cur.serial && `serial ${cur.serial}`].filter(Boolean).join(', ')} from the list` });
+  bus.emit('changed', { kinds: ['spares'] });
+});
+// A return can start from a drive: its model, serial number, size and kind come with it.
+router.post('/api/rmas', role('operator'), async (req) => {
+  const b = await readJson(req);
+  const d = b.drive_id ? await mustDrive(String(b.drive_id)) : null;
+  const f = spares.cleanRma(b, d ? { drive_id: d.id, model: d.model, serial: d.serial, capacity: d.capacity, type: d.type } : {});
+  const r = await spares.addRma(f);
+  await audit({ req, action: 'rma.create', entity_type: 'rma', entity_id: r.id, summary: `Started a warranty return for ${[r.model, r.serial && `serial ${r.serial}`].filter(Boolean).join(', ')}` });
+  return { rma: spares.publicRma(r) };
+});
+router.put('/api/rmas/:id', role('operator'), async (req) => {
+  const cur = await db.get('SELECT * FROM rmas WHERE id = ?', [req.params.id]);
+  if (!cur) throw new HttpError(404, 'That warranty return wasn’t found.');
+  const b = await readJson(req);
+  const { drive_id: _keep, ...rest } = b;
+  const f = spares.cleanRma(rest, cur);
+  let r = await spares.saveRma(cur.id, f);
+  // The replacement that came back can go on the shelf, once.
+  if (b.add_spare && r.replacement_serial && !(await db.get('SELECT id FROM spares WHERE rma_id = ?', [r.id]))) {
+    const s = await spares.addSpare(spares.cleanSpare({ model: r.model, serial: r.replacement_serial, type: r.type, capacity: r.capacity, location: b.spare_location ?? null, notes: r.rma_number ? `Replacement from return ${r.rma_number}` : 'Replacement from a warranty return' }), { rma_id: r.id });
+    await audit({ req, action: 'spare.create', entity_type: 'spare', entity_id: s.id, summary: `Added replacement ${s.serial} from a warranty return to the spares` });
+  }
+  r = await db.get('SELECT * FROM rmas WHERE id = ?', [cur.id]);
+  await audit({ req, action: 'rma.update', entity_type: 'rma', entity_id: r.id, summary: `Updated the warranty return for ${r.model || r.serial}${r.status !== cur.status ? `: ${spares.RMA_STATUS[r.status]}` : ''}`, changes: diff(cur, r) });
+  return { rma: spares.publicRma(r) };
+});
+router.delete('/api/rmas/:id', role('operator'), async (req) => {
+  const cur = await db.get('SELECT * FROM rmas WHERE id = ?', [req.params.id]);
+  if (!cur) throw new HttpError(404, 'That warranty return wasn’t found.');
+  await db.run('DELETE FROM rmas WHERE id = ?', [cur.id]);
+  await audit({ req, action: 'rma.delete', entity_type: 'rma', entity_id: cur.id, summary: `Removed the warranty return for ${cur.model || cur.serial} from the list` });
+  bus.emit('changed', { kinds: ['spares'] });
+});
 // The weekly summary, sent now to the channels that send it (to see how it reads).
 router.post('/api/summary/send', role('admin'), async (req) => {
   const s = await summary.sendWeekly();
@@ -339,7 +410,7 @@ router.get('/api/drives/:id', auth, async (req) => {
   // A self-test asked for but not yet seen running on the drive: the page shows it as starting.
   const pending = d.test_running ? null : await db.get("SELECT kind, requested_at FROM tests WHERE drive_id = ? AND status IN ('queued','running') ORDER BY requested_at DESC LIMIT 1", [d.id]);
   const bi = await burnin.running(d.id);
-  return { drive: { ...d, test_pending: pending || null, burnin: bi ? burnin.publicBurnin(bi) : null }, host: publicHost(host), detail: await driveDetail(d.id) };
+  return { drive: { ...d, test_pending: pending || null, burnin: bi ? burnin.publicBurnin(bi) : null }, host: publicHost(host), detail: await driveDetail(d.id), power: await powerOf(d), rmas: (await db.all('SELECT * FROM rmas WHERE drive_id = ? ORDER BY created_at DESC', [d.id])).map(spares.publicRma) };
 });
 
 router.get('/api/drives/:id/history', auth, async (req) => {
@@ -1015,6 +1086,7 @@ const PREF_RULES = {
   updatesHold: (v) => (['off', 'exploited', 'critical', 'high'].includes(v) ? v : null), updatesHoldAll: (v) => Boolean(v), updatesStaleDays: [1, 30], securityWarnDays: [0, 90], releaseCheck: (v) => Boolean(v),
   quietTimes: (v) => updates.cleanQuiet(v), updatesSnapshot: (v) => Boolean(v), weeklySummary: (v) => Boolean(v), weeklyDay: [0, 6],
   weeklyTime: (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : null),
+  powerPrice: [0, 100], powerCurrency: (v) => (/^[A-Z]{3}$/.test(String(v)) ? String(v) : null), wattsHdd: [0, 50], wattsHddAsleep: [0, 20], wattsSsd: [0, 30], wattsNvme: [0, 50], sleepAlertDays: [0, 30],
 };
 router.put('/api/settings/prefs', role('admin'), async (req) => {
   const b = await readJson(req);

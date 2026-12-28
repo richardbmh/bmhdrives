@@ -10,7 +10,7 @@ import { DriveTable } from './overview.jsx';
 import { HostBays } from '../bays.jsx';
 import { RemoveSteps, uninstallFor, AgentPanel, agentState, UpdateCell, sendUpdate, imageNote } from './agents.jsx';
 import { HostUpdates } from './updates.jsx';
-import { poolsOf, poolBad, poolFull, scanLine, poolTitle, memberDrive } from '../pools.js';
+import { poolsOf, poolBad, poolFull, scanLine, poolTitle, memberDrive, progressLine } from '../pools.js';
 
 export function HostStatus({ h }) {
   if (h.disabled) return <Pill icon="close">Turned Off</Pill>;
@@ -181,6 +181,9 @@ export function Host({ id, tab, from }) {
       {poolsOf(h.storage).filter(poolBad).map((p) => (
         <div class="reason unhealthy reasons" key={p.name}><Icon name="alert" /><span>{poolTitle(p)} is {String(p.health).toLowerCase()}. {poolProblem(p, drives)} <a href={`#/h/${id}#pools`} onClick={(e) => { e.preventDefault(); if (t !== 'drives') location.hash = `#/h/${id}`; setTimeout(() => document.getElementById('pools')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>See Pools</a></span></div>
       ))}
+      {poolsOf(h.storage).filter((p) => p.rebuild?.rebuild).map((p) => (
+        <div class="reason info reasons" key={`rb-${p.name}`}><Icon name="refresh" /><span>{poolTitle(p)}: {progressLine(p.rebuild).replace(/^./, (c) => c.toLowerCase())}. You’re told when it’s done.</span></div>
+      ))}
       {poolsOf(h.storage).filter((p) => poolFull(p) && !poolBad(p)).map((p) => (
         <div class="reason replace_soon reasons" key={`full-${p.name}`}><Icon name="alert" /><span>{poolTitle(p)} is {Math.round((p.used / p.size) * 100)}% full ({bytes(p.used, 1)} of {bytes(p.size, 0)}). Free some space or add drives before it fills.</span></div>
       ))}
@@ -245,7 +248,8 @@ function Storage({ st, drives = [], agentOld = false }) {
                 {p.members?.length > 0 && <ul class="pool-members">{p.members.map((m) => (
                   <li key={m.path}><span class={memberDrive(m, drives) ? '' : 'mono'}>{memberName(m, drives)}</span>{m.state && !/^online$/i.test(m.state) && <> <Pill tone="negative">{titleCase(m.state.toLowerCase())}</Pill></>}</li>
                 ))}</ul>}
-                {(p.progress || p.scan) && <p class="pool-scan muted">{p.progress ? `Rebuilding, ${p.progress}% done` : scanLine(p.scan)}</p>}
+                {p.rebuild ? <div class="pool-progress"><p class="pool-scan">{progressLine(p.rebuild)}{p.rebuild.eta_at && <span class="muted"> (ends around {new Date(p.rebuild.eta_at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })})</span>}</p>{p.rebuild.percent != null && <span class="progress"><i style={{ width: `${p.rebuild.percent}%` }} /></span>}</div>
+                  : (p.progress || p.scan) && <p class="pool-scan muted">{p.progress ? `Rebuilding, ${p.progress}% done` : scanLine(String(p.scan).split('\n')[0])}</p>}
               </div>
             );
           })}

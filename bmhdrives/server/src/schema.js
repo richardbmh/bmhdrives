@@ -196,4 +196,19 @@ export const MIGRATIONS = [
     // Every channel there already is says when a burn-in ends: you start one, and want to hear how it went.
     "UPDATE channels SET events = json_insert(events, '$[#]', 'burnin_done') WHERE json_valid(events) AND events NOT LIKE '%burnin_done%'",
   ]],
+  // Spares on the shelf and warranty returns (RMAs); each drive's sleep time a day, and when it was last counted.
+  ['0027-spares-power', [
+    `CREATE TABLE spares (id TEXT PRIMARY KEY, model TEXT, serial TEXT, type TEXT, capacity INTEGER, location TEXT, purchased_on TEXT, purchase_price REAL, seller TEXT,
+      warranty_months INTEGER, warranty_until TEXT, notes TEXT, status TEXT NOT NULL DEFAULT 'shelf', drive_id TEXT REFERENCES drives(id) ON DELETE SET NULL, used_at INTEGER,
+      rma_id TEXT, created_at INTEGER, updated_at INTEGER)`,
+    'CREATE INDEX spares_serial ON spares(serial)',
+    `CREATE TABLE rmas (id TEXT PRIMARY KEY, drive_id TEXT REFERENCES drives(id) ON DELETE SET NULL, model TEXT, serial TEXT, type TEXT, capacity INTEGER, maker TEXT, rma_number TEXT,
+      reason TEXT, status TEXT NOT NULL DEFAULT 'preparing', sent_on TEXT, received_on TEXT, shipped_on TEXT, replaced_on TEXT, tracking_out TEXT, tracking_back TEXT,
+      replacement_serial TEXT, notes TEXT, created_at INTEGER, updated_at INTEGER)`,
+    `CREATE TABLE power_days (drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE, day TEXT NOT NULL, awake_s INTEGER DEFAULT 0, asleep_s INTEGER DEFAULT 0, PRIMARY KEY(drive_id, day))`,
+    'ALTER TABLE drives ADD COLUMN power_at INTEGER',
+    // Every channel there already is says when a rebuild ends, and when a hard drive never spins down (sent only once that's turned on in Settings).
+    "UPDATE channels SET events = json_insert(events, '$[#]', 'rebuild_done') WHERE json_valid(events) AND events NOT LIKE '%rebuild_done%'",
+    "UPDATE channels SET events = json_insert(events, '$[#]', 'drive_no_sleep') WHERE json_valid(events) AND events NOT LIKE '%drive_no_sleep%'",
+  ]],
 ];
